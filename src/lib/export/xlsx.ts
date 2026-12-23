@@ -4,15 +4,18 @@
  * cross-ex sheet sorts first at order -1). Each flow worksheet mirrors the
  * on-screen grid in its light theme: a frozen speech-title header row,
  * side-colored ink, and the bold/highlight/card/group/kicked cell decorations
- * - no gridlines, no fills beyond the highlight, no sheet protection. (In
- * export code, "sheet" is the app's FlowSheet; Excel tabs are worksheets.)
+ * - no gridlines, no fills beyond the highlight, no sheet protection. A drawn
+ * argument number goes in front of its cell's text, where a reader of the
+ * workbook has no other way to see it. (In export code, "sheet" is the app's FlowSheet; Excel tabs are worksheets.)
  */
 
 import type ExcelJS from "exceljs";
 
 import type { Contacts } from "@/lib/collab/contacts";
+import { sheetNumbers, storedCells } from "@/lib/grid/answerNumbers";
 import { gridWidth } from "@/lib/grid/codec";
 import { columnsForFlowSheet } from "@/lib/grid/flowColumns";
+import type { NumberSettings } from "@/lib/grid/numberRules";
 import { sortedSheets, type FlowRound, type FlowSheet } from "@/lib/model/flow";
 import type { Side } from "@/lib/model/types";
 
@@ -34,8 +37,10 @@ export function addFlowWorksheet(
     round: FlowRound,
     sheet: FlowSheet,
     used: Set<string>,
+    numbering?: NumberSettings,
 ): ExcelJS.Worksheet {
     const cols = columnsForFlowSheet(round, sheet);
+    const numbers = numbering && sheetNumbers(round, sheet, storedCells(sheet), numbering);
     // Pad to the wider of the derived columns and the stored data so overflow
     // columns from a narrowed orientation still export.
     const width = gridWidth(cols, sheet.data);
@@ -76,7 +81,8 @@ export function addFlowWorksheet(
             const meta = sheet.meta[`${r},${c}`];
             if (!text && !meta) continue;
             const cell = ws.getCell(headerRows + 1 + r, c + 1);
-            if (text) cell.value = text;
+            const number = numbers?.get(c)?.[r];
+            if (text) cell.value = number ? `${number.text} ${text}` : text;
             cell.alignment = { wrapText: true, vertical: "top" };
             const side = cols[c]?.side;
             if (side || meta?.bold) {
@@ -122,25 +128,30 @@ export function fillWorkbook(
     workbook: ExcelJS.Workbook,
     round: FlowRound,
     contacts: Contacts = {},
+    numbering?: NumberSettings,
 ): void {
     applyInfoWorksheet(workbook, round);
     maybeAddRfdWorksheet(workbook, round, contacts);
     const used = new Set(workbook.worksheets.map((ws) => ws.name.toLowerCase()));
-    for (const sheet of sortedSheets(round)) addFlowWorksheet(workbook, round, sheet, used);
+    for (const sheet of sortedSheets(round)) {
+        addFlowWorksheet(workbook, round, sheet, used, numbering);
+    }
 }
 
 /**
  * Contacts name the authors of any peer notes on the RFD worksheet. The
- * flow's path, when it has one, names the workbook.
+ * flow's path, when it has one, names the workbook. `numbering` is how the
+ * debater has argument numbers set, so the workbook reads as their screen does.
  */
 export async function saveXlsx(
     round: FlowRound,
     contacts: Contacts = {},
     docPath?: string | null,
+    numbering?: NumberSettings,
 ): Promise<void> {
     const { default: ExcelJS } = await import("exceljs");
     const workbook = new ExcelJS.Workbook();
-    fillWorkbook(workbook, round, contacts);
+    fillWorkbook(workbook, round, contacts, numbering);
     const out = await workbook.xlsx.writeBuffer();
     await saveExport(
         new Uint8Array(out as ArrayBuffer),

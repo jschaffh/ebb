@@ -11,6 +11,7 @@
 
 import { Plus, X } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 
 import {
     Select,
@@ -20,9 +21,11 @@ import {
     SelectValue,
 } from "@/components/ui/select";
 import { Tip } from "@/components/ui/tooltip";
+import { sheetNumbers, storedCells, type SheetNumbers } from "@/lib/grid/answerNumbers";
 import { metaToClassName } from "@/lib/grid/codec";
 import { orderOf } from "@/lib/grid/flowColumns";
 import { namedCells, type FindCell } from "@/lib/grid/labels";
+import { numberSettingsOf } from "@/lib/grid/numberRules";
 import type { FlowRound, FlowSheet } from "@/lib/model/flow";
 import {
     DECISION_SPEECHES_DEFAULT,
@@ -58,7 +61,15 @@ function periodSpans(columns: DecisionPanel["columns"]) {
     return spans;
 }
 
-function Panel({ panel, find }: { panel: DecisionPanel; find: FindCell }) {
+function Panel({
+    panel,
+    find,
+    numbers,
+}: {
+    panel: DecisionPanel;
+    find: FindCell;
+    numbers: SheetNumbers;
+}) {
     const setDecisionPanel = useFlowStore((s) => s.setDecisionPanel);
     const { sheet, columns, rows } = panel;
     const width = columns.length * (sheet.kind === "cx" ? CX_COL_WIDTH : FLOW_COL_WIDTH);
@@ -142,6 +153,7 @@ function Panel({ panel, find }: { panel: DecisionPanel; find: FindCell }) {
                                                 marks={marks}
                                                 at={{ sheetId: sheet.id, row }}
                                                 find={find}
+                                                number={numbers.get(index)?.[row]}
                                             />
                                             {text}
                                         </td>
@@ -296,18 +308,25 @@ export default function DecisionView() {
         [round, overrides, count],
     );
     const named = useMemo(() => namedCells(round?.sheets ?? []), [round]);
+    const numberSettings = useFlowStore(useShallow(numberSettingsOf));
 
     return (
         <div data-testid="decision-view" className="no-print flex min-h-0 min-w-0 flex-1">
             <div className="flex min-w-0 flex-1 flex-col">
                 {round && <Toolbar round={round} hidden={panels.hidden} />}
-                {panels.shown.length > 0 ? (
+                {round && panels.shown.length > 0 ? (
                     <div className="flex min-h-0 flex-1 overflow-x-auto">
                         {panels.shown.map((panel) => (
                             <Panel
                                 key={panel.sheet.id}
                                 panel={panel}
                                 find={(id) => named.get(id)}
+                                numbers={sheetNumbers(
+                                    round,
+                                    panel.sheet,
+                                    storedCells(panel.sheet),
+                                    numberSettings,
+                                )}
                             />
                         ))}
                     </div>

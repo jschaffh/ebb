@@ -6,6 +6,7 @@ import type Handsontable from "handsontable";
 import type { CellCoords } from "handsontable";
 import { registerAllModules } from "handsontable/registry";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 
 import "handsontable/styles/handsontable.min.css";
 import "handsontable/styles/ht-theme-main.min.css";
@@ -27,6 +28,7 @@ import { rowOfIdentity, type CellRef } from "@/lib/collab/selection";
 import { openSpanOps, replaceSpanOps } from "@/lib/collab/spanOps";
 import { executeCommand } from "@/lib/commands/commands";
 import { recordMarks } from "@/lib/commands/markCommands";
+import { gridCells, sheetNumbers, type SheetNumbers } from "@/lib/grid/answerNumbers";
 import { marksOf, readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import { shiftMetaDown, type CellBag, type PasteShift } from "@/lib/grid/cellShift";
 import { applyClip, clipMatches, holdClip, type CopyRange } from "@/lib/grid/clipMeta";
@@ -80,6 +82,7 @@ import {
     nudge,
     revertMove,
 } from "@/lib/grid/moveSession";
+import { numberSettingsOf } from "@/lib/grid/numberRules";
 import { disableTextAssistance, seedAppend } from "@/lib/grid/plainTextInput";
 import {
     claimCell,
@@ -98,7 +101,7 @@ import {
 import { setRemoteApply, type RemoteApplyHandler } from "@/lib/grid/remoteBridge";
 import { breakEmptiedLinks, REMOTE_WRITE, type GridChange } from "@/lib/grid/staleSource";
 import { alignHeaderUnderZoom } from "@/lib/grid/zoomedHeader";
-import { effectiveKeymap } from "@/lib/keymap/effective";
+import { liveKeymap } from "@/lib/keymap/effective";
 import { resolveCommand } from "@/lib/keymap/resolve";
 import type { CellMeta, FlowSheet } from "@/lib/model/flow";
 import { textWordCount } from "@/lib/speechTime";
@@ -153,7 +156,7 @@ function overlayHoldsFocus(): boolean {
  * a different one for a bare key than for a Ctrl/Meta chord.
  */
 function runBoundCommand(e: KeyboardEvent): boolean {
-    const commandId = resolveCommand(effectiveKeymap(useFlowStore.getState().keymapOverrides), {
+    const commandId = resolveCommand(liveKeymap(useFlowStore.getState()), {
         key: e.key,
         code: e.code,
         metaKey: e.metaKey,
@@ -264,6 +267,7 @@ export function collectMeta(hot: Handsontable, spacers = 0): Record<string, Cell
             if (text === null || text === undefined || text === "") {
                 delete marks.source;
                 delete marks.extended;
+                delete marks.extendOf;
             }
             if (Object.keys(marks).length > 0) meta[`${r},${c - spacers}`] = marks;
         }
@@ -372,6 +376,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     const viewOnly = useCollabStore((s) => s.selfRole === "viewer");
     const showViewers = useFlowStore((s) => s.collabShowViewers);
     const showTypeTags = useFlowStore((s) => s.showTypeTags);
+    const numberSettings = useFlowStore(useShallow(numberSettingsOf));
     const isFocused = splitSheetId == null || focusedPane === pane;
     const hotRef = useRef<HotTableRef>(null);
     const wrapRef = useRef<HTMLDivElement>(null);
@@ -408,6 +413,17 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     // grid rather than dropped. Named by identity so a row insert arriving
     // afterwards cannot slide it onto a different cell.
     const deferredRef = useRef<{ sheetId: string; cells: CellRef[] } | null>(null);
+
+    // What the renderer works out from the whole sheet: the arguments an answer
+    // can name, and the numbers each column draws. Each is read off the grid by
+    // the first cell that needs it and kept until something on it changes.
+    // Scrolling and moving the cursor redraw cells too, and change neither.
+    const namedRef = useRef<Map<string, NamedCell> | null>(null);
+    const numbersRef = useRef<SheetNumbers | null>(null);
+    const forgetDerived = useCallback(() => {
+        namedRef.current = null;
+        numbersRef.current = null;
+    }, []);
 
     /**
      * Puts a held-back cell on the grid once the editor that held it is gone.
@@ -465,11 +481,15 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             const grid = hot.getShortcutManager().getContext("grid");
             grid?.removeShortcutsByKeys(["control/meta", "z"]);
             grid?.removeShortcutsByKeys(["control/meta", "shift", "z"]);
+            // Ahead of the row sizing plugin on the same hook, which measures
+            // the changed rows through this file's renderer: a row is measured
+            // with the number it is about to draw and not the one it had.
+            hot.addHook("beforeRender", (changed) => changed && forgetDerived(), -1);
         }
         return () => {
             if (getActiveHot() === hot) setActiveHot(null, null, null, 0);
         };
-    }, []);
+    }, [forgetDerived]);
 
     // A partner's change reaching this grid. The plan decides what may be
     // touched; this only carries it out, and it never scrolls, never takes
@@ -598,6 +618,16 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     useEffect(() => {
         hotRef.current?.hotInstance?.render();
     }, [showViewers, showTypeTags]);
+
+    // Numbers sit in front of the text, so turning them on or restyling them
+    // can wrap a row off screen as well as one on it.
+    useEffect(() => {
+        const hot = hotRef.current?.hotInstance;
+        if (!hot) return;
+        forgetDerived();
+        hot.getPlugin("autoRowSize").recalculateAllRowsHeight();
+        hot.render();
+    }, [numberSettings, forgetDerived]);
 
     useEffect(() => {
         return () => clearTimeout(lockHintTimer.current ?? undefined);
@@ -759,6 +789,9 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         // every conversion the redraw reaches speak in the pad the cells they
         // are handed carry.
         loadedSpacersRef.current = lead;
+        // The rows are measured below with the new sheet's own labels, before
+        // the redraw that would have forgotten the last one's.
+        forgetDerived();
         // Coalesce the data/header swap and the per-cell meta loop into one
         // render instead of updateSettings' render plus an explicit one.
         hot.batch(() => {
@@ -795,7 +828,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         const at = toGridCol(v.col, lead);
         hot.selectCell(v.row, at, v.row, at, true, !overlayHoldsFocus());
         setReady(true);
-    }, [sheetId, firstSide, spacers, snapshot]);
+    }, [sheetId, firstSide, spacers, snapshot, forgetDerived]);
 
     const publishWordCount = useCallback(() => {
         const hot = hotRef.current?.hotInstance;
@@ -946,13 +979,6 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         [],
     );
 
-    // The arguments an answer can name, read off the grid the first time a
-    // render meets an answer and kept until something on it changes. Scrolling
-    // and moving the cursor redraw cells too, and change none of them.
-    const namedRef = useRef<Map<string, NamedCell> | null>(null);
-    const beforeViewRender = useCallback((changed: boolean) => {
-        if (changed) namedRef.current = null;
-    }, []);
     const findNamed = useCallback((id: string): NamedCell | undefined => {
         const hot = hotRef.current?.hotInstance;
         const sid = currentSheetIdRef.current;
@@ -965,6 +991,17 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             ]);
         }
         return namedRef.current.get(id);
+    }, []);
+    const numberAt = useCallback((row: number, col: number) => {
+        if (!numbersRef.current) {
+            const hot = hotRef.current?.hotInstance;
+            const state = useFlowStore.getState();
+            const sheet = state.round?.sheets.find((s) => s.id === currentSheetIdRef.current);
+            if (!hot || !state.round || !sheet) return null;
+            const cells = gridCells(hot, loadedSpacersRef.current);
+            numbersRef.current = sheetNumbers(state.round, sheet, cells, state);
+        }
+        return numbersRef.current.get(col)?.[row] ?? null;
     }, []);
 
     // Cells inherit their column header's side color: blue for aff, red for neg.
@@ -999,10 +1036,12 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             // TD never keeps a stale one. Each goes in front of the last.
             const sid = currentSheetIdRef.current;
             const marks = marksOf(cellProperties);
-            const labels = sid ? cellLabels(marks, { sheetId: sid, row }, findNamed) : [];
+            const number = numberAt(row, at);
+            const labels = sid ? cellLabels(marks, { sheetId: sid, row }, findNamed, number) : [];
             if (labels.length > 0) TD.prepend(labelsNode(labels));
             if (
                 TD.classList.contains(EXTENDED_CLASS) &&
+                number?.mark !== "extension" &&
                 value !== null &&
                 value !== undefined &&
                 value !== ""
@@ -1053,7 +1092,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 delete TD.dataset.peer;
             }
         },
-        [findNamed],
+        [findNamed, numberAt],
     );
 
     // changes is null on loadData/updateSettings passes; snapshotting those
@@ -1663,7 +1702,6 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     beforeOnCellMouseDown={beforeOnCellMouseDown}
                     beforeOnCellMouseOver={beforeOnCellMouseOver}
                     afterGetColHeader={afterGetColHeader}
-                    beforeViewRender={beforeViewRender}
                     afterRenderer={afterRenderer}
                     afterChange={afterChange}
                     beforeCopy={beforeCopy}

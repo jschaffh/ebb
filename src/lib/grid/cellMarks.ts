@@ -20,6 +20,9 @@ const STRUCTURED = [
     ["kind", "flowKind"],
     ["id", "flowId"],
     ["replyTo", "flowReplyTo"],
+    ["extendOf", "flowExtendOf"],
+    ["num", "flowNum"],
+    ["block", "flowBlock"],
 ] as const satisfies readonly (readonly [keyof CellMeta, keyof CellBag])[];
 
 /** The marks in a cell's meta, for a renderer that has been handed it already. */
@@ -49,16 +52,18 @@ export function writeMarks(grid: CellGrid, row: number, col: GridCol, marks: Cel
 
 /**
  * What a copy keeps, which is what the text is. Being kicked, dropped or
- * extended, and answering something, happened to the original argument, so a
- * copy starts without them, and without the original's name; a move keeps
- * everything and has no use for this.
+ * extended, answering something, and the number an answer was given, happened
+ * to the original argument, so a copy starts without them, and without the
+ * original's name; a move keeps everything and has no use for this.
  */
 export function marksForCopy(marks: CellMeta): CellMeta {
     const {
         kicked: _kicked,
         extended: _extended,
+        extendOf: _extendOf,
         dropped: _dropped,
         replyTo: _replyTo,
+        num: _num,
         id: _id,
         ...kept
     } = marks;

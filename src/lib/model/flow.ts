@@ -50,6 +50,15 @@ export interface CellMeta {
     id?: string;
     /** The `id` of the argument this cell answers. */
     replyTo?: string;
+    /** The `id` of the argument this cell extends. */
+    extendOf?: string;
+    /**
+     * An argument number set by hand: "3", "2-3", "=" for part of the answer
+     * above, or "-" for none.
+     */
+    num?: string;
+    /** Shared by every cell of one inserted block. */
+    block?: string;
     /** Reserved, and never written: a row number goes wrong when rows move. */
     answers?: { sheetId: string; row: number; col: number };
     /** Provenance for text handed in by another app; absent for typed cells. */

@@ -19,6 +19,9 @@ export interface FakeCellMeta {
     flowKind?: CellMeta["kind"];
     flowId?: string;
     flowReplyTo?: string;
+    flowExtendOf?: string;
+    flowNum?: string;
+    flowBlock?: string;
 }
 
 export interface MetaStore {
@@ -81,6 +84,7 @@ export function fakeGrid(
 } {
     const store = { ...classNames };
     const srcStore = { ...sources };
+    const marks = metaStore();
     return {
         data,
         classNames: store,
@@ -91,12 +95,18 @@ export function fakeGrid(
         setDataAtCell: (changes: CellChange[]) => {
             for (const [r, c, v] of changes) data[r][c] = v;
         },
-        getCellMeta: (r, c) => ({ className: store[`${r},${c}`], source: srcStore[`${r},${c}`] }),
+        getCellMeta: (r, c) => ({
+            ...marks.at(r, c),
+            className: store[`${r},${c}`],
+            source: srcStore[`${r},${c}`],
+        }),
         setCellMeta: (r, c, key, value) => {
             const cell = `${r},${c}`;
             if (key === "source") {
                 if (value) srcStore[cell] = value as CellSource;
                 else delete srcStore[cell];
+            } else if (key !== "className") {
+                marks.setCellMeta(r, c, key, value);
             } else if (value) {
                 store[cell] = value as string;
             } else {

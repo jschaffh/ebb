@@ -20,7 +20,7 @@ import { STRUCTURED_WRITE } from "@/lib/grid/staleSource";
 import { focusedSheetId, useFlowStore } from "@/lib/store/useFlowStore";
 
 import { cardmirrorLive } from "./enabled";
-import { planFlowWrite } from "./flowPlan";
+import { planFlowWrite, withBlockIds } from "./flowPlan";
 import type { BridgeReply, FlowRequest, RevealRequest } from "./protocol";
 import { BAD_REQUEST, bridgeError, parseFlowRequest, parseRevealRequest } from "./protocol";
 import { findCellsBySourceKey } from "./sourceSearch";
@@ -50,12 +50,8 @@ function applyFlow(req: FlowRequest): BridgeReply {
     // A spacer stands for a speech this sheet does not hold, so it is no more
     // a place to send a card to than an empty pane is.
     if (at === null) return bridgeError("no-active-cell");
-    const cells = planFlowWrite(
-        req.items,
-        req.mode,
-        req.docTitle,
-        req.space,
-        state.cardmirrorSpaceArguments,
+    const cells = withBlockIds(
+        planFlowWrite(req.items, req.mode, req.docTitle, req.space, state.cardmirrorSpaceArguments),
     );
     // Insert-paste pushes the column's tail down, so the grid has to hold the
     // whole displaced run; an overwrite only has to hold the write itself.

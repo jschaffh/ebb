@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 import ExportButton from "@/components/flow/ExportButton";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { numberSettingsOf } from "@/lib/grid/numberRules";
 import { makeFlowRound } from "@/lib/model/flow";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
@@ -31,6 +32,7 @@ describe("ExportButton", () => {
             useFlowStore.getState().round,
             useFlowStore.getState().contacts,
             "/flows/flow---harvard---round 2.ebb",
+            numberSettingsOf(useFlowStore.getState()),
         );
         expect(screen.queryByTestId("export-excel")).not.toBeInTheDocument();
     });

@@ -7,7 +7,7 @@ import { GRID_SCOPED, type CommandId } from "@/lib/commands/registry";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 import { isDesktop } from "@/lib/update/adapter";
 
-import { effectiveKeymap as computeEffectiveKeymap } from "./effective";
+import { effectiveKeymap as computeEffectiveKeymap, liveKeymap } from "./effective";
 import {
     shouldIntercept,
     isTextEntryFocus,
@@ -101,7 +101,7 @@ export function useKeymap(): void {
                 shiftKey: e.shiftKey,
             });
 
-            const keymap = effectiveKeymap();
+            const keymap = liveKeymap(useFlowStore.getState());
 
             // -- Two-key chord resolution ------------------------------------
             if (pendingPrefix !== null) {

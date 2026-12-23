@@ -48,10 +48,10 @@ export function recordMarks(
 }
 
 /** A cell and the marks it is to hold. */
-type Marked = [row: number, col: GridCol, marks: CellMeta];
+export type Marked = [row: number, col: GridCol, marks: CellMeta];
 
 /** Puts marks on the active grid as one undo step, in the store and the replica. */
-function commitMarks(hot: Handsontable, cells: readonly Marked[]): void {
+export function commitMarks(hot: Handsontable, cells: readonly Marked[]): void {
     if (cells.length === 0) return;
     const changes: MarkChange[] = cells.map(([row, col, after]) => ({
         row,
@@ -67,7 +67,7 @@ function commitMarks(hot: Handsontable, cells: readonly Marked[]): void {
 }
 
 /** Every selected cell once, however its ranges overlap. */
-function selectedCells(hot: Handsontable): [row: number, col: GridCol][] {
+export function selectedCells(hot: Handsontable): [row: number, col: GridCol][] {
     const cells = new Map<string, [row: number, col: GridCol]>();
     for (const range of hot.getSelectedRange() ?? []) {
         const tl = range.getTopLeftCorner();
@@ -169,7 +169,11 @@ export function runAnswer(): void {
     const id = marks.id ?? crypto.randomUUID();
     const linked: Marked[] = [];
     if (!marks.id) linked.push([row, col, { ...marks, id }]);
-    if (answer.replyTo !== id) linked.push([row, answerCol, { ...answer, replyTo: id }]);
+    if (answer.replyTo !== id) {
+        // The link decides the number, so one set by hand before it is let go.
+        const { num: _num, ...kept } = answer;
+        linked.push([row, answerCol, { ...kept, replyTo: id }]);
+    }
     commitMarks(hot, linked);
     hot.selectCell(row, answerCol);
 }

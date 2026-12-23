@@ -8,10 +8,9 @@
  * so shortcut tests click the Keyboard nav item before asserting.
  */
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { act } from "react";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { UpdateProvider } from "@/components/update/UpdateProvider";
@@ -60,6 +59,7 @@ import SettingsPanel, {
     FlowsFolderControl,
     MyEndpointId,
 } from "@/components/settings/SettingsPanel";
+import { resolveCommand } from "@/lib/keymap/resolve";
 import { restoreMenuAccelerators, suspendMenuAccelerators } from "@/lib/keymap/useDesktopMenu";
 
 import { FLOWS_DIR, installFakeFlowFs, type FakeFlowFs } from "../../support/fakeFlowFs";
@@ -159,6 +159,28 @@ describe("SettingsPanel", () => {
         dispatchPanelKey("k", { metaKey: true });
 
         expect(useFlowStore.getState().keymapOverrides["sheet.prev"]).toBe("Meta+k");
+    });
+
+    // A Mac reports the character Option composed, or "Dead" for one that waits
+    // for the next letter, so only the physical key says what was pressed.
+    it.each([
+        ["\u00df", "KeyS", "Alt+s"],
+        ["Dead", "KeyE", "Alt+e"],
+        ["\u00a3", "Digit3", "Alt+3"],
+        ["\u2265", "Period", "Alt+."],
+    ])("records Option and a key that types %s as the chord it fires", async (key, code, chord) => {
+        const user = userEvent.setup();
+        renderSettingsPanel();
+        await gotoKeyboard(user);
+
+        await user.click(screen.getByTestId("record-sheet.next"));
+        dispatchPanelKey(key, { code, altKey: true });
+
+        const { keymapOverrides } = useFlowStore.getState();
+        expect(keymapOverrides["sheet.next"]).toBe(chord);
+        // The same press outside Settings runs the command it was recorded for.
+        const pressed = new KeyboardEvent("keydown", { key, code, altKey: true });
+        expect(resolveCommand(effectiveKeymap(keymapOverrides), pressed)).toBe("sheet.next");
     });
 
     it("ignores lone modifier keys while recording", async () => {
@@ -407,6 +429,50 @@ describe("SettingsPanel", () => {
         await user.click(toggle);
         expect(useFlowStore.getState().showTypeTags).toBe(false);
         expect(toggle).not.toBeChecked();
+    });
+
+    describe("argument numbers", () => {
+        afterEach(() => useFlowStore.getState().setArgNumbering("typed"));
+
+        it("offers the automatic settings once numbers are drawn", async () => {
+            const user = userEvent.setup();
+            renderSettingsPanel();
+            await user.click(screen.getByTestId("settings-nav-editor"));
+            expect(screen.getByTestId("arg-numbering-select")).toHaveTextContent("Typed");
+            expect(screen.queryByTestId("number-2ac-answers-toggle")).toBeNull();
+
+            act(() => useFlowStore.getState().setArgNumbering("automatic"));
+
+            expect(screen.getByTestId("arg-numbering-select")).toHaveTextContent("Automatic");
+            const on = [
+                ["number-2ac-answers", "number2acAnswers", true],
+                ["number-block-answers", "numberBlockAnswers", true],
+                ["label-1ar-extensions", "label1arExtensions", false],
+                ["label-block-extensions", "labelBlockExtensions", false],
+            ] as const;
+            for (const [id, key, byDefault] of on) {
+                const toggle = screen.getByTestId(`${id}-toggle`);
+                expect(useFlowStore.getState()[key]).toBe(byDefault);
+                await user.click(toggle);
+                expect(useFlowStore.getState()[key]).toBe(!byDefault);
+                await user.click(toggle);
+                expect(useFlowStore.getState()[key]).toBe(byDefault);
+            }
+        });
+
+        it("previews the extension text as it is typed", async () => {
+            const user = userEvent.setup();
+            useFlowStore.getState().setArgNumbering("automatic");
+            renderSettingsPanel();
+            await user.click(screen.getByTestId("settings-nav-editor"));
+            const preview = screen.getByTestId("extension-marker-preview");
+            expect(preview).toHaveTextContent("Extend 2AC #1: argument");
+
+            await user.type(screen.getByTestId("extension-marker"), "Pull %Number%:");
+
+            expect(preview).toHaveTextContent("Pull 1: argument");
+            act(() => useFlowStore.getState().setExtensionMarker(""));
+        });
     });
 
     describe("CardMirror section", () => {

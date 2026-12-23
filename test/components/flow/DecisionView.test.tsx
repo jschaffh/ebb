@@ -99,4 +99,17 @@ describe("DecisionView", () => {
         expect(cell.querySelector(".flow-labels")).toHaveTextContent("*");
         expect(cell.querySelector(".flow-kind")).toHaveTextContent("CARD");
     });
+
+    it("draws argument numbers where the grid does", () => {
+        const sheet = round.sheets[1];
+        sheet.data = [[null, "No solvency", "Ev answers this", null, null, "case outweighs"]];
+        sheet.meta = {};
+        useFlowStore.getState().loadRound(round);
+        useFlowStore.setState({ argNumbering: "automatic", decisionSpeeches: 7 });
+        renderView();
+
+        const answer = screen.getByText("Ev answers this", { exact: false, selector: "td" });
+        expect(answer).toHaveTextContent("1NC #1 Ev answers this");
+        useFlowStore.setState({ argNumbering: "typed", decisionSpeeches: 2 });
+    });
 });

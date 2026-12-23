@@ -18,6 +18,7 @@ import { flattenLeaves, type Json } from "@/lib/collab/types";
 import type { CommandId } from "@/lib/commands/registry";
 import { type FontId, DEFAULT_FONT_ID, resolveFontId } from "@/lib/fonts/registry";
 import { getEvent } from "@/lib/format/events";
+import type { ArgNumbering } from "@/lib/grid/numberRules";
 import {
     compareSheets,
     firstFlowSheetId,
@@ -137,6 +138,18 @@ export interface FlowState {
      * `%Number%` tokens. Empty follows DEFAULT_ARG_MARKER.
      */
     argMarker: string;
+    /** Whether argument numbers are typed into cells or drawn in front of them. */
+    argNumbering: ArgNumbering;
+    /** With numbers drawn: whether the 2AC's answers on case have them. */
+    number2acAnswers: boolean;
+    /** With numbers drawn: whether the block's answers on offcase have them. */
+    numberBlockAnswers: boolean;
+    /** With numbers drawn: whether the 1AR's extensions on offcase are labelled by one. */
+    label1arExtensions: boolean;
+    /** With numbers drawn: whether the block's extensions on case are labelled by one. */
+    labelBlockExtensions: boolean;
+    /** The template of an extension label. Empty follows DEFAULT_EXTENSION_MARKER. */
+    extensionMarker: string;
     /**
      * On the cross-ex sheet, Enter walks a period's pair of columns in
      * speaking order: from the left column to the right one on the same row,
@@ -277,6 +290,12 @@ export interface FlowActions {
     setInsertPaste(on: boolean): void;
     setAppendEdit(on: boolean): void;
     setArgMarker(template: string): void;
+    setArgNumbering(numbering: ArgNumbering): void;
+    setNumber2acAnswers(on: boolean): void;
+    setNumberBlockAnswers(on: boolean): void;
+    setLabel1arExtensions(on: boolean): void;
+    setLabelBlockExtensions(on: boolean): void;
+    setExtensionMarker(template: string): void;
     setCxEnterAlternates(on: boolean): void;
     setScrollZoom(on: boolean): void;
     setAlignSpeeches(on: boolean): void;
@@ -412,6 +431,12 @@ interface DisplaySettings {
     insertPaste: boolean;
     appendEdit: boolean;
     argMarker: string;
+    argNumbering: ArgNumbering;
+    number2acAnswers: boolean;
+    numberBlockAnswers: boolean;
+    label1arExtensions: boolean;
+    labelBlockExtensions: boolean;
+    extensionMarker: string;
     cxEnterAlternates: boolean;
     scrollZoom: boolean;
     alignSpeeches: boolean;
@@ -461,6 +486,11 @@ export function resolveSidebarPosition(value: unknown): SidebarPosition {
     return value === "top" || value === "bottom" ? value : "left";
 }
 
+/** Anything but the one other choice is Typed, which is what every install starts on. */
+export function resolveArgNumbering(value: unknown): ArgNumbering {
+    return value === "automatic" ? "automatic" : "typed";
+}
+
 function loadDisplaySettings(): DisplaySettings {
     const fallback: DisplaySettings = {
         flowFont: DEFAULT_FONT_ID,
@@ -475,6 +505,12 @@ function loadDisplaySettings(): DisplaySettings {
         insertPaste: false,
         appendEdit: true,
         argMarker: "",
+        argNumbering: "typed",
+        number2acAnswers: true,
+        numberBlockAnswers: true,
+        label1arExtensions: false,
+        labelBlockExtensions: false,
+        extensionMarker: "",
         cxEnterAlternates: false,
         scrollZoom: true,
         alignSpeeches: false,
@@ -514,6 +550,12 @@ function loadDisplaySettings(): DisplaySettings {
             insertPaste: bool(p.insertPaste, false),
             appendEdit: bool(p.appendEdit, true),
             argMarker: typeof p.argMarker === "string" ? p.argMarker : "",
+            argNumbering: resolveArgNumbering(p.argNumbering),
+            number2acAnswers: bool(p.number2acAnswers, true),
+            numberBlockAnswers: bool(p.numberBlockAnswers, true),
+            label1arExtensions: bool(p.label1arExtensions, false),
+            labelBlockExtensions: bool(p.labelBlockExtensions, false),
+            extensionMarker: typeof p.extensionMarker === "string" ? p.extensionMarker : "",
             cxEnterAlternates: bool(p.cxEnterAlternates, false),
             scrollZoom: bool(p.scrollZoom, true),
             alignSpeeches: bool(p.alignSpeeches, false),
@@ -564,6 +606,12 @@ function displaySettingsOf(s: FlowState): DisplaySettings {
         insertPaste: s.insertPaste,
         appendEdit: s.appendEdit,
         argMarker: s.argMarker,
+        argNumbering: s.argNumbering,
+        number2acAnswers: s.number2acAnswers,
+        numberBlockAnswers: s.numberBlockAnswers,
+        label1arExtensions: s.label1arExtensions,
+        labelBlockExtensions: s.labelBlockExtensions,
+        extensionMarker: s.extensionMarker,
         cxEnterAlternates: s.cxEnterAlternates,
         scrollZoom: s.scrollZoom,
         alignSpeeches: s.alignSpeeches,
@@ -677,6 +725,12 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
     insertPaste: initialDisplaySettings.insertPaste,
     appendEdit: initialDisplaySettings.appendEdit,
     argMarker: initialDisplaySettings.argMarker,
+    argNumbering: initialDisplaySettings.argNumbering,
+    number2acAnswers: initialDisplaySettings.number2acAnswers,
+    numberBlockAnswers: initialDisplaySettings.numberBlockAnswers,
+    label1arExtensions: initialDisplaySettings.label1arExtensions,
+    labelBlockExtensions: initialDisplaySettings.labelBlockExtensions,
+    extensionMarker: initialDisplaySettings.extensionMarker,
     cxEnterAlternates: initialDisplaySettings.cxEnterAlternates,
     scrollZoom: initialDisplaySettings.scrollZoom,
     alignSpeeches: initialDisplaySettings.alignSpeeches,
@@ -1024,6 +1078,18 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
     setAppendEdit: (on) => persistDisplay(set, get, { appendEdit: on }),
 
     setArgMarker: (template) => persistDisplay(set, get, { argMarker: template }),
+
+    setArgNumbering: (numbering) => persistDisplay(set, get, { argNumbering: numbering }),
+
+    setNumber2acAnswers: (on) => persistDisplay(set, get, { number2acAnswers: on }),
+
+    setNumberBlockAnswers: (on) => persistDisplay(set, get, { numberBlockAnswers: on }),
+
+    setLabel1arExtensions: (on) => persistDisplay(set, get, { label1arExtensions: on }),
+
+    setLabelBlockExtensions: (on) => persistDisplay(set, get, { labelBlockExtensions: on }),
+
+    setExtensionMarker: (template) => persistDisplay(set, get, { extensionMarker: template }),
 
     setCxEnterAlternates: (on) => persistDisplay(set, get, { cxEnterAlternates: on }),
 

@@ -1,4 +1,4 @@
-import { cellLabels, kindTag, type FindCell } from "@/lib/grid/labels";
+import { cellLabels, kindTag, type FindCell, type NumberLabel } from "@/lib/grid/labels";
 import type { CellMeta } from "@/lib/model/flow";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
@@ -8,18 +8,19 @@ import { useFlowStore } from "@/lib/store/useFlowStore";
  * grid's own renderer builds the same nodes under the same class names.
  */
 export default function CellLabels({
-    marks,
+    marks = {},
     at,
     find,
+    number,
 }: {
     marks: CellMeta | undefined;
     at: { sheetId: string; row: number };
     find: FindCell;
+    number: NumberLabel | null | undefined;
 }) {
     const showTypeTags = useFlowStore((s) => s.showTypeTags);
-    if (!marks) return null;
     const tag = showTypeTags ? kindTag(marks) : null;
-    const labels = cellLabels(marks, at, find);
+    const labels = cellLabels(marks, at, find, number ?? null);
     return (
         <>
             {tag && <span className={`flow-kind flow-kind-${tag.kind}`}>{tag.text}</span>}

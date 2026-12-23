@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { errorMessage } from "@/lib/errorMessage";
 import { saveXlsx } from "@/lib/export/xlsx";
 import { commitOpenEdit } from "@/lib/grid/hotInstance";
+import { numberSettingsOf } from "@/lib/grid/numberRules";
 import { getFlowFs } from "@/lib/persistence/flowFs";
 import {
     discardUnsaved,
@@ -88,10 +89,11 @@ export async function saveOpenFlowAs(): Promise<void> {
 
 /** Excel is the only export, so this goes straight to the save panel. */
 export async function exportOpenFlow(): Promise<void> {
-    const { round, contacts, docPath } = useFlowStore.getState();
+    const state = useFlowStore.getState();
+    const { round, contacts, docPath } = state;
     if (!round) return;
     try {
-        await saveXlsx(round, contacts, docPath);
+        await saveXlsx(round, contacts, docPath, numberSettingsOf(state));
     } catch (err) {
         toast.error(`Export failed: ${errorMessage(err, "unknown error")}`);
     }

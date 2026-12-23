@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import { executeCommand } from "@/lib/commands/commands";
+import { commandLabel, NUMBER_COMMANDS } from "@/lib/commands/registry";
 import { getEvent, speechOrder } from "@/lib/format/events";
 import { keyHintFor } from "@/lib/keymap/displayChord";
 import { searchCells } from "@/lib/search/cellSearch";
@@ -51,6 +52,7 @@ function SearchPaletteInner() {
     const open = useFlowStore((s) => s.quickSwitcherOpen);
     const seed = useFlowStore((s) => s.paletteSeed);
     const round = useFlowStore((s) => s.round);
+    const numbering = useFlowStore((s) => s.argNumbering);
     const revealCell = useFlowStore((s) => s.revealCell);
     const switchSpeech = useFlowStore((s) => s.switchSpeech);
     const setOpen = useFlowStore((s) => s.setQuickSwitcherOpen);
@@ -82,12 +84,18 @@ function SearchPaletteInner() {
                         c.id !== "round.swapOrder" ||
                         (round != null && getEvent(round.event).variableOrder),
                 )
+                .filter(
+                    (c) =>
+                        numbering === "automatic" ||
+                        c.kind !== "command" ||
+                        !NUMBER_COMMANDS.includes(c.id),
+                )
                 .map<Row>((c) =>
                     c.kind === "command"
                         ? {
                               kind: "command",
                               id: c.id,
-                              text: c.label,
+                              text: commandLabel(c.id, numbering),
                               hint: keyHintFor(c.id),
                               run: () => executeCommand(c.id),
                           }
@@ -110,7 +118,7 @@ function SearchPaletteInner() {
             meta: hit.card ? `${hit.sheetTitle} · Card` : hit.sheetTitle,
             run: () => revealCell(hit.sheetId, hit.row, hit.col),
         }));
-    }, [isCommandMode, query, round, revealCell, switchSpeech]);
+    }, [isCommandMode, query, round, numbering, revealCell, switchSpeech]);
 
     const rows = visibleCount < allRows.length ? allRows.slice(0, visibleCount) : allRows;
 

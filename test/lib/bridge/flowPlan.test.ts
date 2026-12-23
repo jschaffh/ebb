@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { planFlowWrite } from "@/lib/bridge/flowPlan";
+import { planFlowWrite, withBlockIds } from "@/lib/bridge/flowPlan";
 import type { FlowItem } from "@/lib/bridge/protocol";
 
 const item = (kind: string, text: string, n = text): FlowItem => ({
@@ -185,5 +185,60 @@ describe("planFlowWrite with argument spacing", () => {
             "Next block",
             "Second card",
         ]);
+    });
+});
+
+describe("withBlockIds", () => {
+    const ids = (cells: ReturnType<typeof withBlockIds>) => cells.map((cell) => cell.meta.block);
+
+    it("gives each block one id, down to the next heading", () => {
+        const [link, card, analytic, turn, more, hat, loose] = ids(
+            withBlockIds(
+                planFlowWrite(
+                    [
+                        item("block", "Link"),
+                        item("tag", "Card"),
+                        item("analytic", "And"),
+                        item("block", "Turn"),
+                        item("tag", "More"),
+                        item("hat", "2NC"),
+                        item("tag", "Loose"),
+                    ],
+                    "column",
+                    "DA",
+                ),
+            ),
+        );
+
+        expect(link).toBeTruthy();
+        expect([card, analytic]).toEqual([link, link]);
+        expect(turn).toBeTruthy();
+        expect(turn).not.toBe(link);
+        expect(more).toBe(turn);
+        expect([hat, loose]).toEqual([undefined, undefined]);
+    });
+
+    it("takes in the blank rows between two of its cards and none after the last", () => {
+        const [heading, first, between, second, after] = ids(
+            withBlockIds(
+                planFlowWrite(
+                    [item("block", "Link"), item("tag", "One"), item("tag", "Two")],
+                    "column",
+                    "DA",
+                    1,
+                    true,
+                ),
+            ),
+        );
+
+        expect([first, between, second]).toEqual([heading, heading, heading]);
+        expect(after).toBeUndefined();
+    });
+
+    it("leaves a card sent alone, and a heading with nothing under it, as they were", () => {
+        for (const items of [[item("tag", "Card")], [item("block", "Link")]]) {
+            const cells = planFlowWrite(items, "column", "DA");
+            expect(withBlockIds(cells)).toEqual(cells);
+        }
     });
 });

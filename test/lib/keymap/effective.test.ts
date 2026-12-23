@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 
-import { effectiveKeymap } from "@/lib/keymap/effective";
+import { NUMBER_COMMANDS } from "@/lib/commands/registry";
+import { effectiveKeymap, liveKeymap } from "@/lib/keymap/effective";
 import { getPresetKeymap } from "@/lib/keymap/presets";
 import { isMacPlatform } from "@/lib/platform";
 
@@ -33,6 +34,25 @@ describe("effectiveKeymap", () => {
 
     it("names the keymap to indicate overrides are applied", () => {
         expect(effectiveKeymap({}).name).toBe("default+overrides");
+    });
+});
+
+describe("liveKeymap", () => {
+    it("has the number keys only while numbers are drawn", () => {
+        const bound = (argNumbering: "typed" | "automatic") =>
+            Object.values(liveKeymap({ keymapOverrides: {}, argNumbering }).bindings);
+
+        expect(bound("automatic")).toEqual(expect.arrayContaining([...NUMBER_COMMANDS]));
+        expect(bound("typed").filter((id) => NUMBER_COMMANDS.includes(id))).toEqual([]);
+        expect(bound("typed")).toContain("cell.answer");
+    });
+
+    it("leaves another command alone on a chord the number keys gave up", () => {
+        const { bindings } = liveKeymap({
+            keymapOverrides: { "sheet.jump1": "Alt+1" },
+            argNumbering: "typed",
+        });
+        expect(bindings["Alt+1"]).toBe("sheet.jump1");
     });
 });
 

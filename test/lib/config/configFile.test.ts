@@ -22,6 +22,12 @@ const sample: AppConfig = {
     insertPaste: true,
     appendEdit: false,
     argMarker: "%Number%.",
+    argNumbering: "automatic",
+    number2acAnswers: false,
+    numberBlockAnswers: false,
+    label1arExtensions: true,
+    labelBlockExtensions: true,
+    extensionMarker: "Pull %Number%:",
     cxEnterAlternates: true,
     scrollZoom: false,
     alignSpeeches: true,
@@ -72,6 +78,18 @@ describe("configFromState -> toAppConfig round-trip", () => {
     it("defaults the type tags on when the file does not name them", () => {
         expect(toAppConfig({}).showTypeTags).toBe(true);
         expect(configFromState(sample).show_type_tags).toBe(false);
+    });
+
+    it("starts on typed numbers, with the drawn ones ready and the labels off", () => {
+        expect(toAppConfig({})).toMatchObject({
+            argNumbering: "typed",
+            number2acAnswers: true,
+            numberBlockAnswers: true,
+            label1arExtensions: false,
+            labelBlockExtensions: false,
+            extensionMarker: "",
+        });
+        expect(toAppConfig({ arg_numbering: "roman" }).argNumbering).toBe("typed");
     });
 
     it("defaults append mode on when the file does not name it", () => {

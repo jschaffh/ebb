@@ -58,6 +58,7 @@ function withoutTextBound(marks: CellMeta): CellMeta {
     const {
         source: _source,
         extended: _extended,
+        extendOf: _extendOf,
         card: _card,
         starred: _starred,
         impact: _impact,
@@ -65,6 +66,8 @@ function withoutTextBound(marks: CellMeta): CellMeta {
         kind: _kind,
         id: _id,
         replyTo: _replyTo,
+        num: _num,
+        block: _block,
         ...rest
     } = marks;
     return rest;
@@ -82,7 +85,8 @@ function withoutTextBound(marks: CellMeta): CellMeta {
  * rule left under a blank cell reads as a card that is not there. An extension
  * copies its argument's card marker, so deleting the copy is where the
  * leftover shows. The cell's name goes too, so an answer to the argument that
- * was here does not end up answering whatever is typed in its place.
+ * was here does not end up answering whatever is typed in its place, and so
+ * does the number it was given and the block it came in with.
  *
  * Call it from `afterChange`: Handsontable records the undo action on
  * `beforeChange`, so the action this snapshot binds to is already on the stack.

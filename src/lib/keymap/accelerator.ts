@@ -49,7 +49,12 @@ const KEY_TOKENS: Record<string, string> = {
  * Shift rides inside the character (see eventToChord), so it has to be put
  * back explicitly - the same treatment an uppercase letter gets below.
  */
-const SHIFTED_KEY_TOKENS: Record<string, string> = { "{": "BracketLeft", "}": "BracketRight" };
+const SHIFTED_KEY_TOKENS: Record<string, string> = {
+    "{": "BracketLeft",
+    "}": "BracketRight",
+    "<": "Comma",
+    ">": "Period",
+};
 
 const FUNCTION_KEY = /^F([1-9]|1[0-9]|2[0-4])$/;
 

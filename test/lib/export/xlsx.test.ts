@@ -2,6 +2,7 @@ import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 
 import { fillWorkbook } from "@/lib/export/xlsx";
+import type { NumberSettings } from "@/lib/grid/numberRules";
 import { makeFlowRound } from "@/lib/model/flow";
 
 function judgedRound() {
@@ -85,5 +86,35 @@ describe("fillWorkbook", () => {
         fillWorkbook(wb, round, { aaa11111aaa: { name: "Rae" } });
         expect(wb.worksheets.map((ws) => ws.name)).toEqual(["Info", "RFD", "CX", "1. Topicality"]);
         expect(wb.getWorksheet("RFD")!.getCell("A3").value).toBe("Notes from Rae");
+    });
+
+    it("puts a drawn number in front of its cell's text, and none in Typed mode", () => {
+        const round = judgedRound();
+        const sheet = round.sheets.find((s) => s.kind !== "cx")!;
+        sheet.data = [[null, "No solvency", "Ev answers this", "No solvency"]];
+        sheet.meta = { "0,1": { id: "a1" }, "0,3": { extended: true, extendOf: "a1" } };
+        const numbering: NumberSettings = {
+            argNumbering: "automatic",
+            argMarker: "%Speech% #%Number%.",
+            number2acAnswers: true,
+            numberBlockAnswers: true,
+            label1arExtensions: true,
+            labelBlockExtensions: true,
+            extensionMarker: "",
+        };
+        const row = (settings?: NumberSettings) => {
+            const wb = new ExcelJS.Workbook();
+            fillWorkbook(wb, round, {}, settings);
+            return [2, 3, 4].map((c) => wb.getWorksheet("1. Topicality")!.getCell(2, c).value);
+        };
+
+        const plain = ["No solvency", "Ev answers this", "No solvency"];
+        expect(row(numbering)).toEqual([
+            "No solvency",
+            "1NC #1. Ev answers this",
+            "Extend 1NC #1: No solvency",
+        ]);
+        expect(row({ ...numbering, argNumbering: "typed" })).toEqual(plain);
+        expect(row()).toEqual(plain);
     });
 });

@@ -88,3 +88,16 @@ it("binds the labels to Alt", () => {
         "Alt+x": "format.clearLabels",
     });
 });
+
+it("binds the argument numbers to Alt", () => {
+    expect(FLAT_KEYMAP.bindings).toMatchObject({
+        "Alt+1": "number.set1",
+        "Alt+9": "number.set9",
+        "Alt+0": "number.none",
+        "Alt+.": "number.raise",
+        "Alt+,": "number.lower",
+        "Alt+>": "number.widen",
+        "Alt+<": "number.narrow",
+        "Alt+/": "number.same",
+    });
+});

@@ -119,6 +119,29 @@ const LABEL_BINDINGS: Record<Chord, CommandId> = {
     "Alt+x": "format.clearLabels",
 };
 
+/**
+ * Automatic argument numbers: the digits set one, and the keys beside them
+ * move it. On Alt because the platform modifier's digits jump between sheets.
+ * `liveKeymap` leaves these out while numbers are typed.
+ */
+const NUMBER_BINDINGS: Record<Chord, CommandId> = {
+    "Alt+1": "number.set1",
+    "Alt+2": "number.set2",
+    "Alt+3": "number.set3",
+    "Alt+4": "number.set4",
+    "Alt+5": "number.set5",
+    "Alt+6": "number.set6",
+    "Alt+7": "number.set7",
+    "Alt+8": "number.set8",
+    "Alt+9": "number.set9",
+    "Alt+0": "number.none",
+    "Alt+.": "number.raise",
+    "Alt+,": "number.lower",
+    "Alt+>": "number.widen",
+    "Alt+<": "number.narrow",
+    "Alt+/": "number.same",
+};
+
 /** The single flat keymap: sheet switching, formatting, and utility chords. */
 export const FLAT_KEYMAP: Keymap = {
     name: "default",
@@ -129,6 +152,7 @@ export const FLAT_KEYMAP: Keymap = {
         ...SPLIT_BINDINGS,
         ...SELECTION_BINDINGS,
         ...LABEL_BINDINGS,
+        ...NUMBER_BINDINGS,
     },
 };
 

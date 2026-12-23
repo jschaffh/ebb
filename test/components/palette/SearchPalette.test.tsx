@@ -195,4 +195,21 @@ describe("SearchPalette", () => {
         expect(useFlowStore.getState().revealTarget).toMatchObject({ sheetId, row: 0, col: 1 });
         expect(useFlowStore.getState().quickSwitcherOpen).toBe(false);
     });
+
+    it("lists the number commands only while numbers are drawn", async () => {
+        setupRound();
+        useFlowStore.getState().setQuickSwitcherOpen(true, ">argument number");
+        const { unmount } = render(<SearchPalette />);
+        expect(screen.getByText("Insert argument number")).toBeInTheDocument();
+        expect(screen.queryByText("Raise argument number")).not.toBeInTheDocument();
+        unmount();
+
+        useFlowStore.setState({ argNumbering: "automatic" });
+        render(<SearchPalette />);
+        expect(screen.getByText("Raise argument number")).toBeInTheDocument();
+        // With no number to insert, the command says what it does instead.
+        expect(screen.getByText("Add cell to this answer")).toBeInTheDocument();
+        expect(screen.queryByText("Insert argument number")).not.toBeInTheDocument();
+        useFlowStore.setState({ argNumbering: "typed" });
+    });
 });

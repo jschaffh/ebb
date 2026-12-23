@@ -43,8 +43,8 @@ export function withLabel(marks: CellMeta, label: LabelKey, on: boolean): CellMe
 
 /**
  * The marks with every label off. What the cell looks like stays, and so does
- * what came with it: its link to CardMirror, its name, and the kind of heading
- * a file says it is.
+ * what came with it: its link to CardMirror, its name, its number, and the
+ * kind of heading a file says it is.
  */
 export function withoutLabels(marks: CellMeta): CellMeta {
     const {
@@ -53,6 +53,7 @@ export function withoutLabels(marks: CellMeta): CellMeta {
         dropped: _dropped,
         replyTo: _replyTo,
         extended: _extended,
+        extendOf: _extendOf,
         card: _card,
         kicked: _kicked,
         ...kept
@@ -111,9 +112,12 @@ export function namedOnGrid(
 
 /** One piece of text drawn in front of the cell's own. */
 export interface CellLabel {
-    mark: "starred" | "impact" | "dropped" | "reply";
+    mark: "extension" | "number" | "starred" | "impact" | "dropped" | "reply";
     text: string;
 }
+
+/** What an argument number draws: an answer's number, or an extension's. */
+export type NumberLabel = CellLabel & { mark: "extension" | "number" };
 
 /** The most of an argument its answer repeats. Past this it crowds the answer. */
 const REPLY_CHARS = 28;
@@ -132,7 +136,8 @@ function shortText(text: string): string {
 
 /**
  * What to draw in front of the text of the cell at `at`, in the order it is
- * always drawn in. The arrow of an extended argument goes before all of it.
+ * always drawn in. The arrow of an extended argument goes before all of it,
+ * unless an extension label is there to take its place.
  *
  * An answer names its argument only from a different row: beside it, the link
  * is already plain to see. An argument that is gone or blank names nothing.
@@ -141,8 +146,9 @@ export function cellLabels(
     marks: CellMeta,
     at: { sheetId: string; row: number },
     find: FindCell,
+    number: NumberLabel | null = null,
 ): CellLabel[] {
-    const labels: CellLabel[] = [];
+    const labels: CellLabel[] = number ? [number] : [];
     if (marks.starred) labels.push({ mark: "starred", text: "*" });
     if (marks.impact) labels.push({ mark: "impact", text: "!" });
     if (marks.dropped) labels.push({ mark: "dropped", text: "dropped" });

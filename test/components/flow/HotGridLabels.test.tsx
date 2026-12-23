@@ -300,6 +300,7 @@ describe("extending a labelled argument", () => {
             impact: true,
             kind: "analytic",
             extended: true,
+            extendOf: "a1",
         });
         expect(grid.partner().meta[`0,${AC2}`]).toEqual(grid.marks(0, AC2));
     });

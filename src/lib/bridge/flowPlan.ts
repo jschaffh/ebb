@@ -53,6 +53,28 @@ function metaFor(item: FlowItem, docTitle: string): CellMeta {
     return meta;
 }
 
+/**
+ * Gives the cells of each block in a send one id between them: the block's
+ * heading, and every card and analytic under it down to the next heading. The
+ * blank cells a send leaves between two of them are in it, and the ones it
+ * leaves after the last are not. A block that is only a heading needs no id.
+ */
+export function withBlockIds(cells: readonly PlannedCell[]): PlannedCell[] {
+    const ids: (string | undefined)[] = [];
+    let block: string | undefined;
+    let last = -1; // the last row of the open block that holds anything
+    cells.forEach(({ text, meta }, row) => {
+        if (!text) return;
+        const heading = meta.kind !== undefined && HEADING_KINDS[meta.kind];
+        if (heading) block = meta.kind === "block" ? crypto.randomUUID() : undefined;
+        else if (block) for (let r = last; r <= row; r++) ids[r] = block;
+        last = row;
+    });
+    return cells.map((cell, row) =>
+        ids[row] ? { ...cell, meta: { ...cell.meta, block: ids[row] } } : cell,
+    );
+}
+
 /** The empty separator cells a send leaves below it, as the send asked. */
 function spacerCells(space: number): PlannedCell[] {
     return Array.from({ length: space }, () => ({ text: "", meta: {} }));

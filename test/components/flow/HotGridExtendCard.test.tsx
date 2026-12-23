@@ -37,7 +37,9 @@ describe("the card marker on an extended argument", () => {
 
         expect(col).not.toBe(0);
         expect(hot.getCellMeta(row, col).className).toBe("flow-card flow-extended");
-        expect(saved().meta[`${row},${col}`]).toEqual({ card: true, extended: true });
+        const { id } = saved().meta["0,0"];
+        expect(id).toBeTruthy();
+        expect(saved().meta[`${row},${col}`]).toEqual({ card: true, extended: true, extendOf: id });
     });
 
     it("leaves with the text when the extension is deleted", async () => {
@@ -47,7 +49,7 @@ describe("the card marker on an extended argument", () => {
 
         expect(hot.getCellMeta(row, col).className).toBe("");
         expect(saved().meta[`${row},${col}`]).toBeUndefined();
-        expect(saved().meta["0,0"]).toEqual({ card: true });
+        expect(saved().meta["0,0"]).toEqual({ card: true, id: expect.any(String) });
     });
 
     it("comes off under Toggle card, and the arrow stays", async () => {
@@ -56,7 +58,10 @@ describe("the card marker on an extended argument", () => {
         executeCommand("format.toggleCard");
 
         expect(hot.getCellMeta(row, col).className).toBe("flow-extended");
-        expect(saved().meta[`${row},${col}`]).toEqual({ extended: true });
-        expect(saved().meta["0,0"]).toEqual({ card: true });
+        expect(saved().meta[`${row},${col}`]).toEqual({
+            extended: true,
+            extendOf: saved().meta["0,0"].id,
+        });
+        expect(saved().meta["0,0"]).toEqual({ card: true, id: expect.any(String) });
     });
 });

@@ -47,6 +47,9 @@ const EVERY: Required<Omit<CellMeta, "answers">> = {
     kind: "analytic",
     id: "argument-1",
     replyTo: "argument-0",
+    extendOf: "argument-2",
+    num: "2-3",
+    block: "block-1",
     source: SRC,
 };
 
@@ -145,6 +148,7 @@ describe("marksForCopy", () => {
             starred: true,
             impact: true,
             kind: "analytic",
+            block: "block-1",
             source: SRC,
         });
     });
@@ -273,6 +277,10 @@ describe("everything that carries a cell", () => {
 
         expect(readMarks(hot, 1, COL)).toEqual(EVERY);
         // The arrow is the extension's own, not the original's.
-        expect(readMarks(hot, 1, gridCol(1))).toEqual({ ...marksForCopy(EVERY), extended: true });
+        expect(readMarks(hot, 1, gridCol(1))).toEqual({
+            ...marksForCopy(EVERY),
+            extended: true,
+            extendOf: EVERY.id,
+        });
     });
 });

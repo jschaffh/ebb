@@ -49,6 +49,11 @@ export interface MetaSnapshot {
      * between them, so a link a send left on the cell since is not undone too.
      */
     marksOnly?: true;
+    /**
+     * Cells outside `cols` whose marks the step changed, such as an argument an
+     * extension gave a name. Put back mark by mark, as `marksOnly` is.
+     */
+    beside?: { before: MarkEntry[]; after: MarkEntry[] };
 }
 
 /** One cell whose marks a step changed. */
@@ -120,30 +125,36 @@ function differingCells(from: MarkEntry[], to: MarkEntry[]): [row: number, col: 
         .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 }
 
+/** Puts back the marks that differ between two sides of the same cells. */
+function restoreMarks(grid: CellGrid, from: MarkEntry[], to: MarkEntry[]): void {
+    to.forEach(([row, col, target], index) => {
+        const marks = readMarks(grid, row, gridCol(col));
+        for (const key of differingKeys(from[index][2], target)) {
+            delete marks[key as keyof CellMeta];
+            const value = markOf(target, key);
+            if (value !== undefined) Object.assign(marks, { [key]: value });
+        }
+        writeMarks(grid, row, gridCol(col), marks);
+    });
+}
+
 /** Takes the grid from one side of a step to the other. */
 function restore(
     grid: CellGrid,
     snap: MetaSnapshot,
-    from: MarkEntry[],
-    to: MarkEntry[],
+    [from, to]: ["before", "after"] | ["after", "before"],
     restored?: MarksRestored,
 ): void {
-    if (snap.marksOnly) {
-        to.forEach(([row, col, target], index) => {
-            const marks = readMarks(grid, row, gridCol(col));
-            for (const key of differingKeys(from[index][2], target)) {
-                delete marks[key as keyof CellMeta];
-                const value = markOf(target, key);
-                if (value !== undefined) Object.assign(marks, { [key]: value });
-            }
-            writeMarks(grid, row, gridCol(col), marks);
-        });
-    } else {
-        applyClasses(grid, snap.cols, to);
+    if (snap.marksOnly) restoreMarks(grid, snap[from], snap[to]);
+    else applyClasses(grid, snap.cols, snap[to]);
+    if (snap.beside) restoreMarks(grid, snap.beside[from], snap.beside[to]);
+    if (!restored) return;
+    for (const [row, col] of differingCells(snap.beside?.[from] ?? [], snap.beside?.[to] ?? [])) {
+        restored(row, col);
     }
-    // A step with effects of its own describes itself to the replica.
-    if (!restored || snap.effects) return;
-    for (const [row, col] of differingCells(from, to)) restored(row, col);
+    // A step with effects describes the column it rewrote to the replica itself.
+    if (snap.effects) return;
+    for (const [row, col] of differingCells(snap[from], snap[to])) restored(row, col);
 }
 
 /**
@@ -235,7 +246,7 @@ export function runMetaUndoBeforeRedo(): void {
 export function restoreMetaUndo(grid: CellGrid, restored?: MarksRestored): boolean {
     const snap = lastUndone && snapshots.get(lastUndone);
     if (!snap) return false;
-    restore(grid, snap, snap.after, snap.before, restored);
+    restore(grid, snap, ["after", "before"], restored);
     return true;
 }
 
@@ -243,7 +254,7 @@ export function restoreMetaUndo(grid: CellGrid, restored?: MarksRestored): boole
 export function restoreMetaRedo(grid: CellGrid, restored?: MarksRestored): boolean {
     const snap = lastPushed && snapshots.get(lastPushed);
     if (!snap) return false;
-    restore(grid, snap, snap.before, snap.after, restored);
+    restore(grid, snap, ["before", "after"], restored);
     if (snap.effects) snap.effects.afterRedo?.(snap.effects.row);
     return true;
 }
@@ -271,6 +282,20 @@ function rebaseEntries(entries: MarkEntry[], change: StructuralChange): MarkEntr
         out.push([moved, col, marks]);
     }
     return out;
+}
+
+/**
+ * As `rebaseEntries`, for the cells beside a step. One a partner removed took
+ * its marks with it, which leaves nothing to put back and the step still whole.
+ */
+function rebaseBeside(
+    beside: MetaSnapshot["beside"],
+    change: StructuralChange,
+): MetaSnapshot["beside"] {
+    if (!beside) return undefined;
+    const before = rebaseEntries(beside.before, change);
+    const after = rebaseEntries(beside.after, change);
+    return before && after ? { before, after } : undefined;
 }
 
 /**
@@ -305,6 +330,7 @@ export function rebaseUndoStacks(
                 ? {
                       before: rebaseEntries(meta.before, change),
                       after: rebaseEntries(meta.after, change),
+                      beside: rebaseBeside(meta.beside, change),
                   }
                 : null,
         );
@@ -350,6 +376,7 @@ export function rebaseUndoStacks(
             if (meta && held) {
                 held.before = meta.before as MarkEntry[];
                 held.after = meta.after as MarkEntry[];
+                held.beside = meta.beside;
                 const effectRow = effectRows[index];
                 if (held.effects && effectRow !== undefined && effectRow !== null) {
                     held.effects.row = effectRow;

@@ -37,6 +37,11 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Fixed
 
+- **Undo no longer writes over the sheet you switched to.** After a change on
+  one sheet, undo or redo on another put the old text into the same cell of the
+  sheet on screen and erased what was there. Undo now goes to the sheet the
+  change was made on and takes it back there. In a shared round it still finds
+  the right row when your partner has added or removed rows on that sheet.
 - **Alt shortcuts no longer open the cell under them.** Alt+[, Alt+], Alt+H,
   Alt+L and Alt+\ each opened the selected cell for editing as well as doing
   their own job. With append mode off that editor was empty, so moving to

@@ -60,17 +60,14 @@ import {
 } from "@/lib/grid/labels";
 import {
     attachMetaUndo,
-    rebaseUndoStacks,
     onRedoStackChange,
     onUndoStackChange,
     runMetaUndoBeforeRedo,
     runMetaUndoBeforeUndo,
-    resetMetaUndo,
     restoreMetaRedo,
     restoreMetaUndo,
     snapshotClasses,
     type MarkEntry,
-    type UndoPluginLike,
 } from "@/lib/grid/metaUndo";
 import {
     cellIsMoving,
@@ -97,6 +94,14 @@ import {
 } from "@/lib/grid/presenceDecor";
 import { setRemoteApply, type RemoteApplyHandler } from "@/lib/grid/remoteBridge";
 import { breakEmptiedLinks, REMOTE_WRITE, type GridChange } from "@/lib/grid/staleSource";
+import {
+    atHome,
+    changeSheet,
+    closePane,
+    finishTurn,
+    noteStep,
+    rebaseSteps,
+} from "@/lib/grid/undoHome";
 import { alignHeaderUnderZoom } from "@/lib/grid/zoomedHeader";
 import { effectiveKeymap } from "@/lib/keymap/effective";
 import { resolveCommand } from "@/lib/keymap/resolve";
@@ -468,6 +473,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         }
         return () => {
             if (getActiveHot() === hot) setActiveHot(null, null, null, 0);
+            if (hot) closePane(hot);
         };
     }, []);
 
@@ -533,22 +539,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
 
             // A stale index would make an undo write into a row the debater
             // never touched, so correct the two stacks together or drop both.
-            for (const change of plan.structural) {
-                const gridChange =
-                    change.scope.kind === "column"
-                        ? {
-                              ...change,
-                              scope: {
-                                  kind: "column" as const,
-                                  col: toGridCol(modelCol(change.scope.col), lead),
-                              },
-                          }
-                        : change;
-                rebaseUndoStacks(
-                    hot.getPlugin("undoRedo") as unknown as UndoPluginLike,
-                    gridChange,
-                );
-            }
+            rebaseSteps(hot, sid, plan.structural);
 
             if (plan.selectRow !== null && sel) {
                 // The fifth argument is what keeps the viewport still. Its
@@ -743,6 +734,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             const at = sel ? toModelCol(gridCol(sel[1]), prevLead) : null;
             if (sel && at !== null) viewCache.current.set(prev, { row: sel[0], col: at });
         }
+        const rows = Math.max(MIN_ROWS, changeSheet(hot, prev, sheet.id));
         currentSheetIdRef.current = sheet.id;
 
         const own = columnsForFlowSheet(round, sheet);
@@ -763,7 +755,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         // render instead of updateSettings' render plus an explicit one.
         hot.batch(() => {
             hot.updateSettings({
-                data: padGrid(sheet.data, width, MIN_ROWS, lead),
+                data: padGrid(sheet.data, width, rows, lead),
                 ...headerSettings(sheet, cols, lead + width),
             });
             applyMeta(hot, sheet.meta, prevMeta, lead, prevLead);
@@ -779,22 +771,11 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         // not to the focused-grid singleton used by keyboard commands.
         if (getActiveHot() === hot) setActiveHot(hot, snapshot, sheet.id, lead);
         else registerHot(hot, snapshot, sheet.id, lead);
-        // A reload under a changed pad re-keys every column, and both undo
-        // histories hold the grid coordinates their action was recorded with.
-        // Nothing empties Handsontable's stack on a sheet switch, so what goes
-        // here is every edit the pane has made this session and not just this
-        // sheet's. rebaseActions shifts rows; a column delta would want
-        // machinery of its own for what is a settings toggle, and an undo
-        // replayed one column off would write into a cell nobody touched,
-        // which is worse than the loss.
-        if (prev === sheet.id && prevLead !== lead) {
-            hot.getPlugin("undoRedo")?.clear();
-            resetMetaUndo();
-        }
         const v = viewCache.current.get(sheet.id) ?? { row: 0, col: modelCol(0) };
         const at = toGridCol(v.col, lead);
         hot.selectCell(v.row, at, v.row, at, true, !overlayHoldsFocus());
         setReady(true);
+        finishTurn(hot);
     }, [sheetId, firstSide, spacers, snapshot]);
 
     const publishWordCount = useCallback(() => {
@@ -1290,6 +1271,24 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         [],
     );
 
+    const afterUndoStackChange = useCallback((before: object[], after: object[]) => {
+        onUndoStackChange(before, after);
+        noteStep(after, currentSheetIdRef.current, loadedSpacersRef.current);
+    }, []);
+
+    // Returning false calls the step off. It runs once the pane has turned to
+    // the sheet it was made on.
+    const beforeUndo = useCallback(() => {
+        const hot = hotRef.current?.hotInstance;
+        if (hot && !atHome(hot, "undo")) return false;
+        runMetaUndoBeforeUndo();
+    }, []);
+    const beforeRedo = useCallback(() => {
+        const hot = hotRef.current?.hotInstance;
+        if (hot && !atHome(hot, "redo")) return false;
+        runMetaUndoBeforeRedo();
+    }, []);
+
     // Handsontable's undo stack carries text but not decorations; metaUndo
     // reunites them against the action it recorded. The text went out to the
     // replica as it changed, and the marks reach no such hook, so each cell
@@ -1671,9 +1670,9 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     beforePaste={beforePaste}
                     afterPaste={afterPaste}
                     beforeUndoStackChange={beforeUndoStackChange}
-                    beforeUndo={runMetaUndoBeforeUndo}
-                    beforeRedo={runMetaUndoBeforeRedo}
-                    afterUndoStackChange={onUndoStackChange}
+                    beforeUndo={beforeUndo}
+                    beforeRedo={beforeRedo}
+                    afterUndoStackChange={afterUndoStackChange}
                     afterRedoStackChange={onRedoStackChange}
                     afterUndo={afterUndo}
                     afterRedo={afterRedo}

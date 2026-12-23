@@ -13,6 +13,7 @@ import { cardmirrorLive } from "@/lib/bridge/enabled";
 import { useFlowStore, type SpeechSyncStart } from "@/lib/store/useFlowStore";
 import { SYNC_OFF, useSpeechSync, type SyncAnswer } from "@/lib/store/useSpeechSync";
 
+import { sharing } from "./sharing";
 import { SpeechSync, whenStopped, type StartedBy } from "./syncSpeech";
 import { speechesOf } from "./whichSpeech";
 
@@ -119,6 +120,12 @@ export const speechChoices = (): { id: string; name: string }[] => {
 export const answerSync = (answer: SyncAnswer) => sync?.answer(answer);
 
 export const setSyncedSpeech = (speech: string) => sync?.setSpeech(speech);
+
+/**
+ * Has this computer sync a doc it shares though it cannot reach the one that says
+ * who does, for when that one is not coming back.
+ */
+export const syncFromHere = () => sharing.takeOver();
 
 /** Puts a sheet in the speech or takes it out, for the sheet menus and the palette. */
 export function toggleSpeechPage(sheetId: string): void {

@@ -182,13 +182,30 @@ export interface Naming {
     first: boolean;
     /** Whether the two were ever side by side before, so what ebb made there was made here. */
     met: boolean;
+    /**
+     * Whether another computer has been putting lines in the doc for this flow. One
+     * of those can be for a cell here whose name has not arrived, and then the cell
+     * was moved. Only a line of some length is taken for it, since two short ones
+     * can well say the same and be two.
+     */
+    apart?: boolean;
     /** Cells to leave with no name for now. */
     skip?: (cell: CellLine) => boolean;
-    /** A name for a cell, from where it is. */
-    derive(cell: CellLine): string;
+    /** A name for a cell, from where it is. `again` counts the ones already used. */
+    derive(cell: CellLine, again: number): string;
     /** Lines ebb knows went from the flow, so a new cell in the same place is not one. */
     past: ReadonlySet<string>;
 }
+
+/** How many words it takes for two lines that say the same to be one. */
+const ONE_LINE_WORDS = 3;
+
+/** What a cell's line says. */
+const sayingOf = ({ label, text, marks, head }: CellLine) =>
+    labelled(label, textInDoc(text, marks, head));
+
+/** How many names one place on the flow is given before they stop being worked out. */
+const MOST_NAMES = 50;
 
 /** The ops that give every cell of the speech a name, and no two the same one. */
 export function nameCells(naming: Naming): CollabOp[] {
@@ -203,6 +220,10 @@ export function nameCells(naming: Naming): CollabOp[] {
     }
     const inDoc = new Map(doc.map((line) => [line.id, line]));
     const known = new Set(agreed.map(({ id }) => id));
+    const elsewhere = ({ id, text }: DocLine) =>
+        madeFor(id) === "cell" &&
+        !past.has(id) &&
+        oneLine(text).split(" ").length >= ONE_LINE_WORDS;
     const names = settings.names ?? new Map<string, string>();
     const pages = pagesIn(round, speechId, names, doc);
     const own = new Set([...names.values(), ...hatsOf(round, speechId, names).keys()]);
@@ -210,7 +231,8 @@ export function nameCells(naming: Naming): CollabOp[] {
         ...agreed
             .filter(({ id, role }) => !role && !onFlow.has(id))
             .map(({ id, kind, text, page }) => ({ id, kind, text, page })),
-        ...(first ? doc : [])
+        ...doc
+            .filter((line) => first || (naming.apart && elsewhere(line)))
             .filter(({ id, kind }) => kind !== "hat" && kind !== "pocket" && !own.has(id))
             .filter(({ id }) => madeFor(id) !== "heading")
             .filter(({ id }) => !known.has(id) && !onFlow.has(id))
@@ -224,6 +246,12 @@ export function nameCells(naming: Naming): CollabOp[] {
     // A line that is still in the doc is worth more than one that is in neither.
     free.sort((a, b) => Number(inDoc.has(b.id)) - Number(inDoc.has(a.id)));
 
+    const refs = new Map(agreed.map(({ id, ref }) => [id, ref]));
+    /** Another card since put in its place, which cannot go under the line of the first. */
+    const swapped = ({ marks }: CellLine) => {
+        const was = marks.id && refs.get(marks.id);
+        return Boolean(was && marks.source?.ref && marks.source.ref !== was);
+    };
     const unnamed: CellLine[] = [];
     const seen = new Set<string>();
     for (const sheet of round.sheets.filter(({ id }) => settings.pages.has(id))) {
@@ -232,20 +260,26 @@ export function nameCells(naming: Naming): CollabOp[] {
             // A cell named by an answer to it can still be a line the doc has.
             const settledName =
                 id && (!first || inDoc.has(id) || known.has(id) || pointedAt.has(id));
-            if (settledName && !seen.has(id)) seen.add(id);
+            if (settledName && !seen.has(id) && !swapped(cell)) seen.add(id);
             else if (!skip?.(cell)) unnamed.push(cell);
         }
     }
 
     const wasOurs = (id: string) => known.has(id) || (met && madeFor(id) === "cell");
     const claim = (cell: CellLine): string | null => {
-        const text = labelled(cell.label, textInDoc(cell.text, cell.marks, cell.head));
+        const text = sayingOf(cell);
         const kind = kindOf(cell.marks);
         const fits = (line: Unclaimed) =>
             line.text === text && (line.page === null || line.page === cell.sheetId);
         const at = [
             free.findIndex((line) => fits(line) && line.kind === kind),
             free.findIndex(fits),
+            // Reworded where it is and unnamed on the way, as when a partner did both
+            // before hearing of the name.
+            free.findIndex(
+                (line) =>
+                    line.id === derive(cell, 0) && line.kind === kind && reworks(text, line.text),
+            ),
             // Moved to another page and unnamed on the way.
             free.findIndex((line) => line.text === text && line.kind === kind && wasOurs(line.id)),
         ].find((i) => i !== -1);
@@ -256,18 +290,107 @@ export function nameCells(naming: Naming): CollabOp[] {
     return unnamed.flatMap((cell): CollabOp[] => {
         const claimed = claim(cell);
         const current = cell.marks.id;
-        if (!claimed && current && !seen.has(current)) {
+        if (!claimed && current && !seen.has(current) && !swapped(cell)) {
             seen.add(current);
             return [];
         }
-        let id = claimed ?? derive(cell);
-        // The same name for the same place, and nothing known to have become of it: ebb
-        // gave it to this cell and stopped before that was saved.
-        const again = first && inDoc.has(id) && ![onFlow, known, past, seen].some((s) => s.has(id));
-        if (!claimed && taken.has(id) && !again) id = newCellId();
+        // The same name for the same place, and nothing known to have become of it: it
+        // was given to this cell, and ebb stopped before that was saved, or a partner's
+        // computer gave it and that has not arrived.
+        // A card that says something else is another card, put there since.
+        const given = (id: string) =>
+            inDoc.has(id) &&
+            ![onFlow, known, past, seen].some((s) => s.has(id)) &&
+            (!cell.marks.source?.ref || oneLine(inDoc.get(id)!.text) === sayingOf(cell));
+        let id = claimed ?? derive(cell, 0);
+        // The next one is worked out as well, so another computer comes to the same.
+        for (let n = 1; !claimed && taken.has(id) && !given(id); n++) {
+            id = n < MOST_NAMES ? derive(cell, n) : newCellId();
+        }
         taken.add(id);
         seen.add(id);
         const { sheetId, col, row, marks } = cell;
         return [{ kind: "cellMeta", sheetId, col, row, meta: { ...marks, id } }];
+    });
+}
+
+/** Whether one text is likely the other with some of its words changed. */
+function reworks(a: string, b: string): boolean {
+    const words = (text: string) => new Set(text.toLowerCase().split(/\s+/));
+    const [one, other] = [words(a), words(b)];
+    const shared = [...one].filter((word) => other.has(word)).length;
+    return shared * 2 >= Math.min(one.size, other.size);
+}
+
+/**
+ * The ops that leave each name on one cell. Two have the same one when two
+ * computers each put the same line of the doc on a flow they share, or each moved
+ * the same cell, or typed over it. A cell goes only when what it says is on the one
+ * that keeps the name, word for word or as that one's words before they were
+ * changed, which are the ones in the doc or the ones last `agreed` on. Any other
+ * stays, and gets a name of its own.
+ */
+export function oneOfEach(
+    round: FlowRound,
+    speechId: string,
+    settings: SpeechSettings,
+    doc: readonly DocLine[],
+    agreed: readonly SpeechLine[],
+): CollabOp[] {
+    const cells = new Map<string, CellLine[]>();
+    for (const sheet of pagesFor(round, speechId)) {
+        for (const cell of cellsOn(round, sheet, speechId, settings.numbers).cells) {
+            const { id } = cell.marks;
+            if (id) cells.set(id, [...(cells.get(id) ?? []), cell]);
+        }
+    }
+    const inDoc = new Map(doc.map(({ id, text }) => [id, oneLine(text)]));
+    const before = new Map(agreed.map(({ id, text }) => [id, text]));
+    return [...cells].flatMap(([id, found]): CollabOp[] => {
+        if (found.length < 2) return [];
+        // The one with a place in a file first, since that is what finds its card.
+        const same = found.toSorted(
+            (a, b) => Number(!a.marks.source?.ref) - Number(!b.marks.source?.ref),
+        );
+        // What it said last, and before that.
+        const was = [inDoc.get(id), before.get(id)].filter((text) => text !== undefined);
+        const old = (cell: CellLine) => was.includes(sayingOf(cell));
+        const latest =
+            same.find((cell) => !old(cell) && was.some((text) => reworks(sayingOf(cell), text))) ??
+            same.find((cell) => sayingOf(cell) === was[0]) ??
+            same.find(old);
+        const kept = latest ?? same[0];
+        return same.flatMap((cell): CollabOp[] => {
+            if (cell === kept) return [];
+            const { sheetId, col, row, marks } = cell;
+            const at = { sheetId, col, row };
+            if (sayingOf(cell) === sayingOf(kept) || (latest && old(cell))) {
+                return [
+                    { kind: "cellText", ...at, text: null },
+                    { kind: "cellMeta", ...at, meta: {} },
+                ];
+            }
+            const { id: _id, ...rest } = marks;
+            return [{ kind: "cellMeta", ...at, meta: rest }];
+        });
+    });
+}
+
+/**
+ * The copies of a line to take out of the doc where it is there more than once,
+ * which is what two computers that both put it in leave behind. The one kept has
+ * a cite, since that is the one with its card, and otherwise the choice only has
+ * to be the same on every computer: two that each kept another one would leave
+ * none.
+ */
+export function extraCopies(doc: readonly DocLine[]): DocLine[] {
+    const copies = new Map<string, DocLine[]>();
+    for (const line of doc) copies.set(line.id, [...(copies.get(line.id) ?? []), line]);
+    return [...copies.values()].flatMap((same) => {
+        const best = same.toSorted(
+            (a, b) =>
+                Number(Boolean(b.cite)) - Number(Boolean(a.cite)) || (a.stamp < b.stamp ? 1 : -1),
+        )[0];
+        return same.filter((line) => line !== best);
     });
 }

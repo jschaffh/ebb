@@ -825,6 +825,33 @@ describe("a peer that says it is leaving", () => {
     });
 });
 
+describe("telling a peer which doc is being synced", () => {
+    const WORD = { host: true, doc: "room", picked: { doc: "room", id: SAM } };
+
+    it("says so to that peer alone, who says it back the same way", async () => {
+        const heard: unknown[] = [];
+        const met: string[] = [];
+        const host = (await open(ALEX, {
+            onSync: (...said: unknown[]) => heard.push(said),
+            onMet: (id: string) => met.push(id),
+        }))!;
+        const sam = await admittedGuest(host, SAM);
+        const kim = await admittedGuest(host, KIM);
+        expect(met).toEqual([SAM, KIM]);
+
+        host.sendSync(SAM, WORD);
+        host.sendSync(STRANGER, WORD);
+        await settle();
+        expect(sam.heard.at(-1)).toEqual({ type: "sync", ...WORD });
+        expect(kim.heard.map((m) => m.type)).not.toContain("sync");
+
+        sam.conn.send({ type: "sync", host: false, doc: "room" });
+        await settle();
+        expect(heard).toEqual([[SAM, { host: false, doc: "room" }]]);
+        await host.stop();
+    });
+});
+
 /**
  * Saving a peer only works in both directions. An EndpointId names somebody
  * and does not route to them, so a contact one side holds and the other does

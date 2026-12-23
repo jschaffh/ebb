@@ -47,6 +47,7 @@ import {
     rememberRoundRole,
 } from "./roundPeers";
 import { attachSync, defaultSchedule, type PeerSync } from "./sync";
+import type { SyncWord } from "./syncWord";
 import { mintTicket, parseTicket, type Ticket } from "./ticket";
 import type { CollabDoc, Role } from "./types";
 
@@ -134,6 +135,8 @@ export interface CollabSession {
      * this session is not holding: there is nowhere to say it.
      */
     announceContact(endpointId: string): void;
+    /** Tells one connected peer where this side stands on a speech doc they share. */
+    sendSync(endpointId: string, word: SyncWord): void;
     /**
      * Drops one peer and keeps the rest. Deliberate, so it outlasts the link
      * and the app: that peer is not redialled, it is not let back in if it
@@ -205,6 +208,10 @@ export interface CollabSessionDeps {
     onInvite?: (notice: InviteNotice) => void;
     /** Fires when a peer says it has saved this side. */
     onContact?: (peer: SavedByPeer) => void;
+    /** Fires for every connection that stands up, a peer's second as much as its first. */
+    onMet?: (endpointId: string) => void;
+    /** Fires when a peer says where it stands on a speech doc. */
+    onSync?: (endpointId: string, word: SyncWord) => void;
 }
 
 interface Live {
@@ -504,6 +511,11 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
                 });
                 return;
             }
+            if (msg.type === "sync") {
+                const { type: _type, ...word } = msg;
+                deps.onSync?.(peer.endpointId, word);
+                return;
+            }
             if (msg.type !== "presence" && msg.type !== "cursor") return;
             // The cell goes straight into the table, so a position that is not
             // one is not a position: a row below zero or a sheet named by
@@ -559,6 +571,7 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
             announce();
         });
         announce();
+        deps.onMet?.(peer.endpointId);
         return sync;
     }
 
@@ -848,6 +861,10 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
                 type: "contact",
                 ...(deps.displayName ? { name: deps.displayName } : {}),
             });
+        },
+
+        sendSync(target, word) {
+            live.get(target)?.conn.send({ type: "sync", ...word });
         },
 
         disconnect(target) {

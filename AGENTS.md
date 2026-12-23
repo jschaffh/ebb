@@ -426,6 +426,19 @@ edge case; otherwise leave the code bare.
 - **What comes from the speech doc arrives as a partner's change.** `writeFromDoc`
   records ops and goes through `applyRemote`, so it is on no undo stack, a partner
   hears of it, and an open editor is left alone. Never write it on the grid directly.
+- **One computer syncs a doc that partners share.** Two would each add what they see
+  on one side to the other, so the computer hosting the flow picks one
+  (`src/lib/speech/sharing.ts`) over a `sync` message on the peer link that carries
+  ids and settings and none of the words. The others keep up and write nothing but
+  the cards of their own files, and one that cannot reach the host waits. Two can
+  still overlap for as long as it takes to hear that a link dropped, so whatever they
+  make has to come out the same on both: names worked out from the replica's own name
+  for a cell, headings hashed from the answer, and a repeated id settled by a rule
+  that needs no asking (`oneOfEach` and `extraCopies` in `naming.ts`).
+  `test/lib/speech/syncShared.test.ts` runs two whole copies of ebb against each
+  other with both links dropping.
+- **A partner's change goes to the doc in a call of its own, with `undo: false`,** so
+  undo in CardMirror never takes back what somebody else did on the flow.
 - **A synced column has one way out.** While a speech is synced, `pushEdits.ts` and
   Send to CardMirror pass it over, because a line that goes two ways is a line twice.
 - Prefer `git rebase` over `git merge` when integrating changes to maintain a

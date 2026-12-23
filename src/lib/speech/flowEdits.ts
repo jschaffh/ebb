@@ -150,10 +150,10 @@ class Page {
             this.grid.apply([[row, this.col, text || null]]);
             this.ops.push({ kind: "cellText", ...at, text: text || null });
         }
-        if (marked) {
-            writeMarks(this.grid, row, this.col, marks);
-            this.ops.push({ kind: "cellMeta", ...at, meta: marks });
-        }
+        if (marked) writeMarks(this.grid, row, this.col, marks);
+        // The marks go with new words though they are the same, for a partner who
+        // deleted the cell meanwhile: its words come back, and are still the line's.
+        this.ops.push({ kind: "cellMeta", ...at, meta: marks });
     }
 
     /** Opens a row across the whole page. */

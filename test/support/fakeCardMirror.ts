@@ -16,6 +16,8 @@ export interface FakeLine {
     /** The card under it. Losing this is losing a card. */
     body?: string;
     highlighted?: boolean;
+    /** What co-editing knows the line by, which nothing else sees. */
+    key?: string;
 }
 
 export interface FakeFile {
@@ -23,6 +25,8 @@ export interface FakeFile {
     text: string;
     cite?: string;
     body: string;
+    /** How many more lines come with it, which for a block is its cards. */
+    under?: number;
 }
 
 /** What goes wrong with one call. */
@@ -50,6 +54,9 @@ export class FakeCardMirror implements LiveDocPort {
     refused: string[] = [];
     trouble: () => Trouble | null = () => null;
 
+    /** Hears of every change made on this computer. */
+    changedHere: () => void = () => {};
+
     private rev = 1000;
     private told: { rev: number; digest: string } | null = null;
     private seen = new Map<string, Applied>();
@@ -63,6 +70,7 @@ export class FakeCardMirror implements LiveDocPort {
         this.undos.push(this.lines);
         const copy = this.lines.map((line) => ({ ...line }));
         this.lines = change(copy) ?? copy;
+        this.changedHere();
         this.stir();
     }
 
@@ -76,6 +84,7 @@ export class FakeCardMirror implements LiveDocPort {
         const before = this.undos.pop();
         if (!before) return;
         this.lines = before;
+        this.changedHere();
         this.stir();
     }
 
@@ -87,6 +96,7 @@ export class FakeCardMirror implements LiveDocPort {
         this.told = null;
         this.undos = [];
         this.lines = saved.map((line) => ({ ...line }));
+        this.changedHere();
         this.stir();
     }
 
@@ -105,6 +115,33 @@ export class FakeCardMirror implements LiveDocPort {
     /** Something to be heard of by whoever is watching. */
     stir(): void {
         for (const wake of [...this.waiting]) wake();
+    }
+
+    /** Takes in what a co-editor did, which is not this computer's to undo. */
+    takeIn(before: readonly FakeLine[], after: FakeLine[]): void {
+        const was = new Map(before.map((line) => [line.key, line]));
+        const now = new Map(after.map((line) => [line.key, line]));
+        this.undos = this.undos.map((lines) => {
+            const kept = lines
+                .filter(({ key }) => !was.has(key) || now.has(key))
+                .map((line) => {
+                    const [old, fresh] = [was.get(line.key), now.get(line.key)];
+                    const theirs =
+                        old && fresh && FakeCardMirror.stamp(old) !== FakeCardMirror.stamp(fresh);
+                    return theirs ? { ...fresh } : line;
+                });
+            after.forEach((line, i) => {
+                if (was.has(line.key) || kept.some(({ key }) => key === line.key)) return;
+                const above = after
+                    .slice(0, i)
+                    .findLast(({ key }) => kept.some((l) => l.key === key));
+                const at = above ? kept.findIndex(({ key }) => key === above.key) + 1 : 0;
+                kept.splice(at, 0, { ...line });
+            });
+            return kept;
+        });
+        this.lines = after;
+        this.stir();
     }
 
     // --- What it says ----------------------------------------------------------------
@@ -215,6 +252,7 @@ export class FakeCardMirror implements LiveDocPort {
         // Undo in the doc passes over what was not its own, which stays made.
         else this.undos = this.undos.map((lines) => replay(lines, changes, this));
         this.lines = now;
+        this.changedHere();
         this.applied.push({ changes, undo });
         this.stir();
         const listed = new Map(this.list().map((line) => [line.id, line]));
@@ -264,8 +302,9 @@ export class FakeCardMirror implements LiveDocPort {
                 put = change.lines.map(({ id, kind, text }) => ({ id, kind, text }));
             } else {
                 const file = this.files.get(change.ref);
-                if (!file) return "stale-ref";
-                put = [{ id: ids[0], ...file }];
+                if (!file || ids.length !== 1 + (file.under ?? 0)) return "stale-ref";
+                const { under: _under, ...line } = file;
+                put = [{ id: ids[0], ...line }];
             }
             now.splice(below(change.after), 0, ...put);
             made.push(ids);

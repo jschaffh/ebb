@@ -49,14 +49,16 @@ afterEach(() => {
 });
 
 const PAGE = off(`| No link   | Signal, not intent
-                  | No impact | Link---Signaling {block} {block=k}
+                  | No impact | Link---Signaling {block} {block=k} {ref=r0}
                   |           | Arms sales / Smith 24 {card} {block=k} {ref=r1}`);
+const BLOCK = { kind: "block", text: "Link---Signaling", body: "", under: 1 } as const;
 const FILE = { kind: "tag", text: "Arms sales", cite: "Smith 24", body: "evidence" } as const;
 
 /** A synced speech, with a card from a file in it. */
 async function synced(...pages: ReturnType<typeof off>[]) {
     loadPages(...(pages.length > 0 ? pages : [PAGE]));
     const fake = new FakeCardMirror();
+    fake.files.set("r0", BLOCK);
     fake.files.set("r1", FILE);
     const syncing = start(fake);
     await settle();

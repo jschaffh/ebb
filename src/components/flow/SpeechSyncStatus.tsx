@@ -17,6 +17,7 @@ import {
     showSpeechDoc,
     speechChoices,
     stopSync,
+    syncFromHere,
 } from "@/lib/speech/speechSession";
 import { PAUSE_TEXT, useSpeechSync, type SyncStatus } from "@/lib/store/useSpeechSync";
 
@@ -68,6 +69,11 @@ export default function SpeechSyncStatus() {
                     <DropdownMenuGroup>
                         <DropdownMenuGroupLabel>{PAUSE_TEXT[status.why]}</DropdownMenuGroupLabel>
                     </DropdownMenuGroup>
+                )}
+                {paused && status.why === "partner" && (
+                    <DropdownMenuItem data-testid="speech-sync-here" onSelect={syncFromHere}>
+                        Sync from here
+                    </DropdownMenuItem>
                 )}
                 {question && (
                     <DropdownMenuItem

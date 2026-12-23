@@ -21,8 +21,6 @@ export type SyncPause =
     | "denied"
     /** The shared flow it goes through is out of reach. */
     | "partner"
-    /** Another window of ebb has taken the doc. */
-    | "window"
     /** There is something to answer first. */
     | "asking";
 
@@ -86,7 +84,6 @@ export const PAUSE_TEXT: Record<SyncPause, string> = {
     locked: "The speech doc is in read mode.",
     consent: "Click Always Allow in CardMirror.",
     denied: "CardMirror is blocking ebb. Allow it under External apps in its settings.",
-    partner: "Waiting for your partner's ebb.",
-    window: "Another ebb window is syncing this doc.",
+    partner: "Waiting for the computer that hosts the flow.",
     asking: "Answer the question to go on.",
 };

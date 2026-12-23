@@ -13,6 +13,7 @@ import SpeechSyncDialog from "@/components/flow/SpeechSyncDialog";
 import SpeechSyncStatus from "@/components/flow/SpeechSyncStatus";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { executeCommand } from "@/lib/commands/commands";
+import { sharing } from "@/lib/speech/sharing";
 import { speechFlowClosed, speechFlowOpened } from "@/lib/speech/speechSession";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 import { useSpeechSync } from "@/lib/store/useSpeechSync";
@@ -115,6 +116,35 @@ describe("the menu", () => {
                 source: `cmsrc1.${fake.lines[0].id}`,
             }),
         );
+    });
+});
+
+describe("a doc shared with a partner", () => {
+    it("says whose computer is syncing it", async () => {
+        await start();
+        act(() =>
+            useSpeechSync.setState({
+                status: { state: "standby", title: "Speech 2NC", by: "Sam" },
+            }),
+        );
+        expect(status()).toHaveTextContent("Synced by Sam");
+    });
+
+    it("offers to sync from here while the computer hosting the flow is out of reach", async () => {
+        const user = userEvent.setup();
+        const takeOver = vi.spyOn(sharing, "takeOver");
+        await start();
+        act(() =>
+            useSpeechSync.setState({
+                status: { state: "paused", title: "Speech 2NC", why: "partner" },
+            }),
+        );
+        await user.click(status()!);
+        expect(await screen.findByTestId("speech-sync-menu")).toHaveTextContent(
+            "Waiting for the computer that hosts the flow.",
+        );
+        await user.click(screen.getByTestId("speech-sync-here"));
+        expect(takeOver).toHaveBeenCalledOnce();
     });
 });
 

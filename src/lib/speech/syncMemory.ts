@@ -159,6 +159,34 @@ export function remember(roundId: string, memory: DocMemory): boolean {
     }
 }
 
+// --- Who hosts the flow -------------------------------------------------------------
+
+/** The flows this computer took from somebody else's, newest first. */
+const JOINED = "ebb:sync-joined";
+const MOST_JOINED = 200;
+
+function noteGuest(roundId: string, guest: boolean): void {
+    const others = strings(read(JOINED, [])).filter((id) => id !== roundId);
+    const joined = guest ? [roundId, ...others].slice(0, MOST_JOINED) : others;
+    try {
+        window.localStorage.setItem(JOINED, JSON.stringify(joined));
+    } catch {
+        // With no memory of having joined, the computers settle it by their ids.
+    }
+}
+
+/**
+ * Notes that this computer joined a flow another one hosts. It lasts past a
+ * restart, since the two have to go on agreeing about which of them picks who
+ * syncs a speech doc they share.
+ */
+export const joinFlow = (roundId: string): void => noteGuest(roundId, true);
+
+/** Notes that this computer hosts the flow, as when it gives out a code for it. */
+export const hostFlow = (roundId: string): void => noteGuest(roundId, false);
+
+export const isGuest = (roundId: string): boolean => strings(read(JOINED, [])).includes(roundId);
+
 // --- One window to a doc ----------------------------------------------------------
 
 /** The window writing to each doc, so that two never put the same line in twice. */

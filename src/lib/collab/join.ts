@@ -17,6 +17,7 @@ import { getFlowFs, type FlowFs } from "@/lib/persistence/flowFs";
 import { suggestFilename } from "@/lib/persistence/flowPaths";
 import { resolveFlowsDir } from "@/lib/persistence/flowsDir";
 import { loadRecents } from "@/lib/persistence/recents";
+import { joinFlow } from "@/lib/speech/syncMemory";
 import { buildSummary, recentLabel } from "@/lib/start/summary";
 import { askToRejoin, type RejoinAsk } from "@/lib/store/useRejoinDialog";
 
@@ -211,6 +212,7 @@ export async function joinRound(deps: JoinDeps): Promise<JoinResult | null> {
         // The debater asked for this round, so its session is owed whatever
         // Listen for invites says.
         markJoined(doc.roundId);
+        joinFlow(doc.roundId);
 
         if (existing)
             return {

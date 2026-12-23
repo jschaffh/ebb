@@ -13,11 +13,11 @@ import { diceFrom } from "../../support/speechFlow";
 import { Chaos, expectSame } from "../../support/syncChaos";
 import { loadPages, round, settle, startSync } from "../../support/syncing";
 
-vi.setConfig({ testTimeout: 60_000 });
-
 // A longer run can be split over several at once.
 const FROM = Number(process.env.FROM ?? 0);
 const SEEDS = Number(process.env.SEEDS ?? 80);
+
+vi.setConfig({ testTimeout: 60_000 + SEEDS * 1_000 });
 
 const page = (title: string) => ({
     title,

@@ -40,6 +40,14 @@ function aboveAll({ doc, from }: DocEdit): string | null {
     return (at === -1 ? doc.at(-1) : doc[at - 1])?.id ?? null;
 }
 
+/**
+ * Whether a line is put in by its place in a file, which brings its card. A block's
+ * name is not: its place stands for everything under it there, and which of that is
+ * wanted is what the cells under it on the flow say.
+ */
+export const bringsCard = (line: SpeechLine): line is SpeechLine & { ref: string } =>
+    Boolean(line.ref) && (line.kind === "tag" || line.kind === "analytic");
+
 const newLine = ({ id, kind, text, runs }: SpeechLine): NewLine => ({
     id,
     kind,
@@ -56,7 +64,7 @@ export function docChanges(edit: DocEdit): DocChange[] {
     const changes: DocChange[] = [];
     const put = (line: SpeechLine, after: string | null) => {
         const last = changes.at(-1);
-        if (line.ref && canFetch(line)) {
+        if (bringsCard(line) && canFetch(line)) {
             changes.push({ do: "insert", after, ref: line.ref, ids: [line.id] });
         } else if (last?.do === "insert" && "lines" in last && last.lines.at(-1)?.id === after) {
             last.lines.push(newLine(line));

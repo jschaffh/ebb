@@ -32,10 +32,10 @@ import { diceFrom, type Dice } from "../../support/speechFlow";
 import { Chaos, expectSame, flowCells } from "../../support/syncChaos";
 import { loadPages, round, settle, startSync } from "../../support/syncing";
 
-vi.setConfig({ testTimeout: 120_000 });
-
 const FROM = Number(process.env.FROM ?? 0);
 const SEEDS = Number(process.env.SEEDS ?? 4);
+
+vi.setConfig({ testTimeout: 60_000 + SEEDS * 10_000 });
 /** The block's column on an offcase page. */
 const COL = 2;
 

@@ -110,6 +110,21 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 - **A copied cell keeps its line breaks.** Pasting a cell with more than one
   line inside ebb changed how the breaks were stored, so the copy and the
   original looked alike and were not the same text.
+- **A partner's changes reach both panes of split view.** Opening split view
+  in a shared round stopped them from showing in the first pane, and closing it
+  did not bring them back. The next edit there then saved the old text over the
+  partner's. Each pane now follows its own sheet, and a partner writing on one
+  does not move the cursor out of the other.
+- **A partner cannot move you to the other pane.** When a partner deleted the
+  sheet in the other pane of split view, or swapped the speaking order, the
+  cursor jumped there even in the middle of a word. After a delete, both panes
+  could also end up on the same sheet. The other pane now takes a different
+  sheet and yours is left alone.
+- **Jumping to the sheet in the other pane keeps the cursor with it.** The two
+  panes trade sheets, and the cursor used to stay behind on the old one.
+- **Switching panes keeps what was being typed.** Alt+H and Alt+L left a
+  half-typed cell open in the pane being left. It is now entered in its cell,
+  as it already was when clicking into the other pane.
 - **Undo keeps marks in step for a partner.** In a shared round, undoing a
   delete, a cut or a paste brought a cell's marks back on your screen and not
   on your partner's.

@@ -3,7 +3,7 @@
  * undo, a save, and a partner see of an extension label.
  */
 
-import { act } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Counted, so a test can say how often a column is worked out.
@@ -12,9 +12,11 @@ vi.mock("@/lib/grid/autoNumber", async (original) => {
     return { ...actual, autoNumbers: vi.fn(actual.autoNumbers) };
 });
 
+import HotGrid from "@/components/flow/HotGrid";
 import { projectDoc } from "@/lib/collab/doc";
 import { applyOp, type CollabOp } from "@/lib/collab/ops";
 import { getReplica, replaceReplicaDoc } from "@/lib/collab/replica";
+import { applyRemoteDoc } from "@/lib/collab/runtime";
 import { createClock } from "@/lib/collab/stamp";
 import type { EventId } from "@/lib/format/events";
 import { autoNumbers } from "@/lib/grid/autoNumber";
@@ -106,6 +108,32 @@ describe("what each page draws", () => {
         act(() => useFlowStore.getState().setArgNumbering("typed"));
         expect(grid.label(0, OFF.BLOCK)).toBeNull();
         expect(file()).toBe(before);
+    });
+});
+
+describe("the pane of a split nobody is in", () => {
+    it("counts an argument a partner adds, and leaves the other pane the focus", async () => {
+        const grid = await mountPage("offcase", {
+            [OFF.AC2]: ["No link", "Link turn"],
+            [OFF.BLOCK]: ["Signal", "Turns case"],
+        });
+        const { round } = useFlowStore.getState();
+        const other = round!.sheets.find((s) => s.id !== grid.sheetId)!;
+        act(() => useFlowStore.setState({ splitSheetId: other.id }));
+        render(<HotGrid sheetId={other.id} pane={2} />);
+        act(() => useFlowStore.getState().focusPane(2));
+        expect(grid.labels(OFF.BLOCK, 2)).toEqual(["2AC #1.", "2AC #2."]);
+
+        const ctx = { actor: "sam", clock: createClock("sam", () => Date.now() + 5_000) };
+        const ops: CollabOp[] = [
+            { kind: "insertRow", sheetId: grid.sheetId, row: 0 },
+            { kind: "cellText", sheetId: grid.sheetId, col: OFF.AC2, row: 0, text: "Overview" },
+        ];
+        const doc = ops.reduce((was, op) => applyOp(was, op, ctx), getReplica()!);
+        act(() => void applyRemoteDoc(useFlowStore.getState().round!, doc));
+
+        expect(grid.labels(OFF.BLOCK, 3)).toEqual([null, "2AC #2.", "2AC #3."]);
+        expect(useFlowStore.getState().focusedPane).toBe(2);
     });
 });
 

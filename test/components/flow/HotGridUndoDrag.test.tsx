@@ -16,7 +16,10 @@ vi.mock("sonner", () => ({
 }));
 
 import HotGrid from "@/components/flow/HotGrid";
-import { driftedSheetIds } from "@/lib/collab/replica";
+import { applyOp, type CollabOp } from "@/lib/collab/ops";
+import { driftedSheetIds, getReplica } from "@/lib/collab/replica";
+import { applyRemoteDoc } from "@/lib/collab/runtime";
+import { createClock } from "@/lib/collab/stamp";
 import { executeCommand } from "@/lib/commands/commands";
 import type { CommandId } from "@/lib/commands/registry";
 import { getActiveHot, gridShowing } from "@/lib/grid/hotInstance";
@@ -113,6 +116,15 @@ async function mount({ split = false } = {}) {
                 .round!.sheets.find((s) => s.id === id)!
                 .data.map((row) => row[0] ?? null),
         showing: () => focusedSheetId(useFlowStore.getState()),
+        /** What a partner did, on top of everything this side has. */
+        partner: (...ops: CollabOp[]) => {
+            const ctx = { actor: "sam", clock: createClock("sam", () => Date.now() + 5_000) };
+            const doc = ops.reduce((was, op) => applyOp(was, op, ctx), getReplica()!);
+            act(() => void applyRemoteDoc(useFlowStore.getState().round!, doc));
+        },
+        /** What the first rows of a sheet say on screen. */
+        shown: (id: string, rows: number) =>
+            Array.from({ length: rows }, (_, row) => hot(id).getDataAtCell(row, 0) as unknown),
         drifted: () => driftedSheetIds(useFlowStore.getState().round!),
     };
 }
@@ -163,6 +175,29 @@ describe("a drag between the panes of a split", () => {
         await m.focus(1);
         m.run("edit.redo");
         expect(m.column(m.a)).toEqual(["a0", "a1", "a2", "typed"]);
+        expect(m.drifted()).toEqual([]);
+    });
+
+    it("follows a row a partner adds to either sheet, on both panes", async () => {
+        const m = await dragged();
+        await m.focus(2);
+        m.partner(
+            { kind: "insertRow", sheetId: m.a, row: 0 },
+            { kind: "cellText", sheetId: m.a, col: 0, row: 0, text: "sam" },
+            { kind: "insertRow", sheetId: m.b, row: 1 },
+        );
+        // The pane nobody is in shows it, and the debater is still in theirs.
+        expect(m.shown(m.a, 4)).toEqual(["sam", "a0", "a2", "typed"]);
+        expect(m.shown(m.b, 3)).toEqual(["b0", null, "b1"]);
+        expect(m.showing()).toBe(m.b);
+
+        m.run("edit.undo");
+        expect(m.column(m.a)).toEqual(["sam", "a0", "a1", "a2", "typed"]);
+        expect(m.column(m.b)).toEqual(["b0", null, "b1"]);
+        await m.focus(1);
+        m.run("edit.undo");
+        expect(m.column(m.a)).toEqual(["sam", "a0", "a1", "a2", "a3"]);
+        expect(m.shown(m.a, 5)).toEqual(["sam", "a0", "a1", "a2", "a3"]);
         expect(m.drifted()).toEqual([]);
     });
 

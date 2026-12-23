@@ -1026,12 +1026,17 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
         const alive = (id: string | null) =>
             id !== null && next.sheets.some((s) => s.id === id) ? id : null;
         // A partner deleting the sheet under the cursor leaves the pane
-        // pointing at nothing, so the view falls back the way a local delete
-        // does rather than rendering an empty grid.
-        const split = alive(splitSheetId);
+        // pointing at nothing, so it falls back to another sheet rather than
+        // rendering an empty grid. Never to the one the second pane shows: two
+        // grids on one sheet write over each other. A local delete collapses
+        // the split onto that sheet instead, which here would unmount the pane
+        // a debater may be typing in, so it is left for when no other sheet is.
+        const shown = alive(splitSheetId);
+        const active = alive(activeSheetId) ?? firstFlowSheetId(next, shown);
+        const split = active === null ? null : shown;
         set({
             round: touch(next),
-            activeSheetId: alive(activeSheetId) ?? firstFlowSheetId(next),
+            activeSheetId: active ?? shown,
             splitSheetId: split,
             focusedPane: split === null ? 1 : focusedPane,
         });

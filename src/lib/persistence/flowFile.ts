@@ -154,6 +154,7 @@ function checkCellMeta(value: unknown, path: string): void {
     optStr(m.replyTo, `${path}.replyTo`);
     optStr(m.extendOf, `${path}.extendOf`);
     optStr(m.num, `${path}.num`);
+    optStr(m.mark, `${path}.mark`);
     optStr(m.block, `${path}.block`);
     if (!optional(m.runs) && !isCellRuns(m.runs)) fail(`${path}.runs`, "is not formatting");
     if (!optional(m.answers)) {

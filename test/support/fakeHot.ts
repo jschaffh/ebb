@@ -21,6 +21,7 @@ export interface FakeCellMeta {
     flowReplyTo?: string;
     flowExtendOf?: string;
     flowNum?: string;
+    flowMark?: string;
     flowBlock?: string;
     flowRuns?: CellMeta["runs"];
 }

@@ -79,6 +79,7 @@ function withoutTextBound(marks: CellMeta): CellMeta {
         id: _id,
         replyTo: _replyTo,
         num: _num,
+        mark: _mark,
         block: _block,
         runs: _runs,
         ...rest

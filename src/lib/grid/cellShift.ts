@@ -40,6 +40,7 @@ export interface CellBag {
     flowReplyTo?: unknown;
     flowExtendOf?: unknown;
     flowNum?: unknown;
+    flowMark?: unknown;
     flowBlock?: unknown;
     flowRuns?: unknown;
 }

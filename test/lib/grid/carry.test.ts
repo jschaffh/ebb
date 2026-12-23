@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import { projectDoc, seedDoc } from "@/lib/collab/doc";
-import { sheetDigest } from "@/lib/collab/hash";
+import { hashText, sheetDigest } from "@/lib/collab/hash";
 import { merge } from "@/lib/collab/merge";
 import { applyOp, type CollabOp, type OpContext } from "@/lib/collab/ops";
 import { createClock } from "@/lib/collab/stamp";
@@ -100,6 +100,31 @@ function randomPage(rng: () => number, name: string): Page {
         }
     }
     return { data, meta };
+}
+
+/**
+ * The page with what numbers, links, extensions and formatted words leave on
+ * its cells, a blank one waiting for its text among them.
+ */
+function dressed(rng: () => number, page: Page): Page {
+    const meta = structuredClone(page.meta);
+    const often = (odds: number) => rng() < odds;
+    page.data.forEach((line, row) =>
+        line.forEach((text, col) => {
+            const marks: CellMeta = { ...meta[`${row},${col}`] };
+            if (!text) {
+                if (!marks.block && often(0.05)) marks.num = "=";
+            } else {
+                if (often(0.3)) marks.id = `id-${text}`;
+                if (often(0.2)) marks.replyTo = "id-a0";
+                if (often(0.2)) Object.assign(marks, { extended: true, extendOf: "id-a1" });
+                if (often(0.3)) marks.num = ["3", "2-3", "=", "-"][Math.floor(rng() * 4)];
+                if (often(0.5)) marks.runs = { of: hashText(text), at: [[0, 1, "u"]] };
+            }
+            if (Object.keys(marks).length > 0) meta[`${row},${col}`] = marks;
+        }),
+    );
+    return { data: page.data, meta };
 }
 
 interface Bench {
@@ -264,6 +289,23 @@ describe("dropping a block beside another argument", () => {
     });
 });
 
+describe("moving a selection onto part of where it was", () => {
+    it("tells a partner about a cell its blank end empties", () => {
+        const page: Page = { data: [["1.", null, "mine", null, null]], meta: {} };
+        const b = bench(page);
+        const grid = sheetGrid(page, COLS);
+        const picked = [{ startRow: 0, endRow: 0, startCol: 2, endCol: 3 }];
+        const held = { from: grid, piece: pieceAt(grid, 0, gridCol(2), picked)! };
+        const rows = planDrop(held, grid, { row: 0, col: gridCol(1), under: false }, gridCol(0));
+
+        const { ops } = carryRows(grid, grid, { from: b.ids[0], to: b.ids[0], rows });
+        tell(b, ops);
+
+        expect(grid.toSheet().data).toEqual([["1.", "mine", null, null, null]]);
+        expect(digest(seen(b, b.doc, b.ids[0]))).toBe(digest(grid.toSheet()));
+    });
+});
+
 describe("a thousand random drags", () => {
     /** One drag of a random piece to a random place, or null where none is allowed. */
     function randomDrag(rng: () => number, from: SheetGrid, to: SheetGrid) {
@@ -368,5 +410,72 @@ describe("a thousand random drags", () => {
         // The runs reached both halves of making room.
         expect(opened).toBeGreaterThan(200);
         expect(closed).toBeGreaterThan(100);
+    }, 30_000);
+
+    it("carry every mark a cell can have, and undo gives each one back", () => {
+        const rng = makePrng(345);
+        const met = { left: 0, took: 0, words: 0 };
+        for (let seed = 0, drags = 0; drags < 500; seed++) {
+            expect(seed, "most tries find somewhere to drop").toBeLessThan(2500);
+            const across = rng() < 0.3;
+            const pages = [dressed(rng, randomPage(rng, "a")), dressed(rng, randomPage(rng, "b"))];
+            const from = sheetGrid(pages[0], COLS);
+            const to = across ? sheetGrid(pages[1], COLS) : from;
+            const drag = randomDrag(rng, from, to);
+            if (!drag) continue;
+            drags += 1;
+            const b = bench(...pages);
+            const { held, spot } = drag;
+            const target = across ? 1 : 0;
+            const asks = spot.col > 0 ? gridCol(spot.col - 1) : null;
+            const rows = planDrop(held, to, spot, asks);
+            const { ops, back } = carryRows(from, to, {
+                from: b.ids[0],
+                to: b.ids[target],
+                rows,
+            });
+            tell(b, ops);
+
+            const after = across ? [from.toSheet(), to.toSheet()] : [from.toSheet(), pages[1]];
+            const was = new Map(pages.flatMap((page) => [...cellsOf(page)]));
+            const now = new Map(after.flatMap((page) => [...cellsOf(page)]));
+            const first = held.piece.rows[0];
+            for (const [text, { row, col, meta }] of was) {
+                const moved = text.startsWith("a") && held.piece.cells.has(`${row},${col}`);
+                const { block, num, replyTo, ...rest } = now.get(text)!.meta;
+                const { block: wasIn, num: hadNum, replyTo: answered, ...kept } = meta;
+                expect(rest, `drag ${drags}, ${text}`).toEqual(kept);
+                expect(replyTo).toBe(answered);
+                if (rest.runs) expect(rest.runs.of).toBe(hashText(text));
+                if (!moved) expect(block).toBe(wasIn);
+                // Only what lands beside an argument can leave the answer it
+                // was more of, or join the one a blank cell was waiting in.
+                if (!moved || row !== first || num === hadNum) {
+                    expect(num, `drag ${drags}, ${text}`).toBe(hadNum);
+                } else if (hadNum === undefined) {
+                    expect(num).toBe("=");
+                    met.took += 1;
+                } else {
+                    expect(hadNum).toBe("=");
+                    expect(spot.under).toBe(false);
+                    met.left += 1;
+                }
+                if (moved && rest.runs) met.words += 1;
+            }
+            after.forEach((page, i) =>
+                expect(digest(seen(b, b.doc, b.ids[i])), `drag ${drags}`).toBe(digest(page)),
+            );
+
+            const undone = carryRows(to, from, back);
+            tell(b, undone.ops);
+            expect(from.toSheet()).toEqual(sheetGrid(pages[0], COLS).toSheet());
+            expect(to.toSheet()).toEqual(sheetGrid(pages[target], COLS).toSheet());
+            pages.forEach((page, i) => {
+                expect(digest(seen(b, b.doc, b.ids[i])), `undo ${drags}`).toBe(digest(page));
+            });
+        }
+        expect(met.words).toBeGreaterThan(200);
+        expect(met.left).toBeGreaterThan(5);
+        expect(met.took).toBeGreaterThan(5);
     }, 30_000);
 });

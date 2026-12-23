@@ -116,8 +116,8 @@ export function carryRows(
         const now = cell.marks ? changeMarks(marks, ...cell.marks) : marks;
         to.apply([[row, cell.to, text]]);
         writeMarks(to, row, cell.to, now);
-        if (same) written.add(`${row},${cell.to}`);
         if (text === null && Object.keys({ ...now, ...covered }).length === 0) continue;
+        if (same) written.add(`${row},${cell.to}`);
         const at = { sheetId: carry.to, col: cell.to, row };
         ops.push({ kind: "cellText", ...at, text }, { kind: "cellMeta", ...at, meta: now });
     }

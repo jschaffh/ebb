@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach } from "vitest";
 
 import PrintView from "@/components/flow/PrintView";
 import type { Contacts } from "@/lib/collab/contacts";
+import { hashText } from "@/lib/collab/hash";
 import { makeFlowRound, makeFlowSheet } from "@/lib/model/flow";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
@@ -61,6 +62,24 @@ describe("PrintView", () => {
         // Print shares the grid's codec, so every decoration reaches paper.
         expect(screen.getByText("arg 2")).toHaveClass("flow-card");
         expect(screen.getByText("arg 3")).toHaveClass("flow-kicked");
+    });
+
+    it("prints the formatted words of a cell, and markup as it was typed", () => {
+        const round = setup();
+        const flow = round.sheets.find((s) => s.kind !== "cx")!;
+        const text = "No <b>link</b>";
+        flow.data = [[text], ["changed since"]];
+        flow.meta = {
+            "0,0": { runs: { of: hashText(text), at: [[6, 10, "u"]] } },
+            "1,0": { runs: { of: hashText(text), at: [[6, 10, "u"]] } },
+        };
+        useFlowStore.getState().loadRound(round);
+        const { container } = render(<PrintView />);
+
+        const underlined = [...container.querySelectorAll(".flow-run-u")];
+        expect(underlined.map((node) => node.textContent)).toEqual(["link"]);
+        expect(underlined[0].closest("td")).toHaveTextContent(text);
+        expect(container.querySelector("b")).toBeNull();
     });
 
     it("renders CX period labels in the CX header", () => {

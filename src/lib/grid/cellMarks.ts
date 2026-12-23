@@ -23,6 +23,7 @@ const STRUCTURED = [
     ["extendOf", "flowExtendOf"],
     ["num", "flowNum"],
     ["block", "flowBlock"],
+    ["runs", "flowRuns"],
 ] as const satisfies readonly (readonly [keyof CellMeta, keyof CellBag])[];
 
 /** The marks in a cell's meta, for a renderer that has been handed it already. */

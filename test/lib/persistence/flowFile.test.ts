@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { hashText } from "@/lib/collab/hash";
 import { makeFlowRound, type CellMeta, type FlowRound } from "@/lib/model/flow";
 import {
     FLOW_FILE_VERSION,
@@ -154,7 +155,32 @@ describe("parseFlowFile", () => {
         expect(parseFlowFile(fileFor(round)).sheets[1].meta).toEqual(meta);
     });
 
+    it("keeps formatting beside the text and not in it, so an older ebb still reads the text", () => {
+        const round = makeFlowRound({});
+        const text = "No <b>link</b>\nSmith 24";
+        const meta: Record<string, CellMeta> = {
+            "0,0": {
+                bold: true,
+                runs: {
+                    of: hashText(text),
+                    at: [
+                        [0, 2, "i"],
+                        [3, 14, "u"],
+                    ],
+                },
+            },
+        };
+        round.sheets[1].data = [[text]];
+        round.sheets[1].meta = meta;
+
+        const file = JSON.parse(serializeFlow(round));
+        expect(file.version).toBe(3);
+        expect(file.round.sheets[1].data).toEqual([[text]]);
+        expect(parseFlowFile(fileFor(round)).sheets[1].meta).toEqual(meta);
+    });
+
     it.each<[string, unknown, RegExp]>([
+        ["runs", { of: "x", at: [[0, 4, "s"]] }, /runs is not formatting/],
         ["starred", "yes", /starred is not a boolean/],
         ["dropped", 1, /dropped is not a boolean/],
         ["impact", {}, /impact is not a boolean/],

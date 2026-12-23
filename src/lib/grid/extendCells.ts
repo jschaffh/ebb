@@ -1,3 +1,4 @@
+import { withHeadCut } from "@/lib/grid/cellFormat";
 import { marksForCopy, readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import type { CellChange, CellGrid } from "@/lib/grid/cellShift";
 import { shiftSpan } from "@/lib/grid/cellShift";
@@ -9,7 +10,7 @@ export interface ExtendRunInput {
     targetCol: GridCol;
     startRow: number;
     height: number;
-    /** What the first argument's text becomes in the copy; absent keeps it whole. */
+    /** What the copy keeps of the first argument's text: the end of it. Absent keeps it whole. */
     headText?: (text: string) => string;
 }
 
@@ -71,12 +72,16 @@ export function extendRun(grid: CellGrid, input: ExtendRunInput): CellChange[] {
     const first = copied.findIndex(({ text }) => text != null && text !== "");
     if (first >= 0) {
         const head = copied[first];
+        if (headText) {
+            const text = headText(head.text!);
+            head.marks = withHeadCut(head.marks, head.text!, text);
+            head.text = text;
+        }
         const argument = readMarks(grid, startRow + first, sourceCol);
         const id = argument.id ?? crypto.randomUUID();
         if (!argument.id) writeMarks(grid, startRow + first, sourceCol, { ...argument, id });
         head.marks.extended = true;
         head.marks.extendOf = id;
-        if (headText) head.text = headText(head.text!);
     }
 
     const shifted = shiftSpan(grid, targetCol, startRow, grid.countRows(), height);

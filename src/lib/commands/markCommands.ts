@@ -10,8 +10,10 @@ import type Handsontable from "handsontable";
 import { toast } from "sonner";
 
 import { recordOp } from "@/lib/collab/replica";
+import { formatOf, formatWhole, hasFormat, sameFormat, withFormat } from "@/lib/grid/cellFormat";
 import { readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import { gridCol, modelCol, toGridCol, toModelCol, type GridCol } from "@/lib/grid/colSpace";
+import { toggleInEdit } from "@/lib/grid/editFormat";
 import { nextOtherSideColumn } from "@/lib/grid/extendCells";
 import { columnsForFlowSheet } from "@/lib/grid/flowColumns";
 import {
@@ -19,9 +21,11 @@ import {
     getActiveSheetId,
     getActiveSpacers,
     notifyGridMutated,
+    textareaOf,
 } from "@/lib/grid/hotInstance";
 import { hasLabel, namedOnGrid, withLabel, withoutLabels, type LabelKey } from "@/lib/grid/labels";
 import { pushMarksUndo, type MarkChange } from "@/lib/grid/metaUndo";
+import type { RunMark } from "@/lib/grid/textRuns";
 import type { CellMeta } from "@/lib/model/flow";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
@@ -102,6 +106,49 @@ export function toggleLabel(label: LabelKey): void {
         }
     }
     commitMarks(hot, flipped);
+}
+
+/**
+ * Toggles bold, italic or underline. With an editor open it is the words
+ * selected in it, and they are drawn once the cell is left. Otherwise it is all
+ * of every selected cell, toward whatever the active one is not.
+ *
+ * Italic and underline are on letters, so a blank cell has nothing to take
+ * them, and the first cell with text speaks for a selection that starts on
+ * one. Bold is on the cell, and waits there for the text.
+ */
+export function toggleFormat(mark: RunMark): void {
+    const hot = getActiveHot();
+    if (!hot) return;
+    const editor = hot.getActiveEditor?.();
+    const box = editor?.isOpened() ? textareaOf(editor) : null;
+    if (box) {
+        toggleInEdit(hot, box.value, box.selectionStart, box.selectionEnd, mark);
+        return;
+    }
+    const active = hot.getSelectedRange()?.[0]?.highlight;
+    if (!active) return;
+
+    const cells = selectedCells(hot)
+        .map(([row, col]) => {
+            const marks = readMarks(hot, row, col);
+            // Bold on a cell with no ranges is answered without its text.
+            const text =
+                mark !== "b" || marks.runs ? String(hot.getDataAtCell(row, col) ?? "") : "";
+            return { row, col, marks, text, format: formatOf(marks, text) };
+        })
+        .filter(({ text }) => mark === "b" || text !== "");
+    const first = cells.find(({ row, col }) => row === active.row && col === active.col);
+    const lead = first ?? cells[0];
+    if (!lead) return;
+    const on = !hasFormat(lead.format, lead.text.length, mark);
+
+    const changed: Marked[] = [];
+    for (const { row, col, marks, text, format } of cells) {
+        const next = withFormat(marks, text, formatWhole(format, text.length, mark, on));
+        if (!sameFormat(marks, next)) changed.push([row, col, next]);
+    }
+    commitMarks(hot, changed);
 }
 
 /** Takes every label off the selection. A cell that wears none is not a change. */

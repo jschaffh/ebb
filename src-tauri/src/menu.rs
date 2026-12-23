@@ -140,6 +140,8 @@ pub fn build<R: Runtime>(
         .item(&cmd(SELECT_ALL_ID, "Select All", "CmdOrCtrl+A")?)
         .separator()
         .item(&cmd("format.toggleBold", "Bold", "CmdOrCtrl+B")?)
+        .item(&cmd("format.toggleItalic", "Italic", "CmdOrCtrl+I")?)
+        .item(&cmd("format.toggleUnderline", "Underline", "CmdOrCtrl+U")?)
         .item(&cmd(
             "format.toggleHighlight",
             "Highlight",

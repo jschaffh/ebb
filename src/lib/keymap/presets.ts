@@ -27,6 +27,8 @@ const LETTER_BINDINGS: Record<Chord, CommandId> = (() => {
         [`${mod}+z`]: "edit.undo",
         [`${mod}+Z`]: "edit.redo",
         [`${mod}+b`]: "format.toggleBold",
+        [`${mod}+i`]: "format.toggleItalic",
+        [`${mod}+u`]: "format.toggleUnderline",
         [`${mod}+H`]: "format.toggleHighlight",
         [`${mod}+t`]: "format.toggleCard",
         [`${mod}+g`]: "format.toggleGroup",

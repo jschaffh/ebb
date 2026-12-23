@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import DecisionView from "@/components/flow/DecisionView";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { hashText } from "@/lib/collab/hash";
 import { makeFlowRound, type FlowRound } from "@/lib/model/flow";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
@@ -40,6 +41,18 @@ describe("DecisionView", () => {
         expect(within(panel).getByText("extend")).toHaveClass("flow-bold");
         expect(panel.textContent).not.toContain("inherency");
         expect(panel.textContent).not.toContain("1AC");
+    });
+
+    it("shows the formatted words of a cell", () => {
+        const text = "case outweighs";
+        round.sheets[1].meta = {
+            "0,5": { runs: { of: hashText(text), at: [[5, 14, "i"]] } },
+        };
+        useFlowStore.getState().loadRound(round);
+        renderView();
+        const panel = screen.getByTestId(`decision-panel-${round.sheets[1].id}`);
+        expect(within(panel).getByText("outweighs")).toHaveClass("flow-run-i");
+        expect(within(panel).getByText("outweighs").closest("td")).toHaveTextContent(text);
     });
 
     it("shows earlier speeches once the judge reaches back to them", () => {

@@ -23,6 +23,11 @@ it("binds the platform modifier+Shift+H to format.toggleHighlight", () => {
     expect(FLAT_KEYMAP.bindings[`${mod}+b`]).toBe("format.toggleBold");
 });
 
+it("binds the platform modifier+i and +u to italic and underline", () => {
+    expect(FLAT_KEYMAP.bindings[`${mod}+i`]).toBe("format.toggleItalic");
+    expect(FLAT_KEYMAP.bindings[`${mod}+u`]).toBe("format.toggleUnderline");
+});
+
 it("binds the platform modifier+k to format.toggleKicked", () => {
     expect(FLAT_KEYMAP.bindings[`${mod}+k`]).toBe("format.toggleKicked");
 });

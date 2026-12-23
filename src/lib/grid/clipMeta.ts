@@ -16,6 +16,8 @@ import { gridCol } from "./colSpace";
 
 interface Held {
     text: string[][];
+    /** The text as the cells hold it, before the clipboard rewrites its line breaks. */
+    own: unknown[][];
     cells: CellMeta[][];
 }
 
@@ -51,7 +53,16 @@ export function holdClip(
         for (let c = startCol; c <= endCol; c++) row.push(readMarks(grid, r, gridCol(c)));
         cells.push(row);
     }
-    held = { text: normalize(data), cells };
+    held = { text: normalize(data), own: data.map((row) => [...row]), cells };
+}
+
+/**
+ * Puts the held block's own text back into `data`, about to be pasted. A cell's
+ * formatting names places in its text and holds a hash of it, so the text has
+ * to land letter for letter. Call it only once `clipMatches` has said yes.
+ */
+export function restoreClipText(data: unknown[][]): void {
+    held?.own.forEach((row, r) => row.forEach((text, c) => (data[r][c] = text)));
 }
 
 /** Whether `data`, about to be pasted, is the held block's own text. */

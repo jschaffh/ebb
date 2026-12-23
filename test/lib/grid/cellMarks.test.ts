@@ -3,6 +3,7 @@ import { registerAllModules } from "handsontable/registry";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { applyMeta, collectMeta } from "@/components/flow/HotGrid";
+import { hashText } from "@/lib/collab/hash";
 import { marksForCopy, readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import { insertCell, shiftMetaDown } from "@/lib/grid/cellShift";
 import { applyClip, holdClip, resetClip } from "@/lib/grid/clipMeta";
@@ -50,6 +51,7 @@ const EVERY: Required<Omit<CellMeta, "answers">> = {
     extendOf: "argument-2",
     num: "2-3",
     block: "block-1",
+    runs: { of: hashText("b"), at: [[0, 1, "u"]] },
     source: SRC,
 };
 
@@ -149,6 +151,7 @@ describe("marksForCopy", () => {
             impact: true,
             kind: "analytic",
             block: "block-1",
+            runs: EVERY.runs,
             source: SRC,
         });
     });

@@ -30,6 +30,12 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
   into the 1AR on offcase or the block on case can say which one it is, as
   "Extend 2AC #3:" in place of the arrow. Both are off until you turn them on,
   and the text is yours to change.
+- **Bold, italic and underline on part of a cell.** Select words in a cell and
+  press Meta+B, Meta+I or Meta+U (Ctrl off Mac) to format just those words, and
+  again to take it off. With the whole cell selected the key formats all of it.
+  The formatting shows once you leave the cell, stays on the same letters as you
+  type around them, and carries into print, Excel and the Decision view. An
+  older ebb opens the file with its text intact and without the formatting.
 - **Labels for arguments.** Star (Alt+S), impact (Alt+I) and dropped (Alt+D)
   put a small mark in front of a cell's text, and pressing the key again takes
   it off. Alt+X clears every label on the selection. Labels are drawn rather
@@ -52,6 +58,9 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Changed
 
+- **Bold pressed while typing belongs to the edit.** It goes on the cell when
+  you leave it, in the same undo step as the text, and Esc drops it along with
+  what was typed.
 - **Undo takes back a mark.** Bold, highlight, card, group and kicked are now
   undo steps like the new labels are. Undo used to skip past them to the last
   change of text.
@@ -65,6 +74,9 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
   Alt+L and Alt+\ each opened the selected cell for editing as well as doing
   their own job. With append mode off that editor was empty, so moving to
   another cell erased the text of the one before it.
+- **A copied cell keeps its line breaks.** Pasting a cell with more than one
+  line inside ebb changed how the breaks were stored, so the copy and the
+  original looked alike and were not the same text.
 - **Undo keeps marks in step for a partner.** In a shared round, undoing a
   delete, a cut or a paste brought a cell's marks back on your screen and not
   on your partner's.

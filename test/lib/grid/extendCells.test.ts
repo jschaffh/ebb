@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { hashText } from "@/lib/collab/hash";
 import { readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import {
     BOLD_CLASS,
@@ -139,6 +140,38 @@ describe("extendRun", () => {
 
         expect(grid.col(2)).toEqual(["ONE", "two"]);
         expect(grid.col(0)).toEqual(["one", "two"]);
+    });
+
+    it("keeps words formatted when the copy leaves out the marker before them", () => {
+        // The marker and the argument share a word, so where the cut falls
+        // cannot be read off the two texts.
+        const [text, rest] = ["2AC #3 2AC ev is old", "2AC ev is old"];
+        const grid = fakeGrid([[text, null, null]]);
+        writeMarks(grid, 0, gridCol(0), {
+            runs: {
+                of: hashText(text),
+                at: [
+                    [0, 6, "b"],
+                    [7, 13, "u"],
+                ],
+            },
+        });
+
+        const changes = extendRun(grid, {
+            sourceCol: gridCol(0),
+            targetCol: gridCol(2),
+            startRow: 0,
+            height: 1,
+            headText: () => rest,
+        });
+        grid.setDataAtCell(changes);
+
+        expect(grid.col(2)).toEqual([rest]);
+        expect(readMarks(grid, 0, gridCol(2)).runs).toEqual({
+            of: hashText(rest),
+            at: [[0, 6, "u"]],
+        });
+        expect(readMarks(grid, 0, gridCol(0)).runs?.of).toBe(hashText(text));
     });
 
     it("reports capacity that preserves an occupied destination tail", () => {

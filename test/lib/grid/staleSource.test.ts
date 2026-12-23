@@ -11,7 +11,7 @@ import {
     restoreMetaRedo,
     restoreMetaUndo,
 } from "@/lib/grid/metaUndo";
-import { breakEmptiedLinks, STRUCTURED_WRITE, type GridChange } from "@/lib/grid/staleSource";
+import { fitMarks, STRUCTURED_WRITE, type GridChange } from "@/lib/grid/staleSource";
 import type { CellMeta, CellSource } from "@/lib/model/flow";
 
 registerAllModules();
@@ -27,7 +27,7 @@ const SRC: CellSource = {
  * The module runs against the live grid from inside `afterChange`, so the suite
  * wires a miniature HotGrid with the same undo hooks and empty-cell filters.
  */
-describe("breakEmptiedLinks", () => {
+describe("fitMarks", () => {
     let hot: Handsontable;
 
     beforeEach(() => {
@@ -43,7 +43,7 @@ describe("breakEmptiedLinks", () => {
             licenseKey: "non-commercial-and-evaluation",
             afterChange: (changes, source) => {
                 if (changes && (source === "edit" || source === "CopyPaste.cut")) {
-                    breakEmptiedLinks(hot, changes as GridChange[], source === "CopyPaste.cut");
+                    fitMarks(hot, changes as GridChange[], { cut: source === "CopyPaste.cut" });
                 }
             },
             afterUndoStackChange: onUndoStackChange,
@@ -192,6 +192,6 @@ describe("breakEmptiedLinks", () => {
     });
 
     it("ignores a cell that carries no provenance", () => {
-        expect(breakEmptiedLinks(hot, [[1, 0, "c", ""]])).toEqual([]);
+        expect(fitMarks(hot, [[1, 0, "c", ""]])).toEqual([]);
     });
 });

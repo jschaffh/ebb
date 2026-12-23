@@ -12,6 +12,7 @@ import type { CellMeta, CellSource } from "@/lib/model/flow";
 
 import { readMarks, writeMarks } from "./cellMarks";
 import { gridCol, type GridCol } from "./colSpace";
+import type { CellRuns } from "./textRuns";
 
 /** A single `setDataAtCell` change tuple. */
 export type CellChange = [row: number, col: number, value: string | null];
@@ -40,6 +41,7 @@ export interface CellBag {
     flowExtendOf?: unknown;
     flowNum?: unknown;
     flowBlock?: unknown;
+    flowRuns?: unknown;
 }
 
 /**
@@ -57,7 +59,7 @@ export interface CellGrid {
         row: number,
         col: number,
         key: keyof CellBag,
-        value: string | CellSource | undefined,
+        value: string | CellSource | CellRuns | undefined,
     ): void;
 }
 

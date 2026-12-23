@@ -63,6 +63,8 @@ const GROUPS: { label: string; rows: { commandId: CommandId }[] }[] = [
         label: "Format",
         rows: [
             { commandId: "format.toggleBold" as CommandId },
+            { commandId: "format.toggleItalic" as CommandId },
+            { commandId: "format.toggleUnderline" as CommandId },
             { commandId: "format.toggleHighlight" as CommandId },
             { commandId: "format.toggleCard" as CommandId },
             { commandId: "format.toggleGroup" as CommandId },

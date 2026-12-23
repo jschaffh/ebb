@@ -58,6 +58,9 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Fixed
 
+- **Shortcuts can be rebound to Option keys on a Mac.** Recording one saved the
+  character Option types instead of the key, so the new shortcut never fired. If
+  you have one saved that way, record it again.
 - **Alt shortcuts no longer open the cell under them.** Alt+[, Alt+], Alt+H,
   Alt+L and Alt+\ each opened the selected cell for editing as well as doing
   their own job. With append mode off that editor was empty, so moving to

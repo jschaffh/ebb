@@ -59,6 +59,7 @@ import SettingsPanel, {
     FlowsFolderControl,
     MyEndpointId,
 } from "@/components/settings/SettingsPanel";
+import { resolveCommand } from "@/lib/keymap/resolve";
 import { restoreMenuAccelerators, suspendMenuAccelerators } from "@/lib/keymap/useDesktopMenu";
 
 import { FLOWS_DIR, installFakeFlowFs, type FakeFlowFs } from "../../support/fakeFlowFs";
@@ -158,6 +159,28 @@ describe("SettingsPanel", () => {
         dispatchPanelKey("k", { metaKey: true });
 
         expect(useFlowStore.getState().keymapOverrides["sheet.prev"]).toBe("Meta+k");
+    });
+
+    // A Mac reports the character Option composed, or "Dead" for one that waits
+    // for the next letter, so only the physical key says what was pressed.
+    it.each([
+        ["\u00df", "KeyS", "Alt+s"],
+        ["Dead", "KeyE", "Alt+e"],
+        ["\u00a3", "Digit3", "Alt+3"],
+        ["\u2265", "Period", "Alt+."],
+    ])("records Option and a key that types %s as the chord it fires", async (key, code, chord) => {
+        const user = userEvent.setup();
+        renderSettingsPanel();
+        await gotoKeyboard(user);
+
+        await user.click(screen.getByTestId("record-sheet.next"));
+        dispatchPanelKey(key, { code, altKey: true });
+
+        const { keymapOverrides } = useFlowStore.getState();
+        expect(keymapOverrides["sheet.next"]).toBe(chord);
+        // The same press outside Settings runs the command it was recorded for.
+        const pressed = new KeyboardEvent("keydown", { key, code, altKey: true });
+        expect(resolveCommand(effectiveKeymap(keymapOverrides), pressed)).toBe("sheet.next");
     });
 
     it("ignores lone modifier keys while recording", async () => {

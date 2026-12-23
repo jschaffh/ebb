@@ -263,6 +263,7 @@ export default function SettingsPanel() {
             e.stopPropagation();
             const chord = eventToChord({
                 key: e.key,
+                code: e.code,
                 metaKey: e.metaKey,
                 ctrlKey: e.ctrlKey,
                 altKey: e.altKey,

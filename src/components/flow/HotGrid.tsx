@@ -95,7 +95,7 @@ import {
     peerInitial,
     presenceOn,
 } from "@/lib/grid/presenceDecor";
-import { setRemoteApply, type RemoteApplyHandler } from "@/lib/grid/remoteBridge";
+import { onRemoteApply, type RemoteApplyHandler } from "@/lib/grid/remoteBridge";
 import { breakEmptiedLinks, REMOTE_WRITE, type GridChange } from "@/lib/grid/staleSource";
 import { alignHeaderUnderZoom } from "@/lib/grid/zoomedHeader";
 import { effectiveKeymap } from "@/lib/keymap/effective";
@@ -145,6 +145,16 @@ const LOCK_HINT_MS = 2_000;
  */
 function overlayHoldsFocus(): boolean {
     return document.activeElement?.closest("[role='dialog']") != null;
+}
+
+/**
+ * Whether `pane` is the one the debater is in. Read off the store rather than
+ * a render, because a partner's change can close the split and reach the grids
+ * before React has drawn either. With no split there is only the first pane.
+ */
+function holdsFocus(pane: 1 | 2): boolean {
+    const { splitSheetId, focusedPane } = useFlowStore.getState();
+    return pane === (splitSheetId == null ? 1 : focusedPane);
 }
 
 /**
@@ -409,6 +419,12 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     // afterwards cannot slide it onto a different cell.
     const deferredRef = useRef<{ sheetId: string; cells: CellRef[] } | null>(null);
 
+    // The row a partner's changes have carried this pane's cursor to while the
+    // debater is in the other one, or null when the selection is where it
+    // belongs. Selecting is what moves the focus between panes, so a pane
+    // without it keeps the row here and selects it when it is focused again.
+    const followedRowRef = useRef<number | null>(null);
+
     /**
      * Puts a held-back cell on the grid once the editor that held it is gone.
      *
@@ -473,7 +489,9 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
 
     // A partner's change reaching this grid. The plan decides what may be
     // touched; this only carries it out, and it never scrolls, never takes
-    // focus, and never writes under the editor the debater is typing in.
+    // focus, and never writes under the editor the debater is typing in. In a
+    // split both panes hear every change, and each plans against the one sheet
+    // it shows.
     useEffect(() => {
         const onRemote: RemoteApplyHandler = (before, after) => {
             const hot = hotRef.current?.hotInstance;
@@ -488,13 +506,21 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             // sheet, so the plan is made as if nothing were selected rather
             // than against the sheet's first column.
             const at = sel ? toModelCol(gridCol(sel[1]), lead) : null;
-            const cursor = sel && at !== null ? { sheetId: sid, col: at, row: sel[0] } : null;
+            const cursor =
+                sel && at !== null
+                    ? { sheetId: sid, col: at, row: followedRowRef.current ?? sel[0] }
+                    : null;
             const plan = planRemoteApply(before, after, {
                 editorOpen,
                 editorCell: editorOpen ? cursor : null,
                 selection: cursor,
                 activeSheetId: sid,
             });
+
+            // Only the pane the debater is in may select.
+            const focused = holdsFocus(pane);
+            const selectRow = focused ? plan.selectRow : null;
+            if (!focused && plan.selectRow !== null) followedRowRef.current = plan.selectRow;
 
             // What the editor held back, kept for the moment it closes. The
             // same cell deferred twice is the same identity, so the later plan
@@ -510,7 +536,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             // editor reopened on the row the cell moved to with the text
             // back in. Left in place, closing it would commit the text into
             // the row the partner inserted - somebody else's cell.
-            const moving = editorOpen && plan.selectRow !== null && sel;
+            const moving = editorOpen && selectRow !== null && sel;
             const typed = moving ? String(editor!.getValue() ?? "") : null;
             const fullEdit = moving ? editor!.isInFullEditMode() : false;
             // The caret too, or a partner's insert above puts it at the end
@@ -550,18 +576,11 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 );
             }
 
-            if (plan.selectRow !== null && sel) {
+            if (selectRow !== null && sel) {
                 // The fifth argument is what keeps the viewport still. Its
                 // default is true, and the difference is invisible until a
                 // partner types on a sheet the debater has scrolled away from.
-                hot.selectCell(
-                    plan.selectRow,
-                    sel[1],
-                    plan.selectRow,
-                    sel[1],
-                    false,
-                    !overlayHoldsFocus(),
-                );
+                hot.selectCell(selectRow, sel[1], selectRow, sel[1], false, !overlayHoldsFocus());
                 if (typed !== null) {
                     // The cell it was holding back lands now, while it is
                     // closed: landed after the reopen, the grid's own write
@@ -581,9 +600,8 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 }
             }
         };
-        setRemoteApply(onRemote);
-        return () => setRemoteApply(null);
-    }, [flushDeferred]);
+        return onRemoteApply(onRemote);
+    }, [pane, flushDeferred]);
 
     // A peer moving, claiming, or releasing a cell has to show up without
     // waiting for an unrelated render, so the table's own change drives the
@@ -673,14 +691,28 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     // The focused pane owns the singleton so commands (undo, bold, rows) hit it.
     const wasFocusedRef = useRef(isFocused);
     useEffect(() => {
+        const hot = hotRef.current?.hotInstance ?? null;
         if (!isFocused) {
             wasFocusedRef.current = false;
+            // Only the focused grid may hold an open editor. A click into the
+            // other pane closes this one onto its cell; a keyboard switch
+            // arrives mid-word with it still open, and a partner's insert
+            // would then leave the word on a row that is no longer its own.
+            const editor = hot?.getActiveEditor();
+            if (editor?.isOpened()) editor.finishEditing();
             return;
         }
-        const hot = hotRef.current?.hotInstance ?? null;
         setActiveHot(hot, snapshot, currentSheetIdRef.current, loadedSpacersRef.current);
         const gainedFocus = !wasFocusedRef.current;
         wasFocusedRef.current = true;
+        // Ahead of the focus pull below, which reselects the cell the cursor is
+        // on. Not only in a split: closing the other pane is one way back to
+        // this one, and nothing below selects there.
+        const row = followedRowRef.current;
+        const was = hot?.getSelectedLast();
+        if (hot && was && row !== null) {
+            hot.selectCell(row, was[1], row, was[1], false, !overlayHoldsFocus());
+        }
         // A keyboard focus switch (Alt+h/l) moves the accent and command
         // target to this pane; pull the grid's DOM focus too so typing edits here.
         // Split mode only: single-pane focus never transitions and the click path
@@ -797,7 +829,10 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         setReady(true);
     }, [sheetId, firstSide, spacers, snapshot]);
 
+    // The header shows one speech and one count, and they are the focused
+    // pane's: a partner writing on the other sheet must not swap them.
     const publishWordCount = useCallback(() => {
+        if (!holdsFocus(pane)) return;
         const hot = hotRef.current?.hotInstance;
         const sid = currentSheetIdRef.current;
         const selected = hot?.getSelectedLast();
@@ -827,7 +862,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                   )
             : null;
         useFlowStore.getState().setSelectedSpeech(speechId, selectedWordCount);
-    }, []);
+    }, [pane]);
 
     // Clicking or arrowing into a pane focuses it (so keystrokes route here).
     //
@@ -838,6 +873,9 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     // The session coalesces the claim onto the heartbeat, so firing per
     // selection costs no extra message.
     const afterSelectionEnd = useCallback(() => {
+        // Wherever the cursor has landed, it is not on the cell a partner's
+        // changes were being followed for any more.
+        followedRowRef.current = null;
         // Moving off a cell is the ordinary way an editor closes, so it is the
         // first chance to give a partner's held-back line the screen.
         flushDeferred();

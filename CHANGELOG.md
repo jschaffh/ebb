@@ -41,6 +41,14 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
   Alt+L and Alt+\ each opened the selected cell for editing as well as doing
   their own job. With append mode off that editor was empty, so moving to
   another cell erased the text of the one before it.
+- **A partner's changes reach both panes of split view.** Opening split view
+  in a shared round stopped them from showing in the first pane, and closing it
+  did not bring them back. The next edit there then saved the old text over the
+  partner's. Each pane now follows its own sheet, and a partner writing on one
+  does not move the cursor out of the other.
+- **Switching panes keeps what was being typed.** Alt+H and Alt+L left a
+  half-typed cell open in the pane being left. It is now entered in its cell,
+  as it already was when clicking into the other pane.
 - **Undo keeps marks in step for a partner.** In a shared round, undoing a
   delete, a cut or a paste brought a cell's marks back on your screen and not
   on your partner's.

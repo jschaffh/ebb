@@ -1,0 +1,145 @@
+/**
+ * Working out which answer each line of a speech doc is in.
+ *
+ * The doc is one list, and where an answer starts in it is said by lines ebb put
+ * there: a page's hat, and an answer's heading and number line, or the block
+ * that opens it. Between two of those, a line belongs to the first. Lines the
+ * debater puts in have no other way to say where they go, and one that has moved
+ * says so by being under another answer's.
+ */
+
+import { oneLine, type LineKind } from "./cellLine";
+import type { SpeechLine } from "./speechLines";
+
+/** One line of the speech doc as CardMirror lists it. */
+export interface DocLine {
+    id: string;
+    kind: "pocket" | "hat" | "block" | "tag" | "analytic";
+    text: string;
+    cite?: string;
+    /** Changes with anything in the line or the card under it. */
+    stamp: string;
+    /** What the older routes find the line by. */
+    source: string;
+}
+
+export interface DocReading {
+    /** Every line that is on the flow or goes on it, top to bottom, in its answer. */
+    lines: SpeechLine[];
+    /** The ones ebb had not heard of. */
+    fresh: string[];
+    /** Lines that are under no page, and so have nowhere to go on the flow. */
+    stray: string[];
+    /**
+     * Lines with no words in them right now, which is a tag being retyped. Each
+     * is read as it was, and is not to be written over.
+     */
+    blank: ReadonlySet<string>;
+}
+
+const kindIn: Record<DocLine["kind"], LineKind> = {
+    pocket: "hat",
+    hat: "hat",
+    block: "block",
+    tag: "tag",
+    analytic: "analytic",
+};
+
+/** Each block that opens an answer and so stands in for its heading. */
+function openers(lines: readonly SpeechLine[], into: Map<string, string>): void {
+    const answers = new Map<string, SpeechLine[]>();
+    for (const line of lines) {
+        if (line.parent === line.page) continue;
+        answers.set(line.parent, [...(answers.get(line.parent) ?? []), line]);
+    }
+    for (const [answer, own] of answers) {
+        const cell = own.find(({ role }) => !role);
+        if (cell?.kind !== "block" || own.some(({ role }) => role === "head")) continue;
+        into.set(cell.id, answer);
+    }
+}
+
+/** Where the lines being read belong. `soft` is somewhere no heading in the doc says. */
+interface Place {
+    parent: string;
+    page: string;
+    soft: boolean;
+}
+
+/**
+ * `agreed` is what both apps had last and `flow` what the flow has now. A line
+ * in either is known, and `left` names ones to pass over.
+ */
+export function readDoc(
+    doc: readonly DocLine[],
+    agreed: readonly SpeechLine[],
+    flow: readonly SpeechLine[],
+    left: ReadonlySet<string> = new Set(),
+): DocReading {
+    const known = new Map([...flow, ...agreed].map((line) => [line.id, line]));
+    const numbers = new Map([...agreed, ...flow].map(({ parent, num }) => [parent, num]));
+    const opens = new Map<string, string>();
+    openers(flow, opens);
+    openers(agreed, opens);
+    /** The answers and pages the doc has a line of ebb's own for. */
+    const marked = new Set<string>();
+    for (const { id } of doc) {
+        const line = known.get(id);
+        if (line?.role && !left.has(id)) marked.add(line.parent);
+    }
+    const isOpener = (at: number, answer: string) => {
+        if (!marked.has(answer)) return false;
+        for (const { id } of doc.slice(at + 1)) {
+            const line = known.get(id);
+            if (line?.role && !left.has(id)) return line.parent === answer;
+        }
+        return false;
+    };
+
+    const placed = (
+        { num: _num, ...line }: Omit<SpeechLine, "parent" | "page">,
+        { parent, page }: Place,
+    ): SpeechLine => {
+        const num = numbers.get(parent);
+        return { ...line, parent, page, ...(num && { num }) };
+    };
+    const reading = {
+        lines: [] as SpeechLine[],
+        fresh: [] as string[],
+        stray: [] as string[],
+        blank: new Set<string>(),
+    };
+    let here: Place | null = null;
+    doc.forEach((line, at) => {
+        if (left.has(line.id)) return;
+        const was = known.get(line.id);
+        const text = oneLine(line.text);
+        if (!was) {
+            if (line.kind === "pocket" || line.kind === "hat") {
+                // A hat that is no page of the flow starts something else.
+                here = null;
+                return;
+            }
+            if (!text) return;
+            if (!here) {
+                reading.stray.push(line.id);
+                return;
+            }
+            reading.fresh.push(line.id);
+            reading.lines.push(placed({ id: line.id, kind: kindIn[line.kind], text }, here));
+            return;
+        }
+        const home = { parent: was.parent, page: was.page };
+        if (was.role || (opens.get(line.id) === was.parent && isOpener(at, was.parent))) {
+            here = { ...home, soft: false };
+        } else if (!marked.has(was.parent) || !here || here.soft) {
+            // No heading says where this is, so it is where it was.
+            here = { ...home, soft: true };
+        }
+        if (!text) reading.blank.add(line.id);
+        reading.lines.push(
+            placed({ ...was, kind: kindIn[line.kind], text: text || was.text }, here),
+        );
+    });
+    return reading;
+}

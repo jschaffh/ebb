@@ -16,7 +16,9 @@ import { sortedSheets, type CellMeta, type FlowRound, type FlowSheet } from "@/l
 
 import { labelled, kindOf, oneLine, runsInDoc, textInDoc, type LineKind } from "./cellLine";
 import { headingKey, uuidFrom, type HeadingRole } from "./lineIds";
+import { movedIds } from "./mergeLines";
 import { columnOf, numbersIn, type SpeechNumbers } from "./speechNumbers";
+import { reworded } from "./wording";
 
 export interface SpeechLine {
     /**
@@ -262,14 +264,22 @@ function orderOf(
     return order;
 }
 
-/** The answers whose number or page changed. */
+/**
+ * The answers whose number now puts them somewhere else among the others, or
+ * that are on another page. A number that goes up because all of them do moves
+ * nothing.
+ */
 function outOfTurn(before: readonly Slot[], known: ReadonlyMap<string, Known>): Set<string> {
-    const moved = new Set<string>();
-    for (const slot of before) {
-        const was = known.get(slot.id);
-        if (was && (was.num !== slot.num || was.page !== slot.page)) moved.add(slot.id);
-    }
-    return moved;
+    const answers = before.filter((slot) => !isPage(slot));
+    const wasOn = (slot: Slot) => known.get(slot.id) ?? slot;
+    const inOrder = (at: (slot: Slot) => { page: string; num: string }) =>
+        answers
+            .toSorted((a, b) => first(at(a).num) - first(at(b).num))
+            .map((slot) => ({ id: slot.id, parent: at(slot).page, text: "" }));
+    return movedIds(
+        inOrder(wasOn),
+        inOrder((slot) => slot),
+    );
 }
 
 // --- Lines ----------------------------------------------------------------------
@@ -280,8 +290,7 @@ function heading(
     was: SpeechLine | undefined,
     line: Omit<SpeechLine, "text" | "made">,
 ): SpeechLine {
-    const text = was?.made === made ? was.text : made;
-    return { ...line, text, made };
+    return { ...line, text: reworded(made, was?.made, was?.text) ?? made, made };
 }
 
 /** An answer's number line: what is answered, by its number and its words. */
@@ -310,7 +319,7 @@ function cellLine(cell: CellLine, parent: string, was: SpeechLine | undefined): 
     const kind = kindOf(marks);
     // An extended argument is only named in the doc, so its card stays out.
     const ref = marks.extended ? undefined : marks.source?.ref;
-    const label = cell.label && (was?.made === cell.label ? was.label : cell.label);
+    const label = cell.label && reworded(cell.label, was?.made, was?.made && was.label);
     const own = textInDoc(text, marks, head);
     const runs = runsInDoc(text, marks, head)?.map(([from, to, mark]): TextRun => {
         const by = label ? label.length + 1 : 0;

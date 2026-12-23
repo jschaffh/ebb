@@ -335,3 +335,46 @@ describe("what the last sync settles", () => {
         expect(order(lines(emptied, {}, before))).toEqual(["x", "z"]);
     });
 });
+
+describe("a heading that is reworded in the doc and then renumbered", () => {
+    it("gets the new number and keeps the new words", () => {
+        const round = (n: string) => roundOf(off("DA", `| No link | one {id=x} {num=${n}}`));
+        const agreed = lines(round("1")).map((line) =>
+            line.role === "num" ? { ...line, text: "2AC 1 [start here] No link" } : line,
+        );
+        // Argument 2 is not on the page, so the line has no words for it.
+        expect(shown(lines(round("2"), {}, agreed))[2]).toBe("analytic: 2AC 2 [start here]");
+    });
+
+    it("moves no answer when all of the numbers go up", () => {
+        const round = (by: number) =>
+            roundOf(
+                off(
+                    "DA",
+                    `| a | one {id=x} {num=${1 + by}}
+                     | b | two {id=y} {num=${2 + by}}`,
+                ),
+            );
+        const before = lines(round(0));
+        const of = (parent: string) => before.filter((line) => line.parent === parent);
+        const agreed = [...of("DA"), ...of("y"), ...of("x")];
+        const after = lines(round(1), {}, agreed);
+        expect(after.map(({ id }) => id)).toEqual(agreed.map(({ id }) => id));
+    });
+
+    it("keeps the words an extension label was given", () => {
+        const round = roundOf(
+            onCase(
+                "Case",
+                "adv | No solvency {id=arg} | | Extend it {extended} {extendOf=arg} {id=e}",
+            ),
+        );
+        const numbers = { ...settingsFor(round).numbers, labelBlockExtensions: true };
+        const agreed = lines(round, { numbers }).map((line) =>
+            line.id === "e"
+                ? { ...line, label: "On their 1:", text: "On their 1: Extend it" }
+                : line,
+        );
+        expect(shown(lines(round, { numbers }, agreed))[1]).toBe("analytic: On their 1: Extend it");
+    });
+});

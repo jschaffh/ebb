@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { downloadUpdate, fetchManifest, installAndRelaunch, isDesktop } from "@/lib/update/adapter";
 
+const available = vi.hoisted(() => ({ UPDATES_AVAILABLE: true }));
+vi.mock("@/lib/update/available", () => available);
 vi.mock("@tauri-apps/plugin-updater", () => ({ check: vi.fn() }));
 vi.mock("@tauri-apps/plugin-process", () => ({ relaunch: vi.fn() }));
 

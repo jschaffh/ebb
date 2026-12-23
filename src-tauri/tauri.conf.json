@@ -68,9 +68,7 @@
     },
     "plugins": {
         "updater": {
-            "endpoints": [
-                "https://github.com/shreerammodi/ebb/releases/latest/download/latest.json"
-            ],
+            "endpoints": [],
             "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEzM0M1RTE2QkYxQThGMDMKUldRRGp4cS9GbDQ4RTZtWWUrem41cXNpNXNwM3Y2VEhXYnVlSzhJMFpQMzBrRVpwdDhTYlhCVVUK"
         }
     }

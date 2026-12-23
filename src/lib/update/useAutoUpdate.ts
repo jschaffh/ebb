@@ -13,6 +13,7 @@ import {
     isDesktop,
     type StagedUpdate,
 } from "./adapter";
+import { UPDATES_AVAILABLE } from "./available";
 import { decideUpdateAction } from "./policy";
 import type { UpdateManifest } from "./types";
 
@@ -49,7 +50,7 @@ export interface AutoUpdate {
  * exclusively in `installAndRestart`, which is user-initiated.
  * Failures surface as `error`/`upToDate` only for manual checks; auto-checks
  * stay silent. Entirely inert on the web build (no desktop runtime, so no
- * checks and no network).
+ * checks and no network), and in a build with no releases of its own.
  */
 export function useAutoUpdate(): AutoUpdate {
     const [state, setState] = useState<UpdateUiState>({ status: "idle" });
@@ -60,7 +61,7 @@ export function useAutoUpdate(): AutoUpdate {
     const autoCheckEnabled = useFlowStore((s) => s.updateConfig.autoCheckEnabled);
 
     const run = useCallback(async (manual: boolean) => {
-        if (!isDesktop() || running.current) return;
+        if (!isDesktop() || !UPDATES_AVAILABLE || running.current) return;
         running.current = true;
         try {
             setState({ status: "checking" });
@@ -143,7 +144,7 @@ export function useAutoUpdate(): AutoUpdate {
 
     // Background checks: on mount and on an interval, only when opted in.
     useEffect(() => {
-        if (!isDesktop() || !autoCheckEnabled) return;
+        if (!isDesktop() || !UPDATES_AVAILABLE || !autoCheckEnabled) return;
         void run(false);
         const id = window.setInterval(() => void run(false), CHECK_INTERVAL_MS);
         return () => window.clearInterval(id);

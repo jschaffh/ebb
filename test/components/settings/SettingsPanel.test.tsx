@@ -25,6 +25,7 @@ import { useFlowStore } from "@/lib/store/useFlowStore";
 // Force desktop so the Updates category is present. Only the exported isDesktop
 // is overridden; the adapter's own I/O helpers keep their real (web) behavior,
 // so mounting the update hook triggers no Tauri calls.
+vi.mock("@/lib/update/available", () => ({ UPDATES_AVAILABLE: true }));
 vi.mock("@/lib/update/adapter", async (importActual) => ({
     ...(await importActual<typeof import("@/lib/update/adapter")>()),
     isDesktop: () => true,

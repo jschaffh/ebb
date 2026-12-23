@@ -12,6 +12,8 @@ import {
 import type { UpdateManifest } from "@/lib/update/types";
 import { useAutoUpdate } from "@/lib/update/useAutoUpdate";
 
+const available = vi.hoisted(() => ({ UPDATES_AVAILABLE: true }));
+vi.mock("@/lib/update/available", () => available);
 vi.mock("@/lib/update/adapter", () => ({
     isDesktop: vi.fn(() => true),
     fetchManifest: vi.fn(),

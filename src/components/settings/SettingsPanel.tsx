@@ -58,6 +58,7 @@ import { type SidebarPosition, useFlowStore } from "@/lib/store/useFlowStore";
 import { DEFAULT_SIDE_COLORS } from "@/lib/theme/applySideColors";
 import type { ThemeMode } from "@/lib/theme/mode";
 import { getCurrentVersion, getSystemInfo, isDesktop } from "@/lib/update/adapter";
+import { UPDATES_AVAILABLE } from "@/lib/update/available";
 import type { UpdateUiState } from "@/lib/update/useAutoUpdate";
 import { cn } from "@/lib/utils";
 
@@ -115,12 +116,15 @@ const BASE_CATEGORIES: { id: Category; label: string; icon: Icon }[] = [
 ];
 
 // Both trailing categories are desktop-only: the web build has no updater, and
-// shared editing runs on an endpoint only the desktop app can bind.
+// shared editing runs on an endpoint only the desktop app can bind. A build that
+// never updates itself has nothing to set about it.
 const CATEGORIES: { id: Category; label: string; icon: Icon }[] = isDesktop()
     ? [
           ...BASE_CATEGORIES,
           { id: "collaboration", label: "Collaboration", icon: UsersThree },
-          { id: "updates", label: "Updates", icon: ArrowsClockwise },
+          ...(UPDATES_AVAILABLE
+              ? [{ id: "updates" as const, label: "Updates", icon: ArrowsClockwise }]
+              : []),
       ]
     : BASE_CATEGORIES;
 

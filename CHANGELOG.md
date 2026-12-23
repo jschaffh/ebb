@@ -123,6 +123,8 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Changed
 
+- **This build never looks for updates.** It is a fork, and an update would put the
+  ebb it was made from in its place. The Updates page in Settings is gone with it.
 - **Undo leaves a partner's changes alone in a column you shifted.** Undoing an
   inserted or moved cell used to put the whole column back as it was, and with it
   took back anything a partner had written there since. It now takes back only what

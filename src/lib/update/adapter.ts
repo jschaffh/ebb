@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 
+import { UPDATES_AVAILABLE } from "./available";
 import { parseManifest } from "./policy";
 import type { UpdateManifest } from "./types";
 
@@ -42,10 +43,11 @@ export interface StagedUpdate {
  * CORS headers, so a cross-origin `fetch` from the `tauri://` origin is blocked
  * and every check silently fails. Returns null when no newer release exists
  * (and always on web); throws when the check itself fails, so callers can tell
- * "up to date" from "couldn't check".
+ * "up to date" from "couldn't check". A build with no releases of its own asks
+ * nothing.
  */
 export async function fetchManifest(): Promise<UpdateManifest | null> {
-    if (!isDesktop()) return null;
+    if (!isDesktop() || !UPDATES_AVAILABLE) return null;
     const { check } = await import("@tauri-apps/plugin-updater");
     const update = await check();
     if (!update) return null;
@@ -61,7 +63,7 @@ export async function fetchManifest(): Promise<UpdateManifest | null> {
 export async function downloadUpdate(
     onProgress?: (downloaded: number, total: number | null) => void,
 ): Promise<StagedUpdate | null> {
-    if (!isDesktop()) return null;
+    if (!isDesktop() || !UPDATES_AVAILABLE) return null;
     const { check } = await import("@tauri-apps/plugin-updater");
     // ponytail: re-checks rather than threading the Update handle out of
     // fetchManifest; it's one small JSON fetch, and the handle is a Resource
@@ -86,7 +88,7 @@ export async function downloadUpdate(
  * confirmation. No-op on web.
  */
 export async function installAndRelaunch(staged: StagedUpdate): Promise<void> {
-    if (!isDesktop()) return;
+    if (!isDesktop() || !UPDATES_AVAILABLE) return;
     await staged.install();
     const { relaunch } = await import("@tauri-apps/plugin-process");
     await relaunch();

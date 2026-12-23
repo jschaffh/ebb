@@ -441,6 +441,11 @@ edge case; otherwise leave the code bare.
   undo in CardMirror never takes back what somebody else did on the flow.
 - **A synced column has one way out.** While a speech is synced, `pushEdits.ts` and
   Send to CardMirror pass it over, because a line that goes two ways is a line twice.
+- **This is a fork, and it never updates itself.** `UPDATES_AVAILABLE` in
+  `src/lib/update/available.ts` is false, the shell has no address to ask in
+  `tauri.conf.json`, and the webview has no leave to ask. The releases there are
+  belong to the ebb this was made from, so one would replace it. The code stays, so
+  that merging from there stays easy.
 - Prefer `git rebase` over `git merge` when integrating changes to maintain a
   linear history.
 

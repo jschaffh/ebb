@@ -31,6 +31,8 @@ import { makeFlowRound, makeFlowSheet, type CellMeta, type FlowSheet } from "@/l
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { focusedSheetId, useFlowStore } from "@/lib/store/useFlowStore";
 
+import { drawAll, handOn, LOWER, transfer, UPPER } from "../../support/dragging";
+
 vi.setConfig({ testTimeout: 30_000 });
 
 const NC1 = 1;
@@ -56,36 +58,6 @@ const blank = (n: number): null[] => Array.from({ length: n }, () => null);
 /** A sheet as it is now, however short its stored rows were when it was opened. */
 const page = ({ data, meta }: FlowSheet) =>
     structuredClone({ data: data.map((row) => [...row, ...blank(7)].slice(0, 7)), meta });
-
-/** The parts of a DataTransfer the drag uses. jsdom has none of its own. */
-function transfer(types: string[] = []) {
-    const data = new Map(types.map((type) => [type, "x"]));
-    return {
-        effectAllowed: "none",
-        dropEffect: "none",
-        get types() {
-            return [...data.keys()];
-        },
-        setData: (type: string, value: string) => void data.set(type, value),
-        getData: (type: string) => data.get(type) ?? "",
-        setDragImage: vi.fn(),
-    };
-}
-
-/** jsdom lays nothing out, so each cell is given a box to be pointed at in. */
-function boxes() {
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(
-        () => ({ top: 0, bottom: 20, height: 20, left: 0, right: 100, width: 100 }) as DOMRect,
-    );
-}
-/** With no layout nothing is in view, so the cells near the top are asked for. */
-function drawAll(hot: NonNullable<ReturnType<typeof getActiveHot>>) {
-    act(() =>
-        hot.updateSettings({ viewportRowRenderingOffset: 12, viewportColumnRenderingOffset: 10 }),
-    );
-}
-const UPPER = 4;
-const LOWER = 16;
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -139,12 +111,7 @@ async function mount(
     await waitFor(() =>
         expect(getActiveHot()!.getDataAtRow(0).filter(Boolean)).toContain("1. No link"),
     );
-    boxes();
     const hot = getActiveHot()!;
-    drawAll(hot);
-    const td = (row: number, col: number) => hot.getCell(row, col)!;
-    const handle = (row: number, col: number) =>
-        td(row, col).querySelector<HTMLElement>(".flow-kind, .flow-grip")!;
     const saved = (id = sheet.id) =>
         useFlowStore.getState().round!.sheets.find((s) => s.id === id)!;
     return {
@@ -153,50 +120,13 @@ async function mount(
         sheetId: sheet.id,
         nextId: next.id,
         pageName: (id: string) => container.querySelector(`button[data-sheet-id="${id}"]`)!,
-        td,
-        handle,
+        ...handOn(hot),
         saved,
         column: (col: number, id = sheet.id) =>
             saved(id)
                 .data.map((row) => row[col] ?? null)
                 .join("|"),
         run: (id: CommandId) => act(() => executeCommand(id)),
-        /** Presses the tag and starts dragging it. */
-        grab(row: number, col: number, dt = transfer()) {
-            const tag = handle(row, col);
-            act(() => {
-                fireEvent.mouseDown(tag, { button: 0 });
-                fireEvent.dragStart(tag, { dataTransfer: dt });
-            });
-            return dt;
-        },
-        over(dt: ReturnType<typeof transfer>, row: number, col: number, clientY = UPPER) {
-            let allowed = false;
-            act(() => {
-                const event = new MouseEvent("dragover", {
-                    bubbles: true,
-                    cancelable: true,
-                    clientY,
-                });
-                Object.defineProperty(event, "dataTransfer", { value: dt });
-                td(row, col).dispatchEvent(event);
-                allowed = event.defaultPrevented;
-            });
-            return allowed;
-        },
-        drop(dt: ReturnType<typeof transfer>, row: number, col: number, clientY = UPPER) {
-            act(() => {
-                for (const type of ["dragover", "drop", "dragend"]) {
-                    const event = new MouseEvent(type, {
-                        bubbles: true,
-                        cancelable: true,
-                        clientY,
-                    });
-                    Object.defineProperty(event, "dataTransfer", { value: dt });
-                    td(row, col).dispatchEvent(event);
-                }
-            });
-        },
         bar: () => {
             const cell = container.querySelector(".flow-drop-bar")?.closest("td");
             if (!cell) return null;

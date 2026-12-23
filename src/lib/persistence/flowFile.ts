@@ -21,7 +21,7 @@
  */
 
 import { EVENTS } from "@/lib/format/events";
-import { normalizeFlow, type FlowRound } from "@/lib/model/flow";
+import { normalizeFlow, type CellMeta, type FlowRound } from "@/lib/model/flow";
 import { uid } from "@/lib/model/ids";
 
 export const FLOW_FILE_VERSION = 3;
@@ -35,10 +35,14 @@ export const FLOW_FILE_VERSION = 3;
  * by cell count, and by the bytes the read caps at. The projection spends
  * `MAX_ROUND_BYTES` so a peer cannot reach that last one; reaching it anyway
  * fails the autosave loudly and leaves the file already on disk readable.
+ *
+ * Marks are the exception: a cell whose marks the parser would refuse is
+ * written without them, because a mark is never worth losing the text for.
  */
 export function serializeFlow(round: FlowRound): string {
-    checkRound(round, "round");
-    const text = JSON.stringify({ version: FLOW_FILE_VERSION, round }, null, 2) + "\n";
+    const kept = withoutBadMarks(round);
+    checkRound(kept, "round");
+    const text = JSON.stringify({ version: FLOW_FILE_VERSION, round: kept }, null, 2) + "\n";
     // Bytes and not characters, the way `MAX_ROUND_BYTES` counts and for the
     // same reason: the shell refuses the file by the bytes on disk and one
     // character is up to three of them, so a round of Chinese inside the
@@ -145,7 +149,9 @@ function checkCellMeta(value: unknown, path: string): void {
         const s = obj(m.source, `${path}.source`);
         str(s.app, `${path}.source.app`);
         str(s.token, `${path}.source.token`);
-        str(s.key, `${path}.source.key`);
+        // A line ebb had the origin create names no item the origin sent, so its
+        // source carries no key.
+        optStr(s.key, `${path}.source.key`);
         optStr(s.title, `${path}.source.title`);
     }
 }
@@ -178,6 +184,22 @@ export function holdsCellMeta(value: unknown): boolean {
 
 /** A cell-meta key is the cell's coordinate, which is how it is looked up. */
 const CELL_KEY = /^\d+,\d+$/;
+
+/**
+ * The round without the marks a flow file cannot hold. Never mutates the round,
+ * and answers with the same one when every mark holds.
+ */
+function withoutBadMarks(round: FlowRound): FlowRound {
+    const holds = ([key, marks]: [string, CellMeta]) => CELL_KEY.test(key) && holdsCellMeta(marks);
+    let dropped = false;
+    const sheets = round.sheets.map((sheet) => {
+        const marks = Object.entries(sheet.meta ?? {});
+        if (marks.every(holds)) return sheet;
+        dropped = true;
+        return { ...sheet, meta: Object.fromEntries(marks.filter(holds)) };
+    });
+    return dropped ? { ...round, sheets } : round;
+}
 
 /**
  * Ceiling on the cells one round can claim, counted per sheet as its rows times

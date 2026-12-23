@@ -4,8 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { runJumpToSource, runSendToDoc } from "@/lib/bridge/commands";
 import { setActiveHot } from "@/lib/grid/hotInstance";
-import type { CellSource } from "@/lib/model/flow";
+import { makeFlowRound, type CellSource } from "@/lib/model/flow";
+import { parseFlowFile } from "@/lib/persistence/flowFile";
+import { saveFlowNow } from "@/lib/persistence/flowSession";
 import { useFlowStore } from "@/lib/store/useFlowStore";
+
+import { installFakeFlowFs } from "../../support/fakeFlowFs";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("sonner", () => ({ toast: vi.fn() }));
@@ -243,6 +247,29 @@ describe("the cells a send puts in the document", () => {
         // The rail is drawn per cell on render, and no cell's text changed.
         expect(grid.rendered).toHaveBeenCalled();
         expect(grid.mutated).toHaveBeenCalled();
+    });
+
+    it("leaves a flow that still saves, with the link in the file", async () => {
+        const grid = sendGrid(["First"]);
+        invoked.mockResolvedValue({
+            ok: true,
+            inserted: true,
+            docTitle: "1AR",
+            sources: ["cmsrc1.first"],
+        });
+        await runSendToDoc();
+        const linked = grid.at(0);
+        expect(linked.source?.token).toBe("cmsrc1.first");
+
+        const fs = installFakeFlowFs();
+        const round = makeFlowRound({});
+        round.sheets[1].data = [["First"]];
+        round.sheets[1].meta = { "0,0": linked };
+
+        expect(await saveFlowNow("/a.ebb", round)).toBe(true);
+        const [, sheet] = parseFlowFile(fs.files.get("/a.ebb")!).sheets;
+        expect(sheet.data).toEqual([["First"]]);
+        expect(sheet.meta).toEqual({ "0,0": linked });
     });
 
     it("charges a cell for every line it sent and keeps the first one's token", async () => {

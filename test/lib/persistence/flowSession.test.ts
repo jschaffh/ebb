@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createStore } from "zustand";
 
-import { makeFlowRound, type FlowRound } from "@/lib/model/flow";
+import { makeFlowRound, type CellMeta, type FlowRound } from "@/lib/model/flow";
 import { FLOW_FILE_VERSION, parseFlowFile, serializeFlow } from "@/lib/persistence/flowFile";
 import {
     attachFlowAutosave,
@@ -22,6 +22,14 @@ let fs: FakeFlowFs;
 beforeEach(() => {
     fs = installFakeFlowFs();
 });
+
+/** One typed cell, carrying marks no flow file can hold. */
+function roundWithBadMarks(): FlowRound {
+    const round = makeFlowRound({});
+    round.sheets[1].data = [["no link"]];
+    round.sheets[1].meta = { "0,0": { bold: "yes" } as unknown as CellMeta };
+    return round;
+}
 
 describe("createFlowFile", () => {
     it("writes the flow into the flows folder and remembers it", async () => {
@@ -152,9 +160,22 @@ describe("saveFlowNow", () => {
         fs.failWrites = "disk full";
         expect(await saveFlowNow("/a.ebb", makeFlowRound({}))).toBe(false);
     });
+
+    it("saves the text of a cell whose marks the file cannot hold", async () => {
+        expect(await saveFlowNow("/a.ebb", roundWithBadMarks())).toBe(true);
+        const [, sheet] = parseFlowFile(fs.files.get("/a.ebb")!).sheets;
+        expect(sheet.data).toEqual([["no link"]]);
+        expect(sheet.meta).toEqual({});
+    });
 });
 
 describe("the recovery copy", () => {
+    it("is written for a round holding marks the file cannot", async () => {
+        fs.failFlowWrites = "access denied";
+        await saveFlowNow("/a.ebb", roundWithBadMarks());
+        expect(parseFlowFile(fs.swaps.get("/a.ebb")!).sheets[1].data).toEqual([["no link"]]);
+    });
+
     it("keeps a round the flows folder refused, without calling it saved", async () => {
         const round = makeFlowRound({});
         const status = vi.fn();

@@ -27,9 +27,16 @@ import { rowOfIdentity, type CellRef } from "@/lib/collab/selection";
 import { openSpanOps, replaceSpanOps } from "@/lib/collab/spanOps";
 import { executeCommand } from "@/lib/commands/commands";
 import { recordMarks } from "@/lib/commands/markCommands";
+import { formatOf, runClassName } from "@/lib/grid/cellFormat";
 import { marksOf, readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import { shiftMetaDown, type CellBag, type PasteShift } from "@/lib/grid/cellShift";
-import { applyClip, clipMatches, holdClip, type CopyRange } from "@/lib/grid/clipMeta";
+import {
+    applyClip,
+    clipMatches,
+    holdClip,
+    restoreClipText,
+    type CopyRange,
+} from "@/lib/grid/clipMeta";
 import { EXTENDED_CLASS, gridWidth, padGrid, trimGrid } from "@/lib/grid/codec";
 import {
     gridCol,
@@ -40,6 +47,14 @@ import {
     type ModelCol,
 } from "@/lib/grid/colSpace";
 import { FLOW_CONTEXT_MENU } from "@/lib/grid/contextMenu";
+import {
+    beginEdit,
+    editedFormat,
+    followEdit,
+    heldEdit,
+    resumeEdit,
+    saveEdit,
+} from "@/lib/grid/editFormat";
 import {
     columnsForFlowSheet,
     crossExEnterMove,
@@ -96,9 +111,11 @@ import {
     presenceOn,
 } from "@/lib/grid/presenceDecor";
 import { setRemoteApply, type RemoteApplyHandler } from "@/lib/grid/remoteBridge";
-import { breakEmptiedLinks, REMOTE_WRITE, type GridChange } from "@/lib/grid/staleSource";
+import { fitMarks, REMOTE_WRITE, type GridChange } from "@/lib/grid/staleSource";
+import { textPieces, trimRuns, type TextRun } from "@/lib/grid/textRuns";
 import { alignHeaderUnderZoom } from "@/lib/grid/zoomedHeader";
 import { effectiveKeymap } from "@/lib/keymap/effective";
+import { isGridEditorFocus } from "@/lib/keymap/intercept";
 import { resolveCommand } from "@/lib/keymap/resolve";
 import type { CellMeta, FlowSheet } from "@/lib/model/flow";
 import { textWordCount } from "@/lib/speechTime";
@@ -223,6 +240,20 @@ function reselectMovingBlock(hot: Handsontable): void {
 function pasteCols(hot: Handsontable, { col, width }: PasteShift): GridCol[] {
     const last = Math.min(col + width, hot.countCols());
     return Array.from({ length: Math.max(last - col, 0) }, (_, i) => gridCol(col + i));
+}
+
+/**
+ * A cell's text cut into nodes where its formatting changes. Text nodes and
+ * spans, never markup: a partner may have typed the cell.
+ */
+function textNodes(text: string, runs: readonly TextRun[]): Node[] {
+    return textPieces(text, runs).map((piece) => {
+        if (piece.marks.length === 0) return document.createTextNode(piece.text);
+        const node = document.createElement("span");
+        node.className = runClassName(piece.marks);
+        node.textContent = piece.text;
+        return node;
+    });
 }
 
 /** The labels, as one node to go in front of a cell's text. */
@@ -434,14 +465,20 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         const sheet = getReplica()?.sheets[pending.sheetId];
         if (!sheet) return;
         const writes: CellWrite[] = [];
+        const meta: GridPatch["meta"] = [];
         for (const ref of pending.cells) {
             // Null is a cell a partner deleted while it was held: there is no
             // longer a row to write, and the delete itself already landed.
             const row = rowOfIdentity(sheet, ref);
             if (row === null) continue;
-            writes.push({ row, col: ref.col, text: liveCells(sheet, ref.col)[row].text });
+            const cell = liveCells(sheet, ref.col)[row];
+            writes.push({ row, col: ref.col, text: cell.text });
+            // Formatting fits one text and no other, so it lands with it.
+            const { bold, runs } = cell.meta as CellMeta;
+            const held = readMarks(hot, row, toGridCol(ref.col, loadedSpacersRef.current));
+            meta.push({ row, col: ref.col, meta: { ...held, bold, runs } });
         }
-        writeRemotePatch(hot, { writes, meta: [], height: 0 }, loadedSpacersRef.current);
+        writeRemotePatch(hot, { writes, meta, height: 0 }, loadedSpacersRef.current);
     }, []);
 
     const snapshot = useCallback(() => {
@@ -517,6 +554,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             // of a line the debater was fixing in the middle of.
             const box = moving ? textareaOf(editor!) : null;
             const caret = box ? [box.selectionStart, box.selectionEnd] : null;
+            const edit = moving ? heldEdit(hot) : null;
             if (typed !== null) editor!.cancelChanges();
 
             // A partner's text goes on cell by cell. Reloading the pane would
@@ -575,6 +613,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                         if (fullEdit) reopened.enableFullEditMode();
                         reopened.beginEditing();
                         reopened.setValue(typed);
+                        if (edit) resumeEdit(hot, edit, { row: plan.selectRow, col: sel[1] });
                         const again = textareaOf(reopened);
                         if (again && caret) again.setSelectionRange(caret[0], caret[1]);
                     }
@@ -999,6 +1038,11 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             // TD never keeps a stale one. Each goes in front of the last.
             const sid = currentSheetIdRef.current;
             const marks = marksOf(cellProperties);
+            const text = typeof value === "string" ? value : "";
+            const { runs } = formatOf(marks, text);
+            // Trimmed, as the grid's own text renderer draws every other cell.
+            if (runs.length > 0)
+                TD.replaceChildren(...textNodes(text.trim(), trimRuns(text, runs)));
             const labels = sid ? cellLabels(marks, { sheetId: sid, row }, findNamed) : [];
             if (labels.length > 0) TD.prepend(labelsNode(labels));
             if (
@@ -1056,6 +1100,13 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         [findNamed],
     );
 
+    // An editor closing onto its cell writes while it is still open, and the
+    // grid has closed it by the time afterChange hears of the write.
+    const beforeChange = useCallback((_changes: unknown, source: unknown) => {
+        const hot = hotRef.current?.hotInstance;
+        if (hot && source === "edit" && hot.getActiveEditor()?.isOpened()) saveEdit(hot);
+    }, []);
+
     // changes is null on loadData/updateSettings passes; snapshotting those
     // loops setState -> render -> afterChange forever.
     //
@@ -1076,11 +1127,14 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             }
             const hot = hotRef.current?.hotInstance;
             const cut = source === "CopyPaste.cut";
-            const cleared =
+            const refitted =
                 hot && (source === "edit" || cut)
-                    ? breakEmptiedLinks(hot, changes as GridChange[], cut)
+                    ? fitMarks(hot, changes as GridChange[], {
+                          cut,
+                          edited: (cell, text) => editedFormat(hot, cell, text),
+                      })
                     : [];
-            if (cleared.length > 0) hot!.render();
+            if (refitted.length > 0) hot!.render();
             const sid = currentSheetIdRef.current;
             if (sid && isReplicatedSource(source)) {
                 const lead = loadedSpacersRef.current;
@@ -1094,9 +1148,9 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     named.push([row, at, oldValue, newValue]);
                 }
                 for (const op of textOpsFromChanges(sid, named)) recordOp(op);
-                // What the clear left behind goes out with the text, so a
-                // partner's grid drops the stale source and arrow too.
-                for (const [row, col] of cleared) {
+                // The marks fitted to the text go out with it, so a partner's
+                // grid drops a stale source and moves the formatting too.
+                for (const [row, col] of refitted) {
                     const at = toModelCol(gridCol(col), lead);
                     if (at === null) continue;
                     const left = readMarks(hot!, row, gridCol(col));
@@ -1168,10 +1222,22 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             if (useFlowStore.getState().appendEdit && typeof existing === "string" && existing)
                 seedAppend(input, existing);
         }
+        if (hot) {
+            const text = String(hot.getDataAtCell(row, col) ?? "");
+            beginEdit(hot, { row, col }, text, formatOf(readMarks(hot, row, gridCol(col)), text));
+        }
         const sid = currentSheetIdRef.current;
         // A spacer is read-only, so this is a guard rather than a path.
         const at = toModelCol(gridCol(col), loadedSpacersRef.current);
         if (sid && at !== null) claimCell({ sheetId: sid, col: at, row });
+    }, []);
+
+    // What is formatted in an open editor has to move with the letters as they
+    // are typed, so the box is heard on every keystroke.
+    const followTyping = useCallback((e: React.FormEvent) => {
+        const hot = hotRef.current?.hotInstance;
+        if (!hot || !isGridEditorFocus(e.target)) return;
+        followEdit(hot, (e.target as HTMLTextAreaElement).value);
     }, []);
 
     // A pane that went away leaves no ghost on the partner's screen: both the
@@ -1205,6 +1271,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             const hot = hotRef.current?.hotInstance;
             const sel = hot?.getSelectedRangeLast();
             const clip = clipMatches(data);
+            if (clip) restoreClipText(data);
             if ((!insertPaste && !clip) || !hot || !sel || data.length === 0) return;
             const tl = sel.getTopLeftCorner();
             const br = sel.getBottomRightCorner();
@@ -1624,6 +1691,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             className={`ht-theme-main relative h-full min-h-0 overflow-hidden${isFocused ? "" : " ht-blurred"}`}
             style={{ opacity: ready ? 1 : 0 }}
             data-testid="hot-grid"
+            onInput={followTyping}
         >
             {/* The refusal message for a held cell. It sits in the corner and
                 takes no pointer events, so it never covers the cell being
@@ -1665,6 +1733,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     afterGetColHeader={afterGetColHeader}
                     beforeViewRender={beforeViewRender}
                     afterRenderer={afterRenderer}
+                    beforeChange={beforeChange}
                     afterChange={afterChange}
                     beforeCopy={beforeCopy}
                     beforeCut={beforeCopy}

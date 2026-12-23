@@ -20,6 +20,7 @@ import { authoredPeerNotes } from "@/lib/rfd/peerNotes";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 import CellLabels from "./CellLabels";
+import CellText from "./CellText";
 
 /**
  * Reasons for decision, printed after the sheets so the flow reads first.
@@ -91,7 +92,7 @@ export default function PrintView() {
                                                         at={{ sheetId: sheet.id, row: r }}
                                                         find={(id) => named.get(id)}
                                                     />
-                                                    {row[c] ?? ""}
+                                                    <CellText text={row[c] ?? ""} marks={m} />
                                                 </td>
                                             );
                                         })}

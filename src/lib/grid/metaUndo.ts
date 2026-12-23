@@ -106,6 +106,11 @@ function differingKeys(a: CellMeta | undefined, b: CellMeta | undefined): string
     return [...keys].filter((key) => markOf(a, key) !== markOf(b, key));
 }
 
+/** Whether two sets of marks hold the same ones. */
+export function sameMarks(a: CellMeta, b: CellMeta): boolean {
+    return differingKeys(a, b).length === 0;
+}
+
 /** The cells two snapshots disagree on, top to bottom. */
 function differingCells(from: MarkEntry[], to: MarkEntry[]): [row: number, col: number][] {
     const key = (row: number, col: number) => `${row},${col}`;
@@ -173,6 +178,16 @@ export function attachMetaUndo(snap: MetaSnapshot): void {
     lastPushed = null;
 }
 
+/** The snapshot of a step that changed the marks of some cells and moved none. */
+export function marksSnapshot(changes: readonly MarkChange[]): MetaSnapshot {
+    return {
+        cols: [],
+        before: changes.map(({ row, col, before }) => [row, col, before]),
+        after: changes.map(({ row, col, after }) => [row, col, after]),
+        marksOnly: true,
+    };
+}
+
 /**
  * Makes a change of marks one undo step. Handsontable records text alone, so a
  * change that writes none pushes an action of ebb's own for the snapshot to
@@ -205,12 +220,7 @@ export function pushMarksUndo(grid: UndoGrid, changes: readonly MarkChange[]): v
     });
     // Refused while a move is open, and then the last action pushed is not this.
     if (!pushed) return;
-    attachMetaUndo({
-        cols: [],
-        before: changes.map(({ row, col, before }) => [row, col, before]),
-        after: changes.map(({ row, col, after }) => [row, col, after]),
-        marksOnly: true,
-    });
+    attachMetaUndo(marksSnapshot(changes));
 }
 
 /** `beforeUndo`: runs the structural effect bound to the action being undone. */

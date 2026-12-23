@@ -12,12 +12,15 @@ vi.mock("sonner", () => ({
 
 import HotGrid from "@/components/flow/HotGrid";
 import { seedDoc } from "@/lib/collab/doc";
+import { hashText } from "@/lib/collab/hash";
 import { applyOp, type CollabOp, type OpContext } from "@/lib/collab/ops";
 import { getReplica } from "@/lib/collab/replica";
 import { applyRemoteDoc } from "@/lib/collab/runtime";
 import { createClock } from "@/lib/collab/stamp";
 import type { CollabDoc } from "@/lib/collab/types";
-import { getActiveHot } from "@/lib/grid/hotInstance";
+import { executeCommand } from "@/lib/commands/commands";
+import { getActiveHot, textareaOf } from "@/lib/grid/hotInstance";
+import type { TextRun } from "@/lib/grid/textRuns";
 import { makeFlowRound, type FlowRound } from "@/lib/model/flow";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
@@ -186,5 +189,53 @@ describe("a partner's change on the live grid", () => {
         expect(hot.getDataAtCell(1, 0)).toBe("perm");
         const st = useFlowStore.getState().round!.sheets.find((s) => s.id === sheetId)!;
         expect(st.data.map((r) => r[0])).toEqual(["extend", "perm", "cap bad, and mine"]);
+    });
+
+    it("keeps the words formatted in an editor a partner's row moved", async () => {
+        const hot = await mount();
+        hot.selectCell(1, 0);
+        hot.getActiveEditor()!.beginEditing();
+        hot.getActiveEditor()!.setValue("cap bad, and mine");
+        const box = textareaOf(hot.getActiveEditor()!)!;
+        box.setSelectionRange(4, 7);
+        executeCommand("format.toggleUnderline");
+
+        applyRemoteDoc(
+            round,
+            fromSam(
+                { kind: "insertCell", sheetId, col: 0, row: 0 },
+                { kind: "cellText", sheetId, col: 0, row: 0, text: "extend" },
+            ),
+        );
+        await waitFor(() => expect(hot.getDataAtCell(0, 0)).toBe("extend"));
+        hot.getActiveEditor()!.finishEditing();
+
+        await waitFor(() => expect(hot.getDataAtCell(2, 0)).toBe("cap bad, and mine"));
+        const st = useFlowStore.getState().round!.sheets.find((s) => s.id === sheetId)!;
+        expect(st.meta).toEqual({
+            "2,0": { runs: { of: hashText("cap bad, and mine"), at: [[4, 7, "u"]] } },
+        });
+    });
+
+    it("lands the formatting of a held-back cell with its text", async () => {
+        const hot = await mount();
+        hot.selectCell(0, 0);
+        hot.getActiveEditor()!.beginEditing();
+        const runs = { of: hashText("theirs"), at: [[0, 5, "i"]] satisfies TextRun[] };
+
+        applyRemoteDoc(
+            round,
+            fromSam(
+                { kind: "cellText", sheetId, col: 0, row: 0, text: "theirs" },
+                { kind: "cellMeta", sheetId, col: 0, row: 0, meta: { runs } },
+                { kind: "cellText", sheetId, col: 0, row: 1, text: "also theirs" },
+            ),
+        );
+        await waitFor(() => expect(hot.getDataAtCell(1, 0)).toBe("also theirs"));
+        hot.getActiveEditor()!.finishEditing(true);
+        hot.selectCell(3, 0);
+
+        await waitFor(() => expect(hot.getDataAtCell(0, 0)).toBe("theirs"));
+        expect(hot.getCell(0, 0)!.querySelector(".flow-run-i")).toHaveTextContent("their");
     });
 });

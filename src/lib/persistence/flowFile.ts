@@ -21,6 +21,7 @@
  */
 
 import { EVENTS } from "@/lib/format/events";
+import { isCellRuns } from "@/lib/grid/textRuns";
 import { normalizeFlow, type CellMeta, type FlowRound } from "@/lib/model/flow";
 import { uid } from "@/lib/model/ids";
 
@@ -151,6 +152,7 @@ function checkCellMeta(value: unknown, path: string): void {
     }
     optStr(m.id, `${path}.id`);
     optStr(m.replyTo, `${path}.replyTo`);
+    if (!optional(m.runs) && !isCellRuns(m.runs)) fail(`${path}.runs`, "is not formatting");
     if (!optional(m.answers)) {
         const a = obj(m.answers, `${path}.answers`);
         str(a.sheetId, `${path}.answers.sheetId`);

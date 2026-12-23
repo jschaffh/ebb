@@ -16,6 +16,7 @@ import { argMarkerLength, formatArgMarker, nextArgNumber } from "@/lib/grid/argN
 import { writeMarks } from "@/lib/grid/cellMarks";
 import { insertCell as insertCellChanges } from "@/lib/grid/cellShift";
 import { gridCol, modelCol, toGridCol, toModelCol, type GridCol } from "@/lib/grid/colSpace";
+import { followEdit } from "@/lib/grid/editFormat";
 import { extendRun, extensionRequiredRows, nextSameSideColumn } from "@/lib/grid/extendCells";
 import { columnsForFlowSheet } from "@/lib/grid/flowColumns";
 import {
@@ -53,7 +54,7 @@ import {
     saveOpenFlowAs,
 } from "./fileCommands";
 import { navigateToFlow } from "./flowNav";
-import { clearLabels, runAnswer, toggleLabel } from "./markCommands";
+import { clearLabels, runAnswer, toggleFormat, toggleLabel } from "./markCommands";
 import { EDITS_ROUND, type CommandId } from "./registry";
 import { closeCurrentWindow, openNewWindow } from "./windowCommands";
 
@@ -160,7 +161,10 @@ function runNumberArg(from: "own" | "previous" = "own"): void {
     const head = argMarkerLength(current, argMarker, speech);
 
     if (!open) editor.beginEditing();
-    editor.setValue(marker + current.slice(head));
+    const numbered = marker + current.slice(head);
+    editor.setValue(numbered);
+    // Written into the box, which no keystroke announces.
+    followEdit(hot, numbered);
     const pos = marker.length + Math.max(caret - head, 0);
     textareaOf(editor)?.setSelectionRange(pos, pos);
 }
@@ -390,7 +394,13 @@ export function executeCommand(id: CommandId): void {
             notifyGridMutated();
             return;
         case "format.toggleBold":
-            toggleLabel("bold");
+            toggleFormat("b");
+            return;
+        case "format.toggleItalic":
+            toggleFormat("i");
+            return;
+        case "format.toggleUnderline":
+            toggleFormat("u");
             return;
         case "format.toggleHighlight":
             toggleLabel("highlight");

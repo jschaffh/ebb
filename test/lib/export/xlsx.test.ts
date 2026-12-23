@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 
+import { hashText } from "@/lib/collab/hash";
 import { fillWorkbook } from "@/lib/export/xlsx";
 import { makeFlowRound } from "@/lib/model/flow";
 
@@ -76,6 +77,46 @@ describe("fillWorkbook", () => {
         });
         // Plain cells carry no fill, so worksheets keep Excel's default white.
         expect(flow.getCell(2, 2).fill ?? {}).not.toHaveProperty("fgColor");
+    });
+
+    it("formats the words that are formatted, in the ink of their side", async () => {
+        const round = judgedRound();
+        const flow = round.sheets.find((s) => s.kind !== "cx")!;
+        flow.data = [["We meet their interp"], ["No link"]];
+        flow.meta = {
+            "0,0": {
+                runs: {
+                    of: hashText("We meet their interp"),
+                    at: [
+                        [3, 7, "b"],
+                        [3, 13, "u"],
+                    ],
+                },
+            },
+            "1,0": { bold: true, runs: { of: hashText("No link"), at: [[3, 7, "i"]] } },
+        };
+        const written = new ExcelJS.Workbook();
+        fillWorkbook(written, round);
+        // Read back from the bytes, which is what a judge opens.
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(await written.xlsx.writeBuffer());
+
+        const ws = wb.getWorksheet("1. Topicality")!;
+        const color = { argb: "FF1D4ED8" };
+        expect(ws.getCell(2, 1).value).toEqual({
+            richText: [
+                { text: "We ", font: { color } },
+                { text: "meet", font: { bold: true, underline: true, color } },
+                { text: " their", font: { underline: true, color } },
+                { text: " interp", font: { color } },
+            ],
+        });
+        expect(ws.getCell(3, 1).value).toEqual({
+            richText: [
+                { text: "No ", font: { bold: true, color } },
+                { text: "link", font: { bold: true, italic: true, color } },
+            ],
+        });
     });
 
     it("names peer note authors from the contacts it is handed", () => {

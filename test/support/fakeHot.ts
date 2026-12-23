@@ -19,6 +19,7 @@ export interface FakeCellMeta {
     flowKind?: CellMeta["kind"];
     flowId?: string;
     flowReplyTo?: string;
+    flowRuns?: CellMeta["runs"];
 }
 
 export interface MetaStore {

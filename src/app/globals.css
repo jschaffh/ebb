@@ -320,6 +320,16 @@ html .htScrollbarTest {
 .flow-bold {
     font-weight: 700;
 }
+/* Words formatted inside a cell: spans around stretches of its text. */
+.flow-run-b {
+    font-weight: 700;
+}
+.flow-run-i {
+    font-style: italic;
+}
+.flow-run-u {
+    text-decoration: underline;
+}
 /* Bold cells setting: the grid and its inline editor inherit the theme's
    weight, and the print table carries its own cells. */
 html[data-flow-bold] .ht-theme-main {

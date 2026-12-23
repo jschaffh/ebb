@@ -20,6 +20,8 @@ export type CommandId =
     | "edit.undo"
     | "edit.redo"
     | "format.toggleBold"
+    | "format.toggleItalic"
+    | "format.toggleUnderline"
     | "format.toggleHighlight"
     | "format.toggleCard"
     | "format.toggleGroup"
@@ -110,6 +112,8 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
     "edit.undo": { id: "edit.undo", label: "Undo" },
     "edit.redo": { id: "edit.redo", label: "Redo" },
     "format.toggleBold": { id: "format.toggleBold", label: "Toggle bold" },
+    "format.toggleItalic": { id: "format.toggleItalic", label: "Toggle italic" },
+    "format.toggleUnderline": { id: "format.toggleUnderline", label: "Toggle underline" },
     "format.toggleHighlight": {
         id: "format.toggleHighlight",
         label: "Toggle highlight",
@@ -266,6 +270,8 @@ export const EDITS_ROUND: Record<CommandId, boolean> = {
     "edit.undo": true,
     "edit.redo": true,
     "format.toggleBold": true,
+    "format.toggleItalic": true,
+    "format.toggleUnderline": true,
     "format.toggleHighlight": true,
     "format.toggleCard": true,
     "format.toggleGroup": true,
@@ -360,6 +366,8 @@ export const GRID_SCOPED: Record<CommandId, boolean> = {
     "edit.undo": false,
     "edit.redo": false,
     "format.toggleBold": true,
+    "format.toggleItalic": true,
+    "format.toggleUnderline": true,
     "format.toggleHighlight": true,
     "format.toggleCard": true,
     "format.toggleGroup": true,

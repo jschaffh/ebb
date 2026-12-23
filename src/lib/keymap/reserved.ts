@@ -15,6 +15,11 @@ import { isMacPlatform } from "@/lib/platform";
  * The base set of keys that, when combined with the platform's primary
  * modifier (Meta on Mac, Ctrl elsewhere), are reserved by the browser/OS.
  * Derived from the chords FLAT_KEYMAP actually binds.
+ *
+ * Italic and underline are left out. Over the grid useKeymap suppresses the
+ * browser's own answer as it runs them, and the RFD editor has uses of its own
+ * for both keys, vim's half page up among them, that a chord claimed here
+ * would never reach.
  */
 const RESERVED_KEYS = [
     // -- Window ---------------------------------------------------------------

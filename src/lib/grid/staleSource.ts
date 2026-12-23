@@ -1,8 +1,9 @@
 /**
- * Provenance hygiene: a cell's source is a claim about where its text came
- * from, so a cell the user emptied has nothing left to claim.
+ * Keeping a cell's marks true to its text. Formatting on part of a text moves
+ * with the letters it is on, and a cell's source is a claim about where its
+ * text came from, so a cell the user emptied has nothing left to claim.
  *
- * Without this the claim outlives the text. The blank cell keeps wearing the
+ * Without that the claim outlives the text. The blank cell keeps wearing the
  * linked rail, collectMeta writes the source back into the stored sheet so
  * CardMirror's "Reveal in Flow" selects a blank cell, and text typed into that
  * cell later inherits provenance it never had.
@@ -14,15 +15,18 @@
 
 import type { CellMeta } from "@/lib/model/flow";
 
+import { formatOf, sameFormat, withFormat, type Format } from "./cellFormat";
 import { readMarks, writeMarks } from "./cellMarks";
 import { gridCol, type GridCol } from "./colSpace";
 import {
     attachMetaUndo,
+    marksSnapshot,
     pushMarksUndo,
-    snapshotClasses,
+    sameMarks,
     type MarkChange,
     type UndoGrid,
 } from "./metaUndo";
+import { rebaseRuns } from "./textRuns";
 
 /**
  * The `setDataAtCell` change source every structured write names itself with.
@@ -65,16 +69,38 @@ function withoutTextBound(marks: CellMeta): CellMeta {
         kind: _kind,
         id: _id,
         replyTo: _replyTo,
+        runs: _runs,
         ...rest
     } = marks;
     return rest;
 }
 
+const asText = (value: unknown) => (typeof value === "string" ? value : "");
+
+/** The marks with their formatting on the same letters of the text as it is now. */
+function withFittedRuns(
+    marks: CellMeta,
+    before: string,
+    after: string,
+    edited: Format | null,
+): CellMeta {
+    if (!edited && !marks.runs) return marks;
+    const was = formatOf(marks, before);
+    const format = edited ?? { ...was, runs: rebaseRuns(before, after, was.runs) };
+    const next = withFormat(marks, after, format);
+    return sameFormat(marks, next) ? marks : next;
+}
+
 /**
- * Clears stale meta from every cell `changes` emptied, and pairs the clear with
- * the undo action the write just pushed. A direct edit keeps the decorations
- * that style a cell; a cut moves only text, so its source decorations must be
- * removed explicitly.
+ * Fits the marks of every cell in `changes` to what it says now, and pairs that
+ * with the undo action the write just pushed. Returns the cells it changed.
+ *
+ * `edited` answers for the cell an editor is closing onto: the formatting made
+ * in the editor, which the cell's own marks have not heard of.
+ *
+ * An emptied cell loses what described its text. A direct edit keeps the
+ * decorations that style a cell; a cut moves only text, so its source
+ * decorations must be removed explicitly.
  *
  * The extension arrow, the card marker and the labels go with the text on
  * either path. Like a source, each says what the text is rather than how the
@@ -86,31 +112,36 @@ function withoutTextBound(marks: CellMeta): CellMeta {
  *
  * Call it from `afterChange`: Handsontable records the undo action on
  * `beforeChange`, so the action this snapshot binds to is already on the stack.
- * It records none when every cell was blank already, and clearing a label off
- * one of those is then a step of its own.
+ * It records none when no text changed, and clearing a label off a blank cell
+ * or formatting a word in the editor is then a step of its own.
  */
-export function breakEmptiedLinks(
+export function fitMarks(
     grid: UndoGrid,
     changes: readonly GridChange[],
-    clearDecorations = false,
+    {
+        cut = false,
+        edited = () => null,
+    }: {
+        cut?: boolean;
+        edited?: (cell: { row: number; col: number }, text: string) => Format | null;
+    } = {},
 ): [row: number, col: number][] {
     const hits: (MarkChange & { col: GridCol })[] = [];
-    for (const [row, prop, , newValue] of changes) {
+    for (const [row, prop, oldValue, newValue] of changes) {
         // A flow sheet holds array rows, so Handsontable's prop is the column.
         const col = Number(prop);
-        if (!Number.isInteger(col) || !isEmpty(newValue)) continue;
+        if (!Number.isInteger(col)) continue;
         const marks = readMarks(grid, row, gridCol(col));
-        const kept = clearDecorations ? {} : withoutTextBound(marks);
-        if (Object.keys(kept).length < Object.keys(marks).length) {
-            hits.push({ row, col: gridCol(col), before: marks, after: kept });
-        }
+        const text = asText(newValue);
+        const left = !isEmpty(newValue) ? marks : cut ? {} : withoutTextBound(marks);
+        const fitted = withFittedRuns(left, asText(oldValue), text, edited({ row, col }, text));
+        if (sameMarks(marks, fitted)) continue;
+        hits.push({ row, col: gridCol(col), before: marks, after: fitted });
     }
     if (hits.length === 0) return [];
 
-    const cols = [...new Set(hits.map(({ col }) => col))];
-    const before = snapshotClasses(grid, cols);
     for (const { row, col, after } of hits) writeMarks(grid, row, col, after);
     if (changes.every(([, , was, now]) => was === now)) pushMarksUndo(grid, hits);
-    else attachMetaUndo({ cols, before, after: snapshotClasses(grid, cols) });
+    else attachMetaUndo(marksSnapshot(hits));
     return hits.map(({ row, col }) => [row, col]);
 }

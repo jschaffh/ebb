@@ -3,16 +3,19 @@
  * RFD (when there is a decision), then the round's sheets in ebb order (the
  * cross-ex sheet sorts first at order -1). Each flow worksheet mirrors the
  * on-screen grid in its light theme: a frozen speech-title header row,
- * side-colored ink, and the bold/highlight/card/group/kicked cell decorations
- * - no gridlines, no fills beyond the highlight, no sheet protection. (In
- * export code, "sheet" is the app's FlowSheet; Excel tabs are worksheets.)
+ * side-colored ink, formatted words, and the bold/highlight/card/group/kicked
+ * cell decorations - no gridlines, no fills beyond the highlight, no sheet
+ * protection. (In export code, "sheet" is the app's FlowSheet; Excel tabs are
+ * worksheets.)
  */
 
 import type ExcelJS from "exceljs";
 
 import type { Contacts } from "@/lib/collab/contacts";
+import { formatOf } from "@/lib/grid/cellFormat";
 import { gridWidth } from "@/lib/grid/codec";
 import { columnsForFlowSheet } from "@/lib/grid/flowColumns";
+import { textPieces } from "@/lib/grid/textRuns";
 import { sortedSheets, type FlowRound, type FlowSheet } from "@/lib/model/flow";
 import type { Side } from "@/lib/model/types";
 
@@ -79,10 +82,25 @@ export function addFlowWorksheet(
             if (text) cell.value = text;
             cell.alignment = { wrapText: true, vertical: "top" };
             const side = cols[c]?.side;
-            if (side || meta?.bold) {
-                cell.font = {
-                    ...(meta?.bold && { bold: true }),
-                    ...(side && { color: { argb: SIDE_INK[side] } }),
+            const font: Partial<ExcelJS.Font> = {
+                ...(meta?.bold && { bold: true }),
+                ...(side && { color: { argb: SIDE_INK[side] } }),
+            };
+            if (side || meta?.bold) cell.font = font;
+            const runs = text && meta ? formatOf(meta, text).runs : [];
+            if (text && runs.length > 0) {
+                // Excel reads a formatted piece's font on its own, so each
+                // carries the cell's as well.
+                cell.value = {
+                    richText: textPieces(text, runs).map((piece) => ({
+                        text: piece.text,
+                        font: {
+                            ...font,
+                            ...(piece.marks.includes("b") && { bold: true }),
+                            ...(piece.marks.includes("i") && { italic: true }),
+                            ...(piece.marks.includes("u") && { underline: true }),
+                        },
+                    })),
                 };
             }
             if (meta?.highlight) {

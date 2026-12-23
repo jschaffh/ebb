@@ -124,6 +124,8 @@ export const MENU_COMMAND_IDS = [
     "edit.undo",
     "edit.redo",
     "format.toggleBold",
+    "format.toggleItalic",
+    "format.toggleUnderline",
     "format.toggleHighlight",
     "format.toggleCard",
     "format.toggleGroup",

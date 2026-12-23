@@ -5,6 +5,7 @@
  */
 
 import { getEvent, type EventId } from "@/lib/format/events";
+import type { CellRuns } from "@/lib/grid/textRuns";
 import { uid } from "@/lib/model/ids";
 import type { Scouting, Side } from "@/lib/model/types";
 
@@ -50,6 +51,8 @@ export interface CellMeta {
     id?: string;
     /** The `id` of the argument this cell answers. */
     replyTo?: string;
+    /** Formatting on part of the text, and a hash of the text it was made for. */
+    runs?: CellRuns;
     /** Reserved, and never written: a row number goes wrong when rows move. */
     answers?: { sheetId: string; row: number; col: number };
     /** Provenance for text handed in by another app; absent for typed cells. */

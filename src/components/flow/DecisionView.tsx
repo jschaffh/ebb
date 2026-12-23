@@ -33,6 +33,7 @@ import { useFlowStore } from "@/lib/store/useFlowStore";
 import { cn } from "@/lib/utils";
 
 import CellLabels from "./CellLabels";
+import CellText from "./CellText";
 import RfdEditor, { RfdModeTabs, type RfdMode } from "./RfdEditor";
 
 /** Column widths in px: a cross-ex sheet carries a pair per period, so its columns run narrower. */
@@ -143,7 +144,7 @@ function Panel({ panel, find }: { panel: DecisionPanel; find: FindCell }) {
                                                 at={{ sheetId: sheet.id, row }}
                                                 find={find}
                                             />
-                                            {text}
+                                            <CellText text={text} marks={marks} />
                                         </td>
                                     );
                                 })}

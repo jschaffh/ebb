@@ -18,14 +18,14 @@ const blank = (rows: number, cols: number): (string | null)[][] =>
 
 describe("shiftSpan", () => {
     it("moves a span down, dropping what runs off the last row", () => {
-        const g = fakeGrid([["a"], ["b"], ["c"], ["d"]], { "1,0": "bold" });
+        const g = fakeGrid([["a"], ["b"], ["c"], ["d"]], { "1,0": "flow-bold" });
 
         g.setDataAtCell(shiftSpan(g, gridCol(0), 1, 4, 1));
 
         // Row 1 is a source, never a target, so its stale value stays for the
         // caller to blank. "d" fell off.
         expect(g.col(0)).toEqual(["a", "b", "b", "c"]);
-        expect(g.classNames).toEqual({ "1,0": "bold", "2,0": "bold" });
+        expect(g.classNames).toEqual({ "1,0": "flow-bold", "2,0": "flow-bold" });
     });
 
     it("moves a span up, dropping what runs off row 0", () => {
@@ -37,13 +37,13 @@ describe("shiftSpan", () => {
     });
 
     it("moves decorations alone when metaOnly is set", () => {
-        const g = fakeGrid([["a"], ["b"], ["c"]], { "0,0": "bold" });
+        const g = fakeGrid([["a"], ["b"], ["c"]], { "0,0": "flow-bold" });
 
         const changes = shiftSpan(g, gridCol(0), 0, 3, 1, { metaOnly: true });
 
         expect(changes).toEqual([]);
         expect(g.col(0)).toEqual(["a", "b", "c"]);
-        expect(g.classNames).toEqual({ "0,0": "bold", "1,0": "bold" });
+        expect(g.classNames).toEqual({ "0,0": "flow-bold", "1,0": "flow-bold" });
     });
 
     it("touches only its own column", () => {
@@ -88,12 +88,12 @@ describe("shiftSpan", () => {
 
 describe("insertCell", () => {
     it("blanks the target and pushes the column down, dropping the last row", () => {
-        const g = fakeGrid([["a"], ["b"], ["c"]], { "0,0": "bold", "1,0": "hl" });
+        const g = fakeGrid([["a"], ["b"], ["c"]], { "0,0": "flow-bold", "1,0": "flow-highlight" });
 
         g.setDataAtCell(insertCell(g, 1, gridCol(0)));
 
         expect(g.col(0)).toEqual(["a", "", "b"]);
-        expect(g.classNames).toEqual({ "0,0": "bold", "2,0": "hl" });
+        expect(g.classNames).toEqual({ "0,0": "flow-bold", "2,0": "flow-highlight" });
     });
 
     it("leaves the opened cell with no provenance", () => {
@@ -108,21 +108,21 @@ describe("insertCell", () => {
 
 describe("moveBlock", () => {
     it("rotates the cells a downward block passes over, losing nothing", () => {
-        const g = fakeGrid([["A"], ["B"], ["C"], ["D"], ["E"]], { "1,0": "bold" });
+        const g = fakeGrid([["A"], ["B"], ["C"], ["D"], ["E"]], { "1,0": "flow-bold" });
 
         g.setDataAtCell(moveBlock(g, gridCol(0), 1, 1, 2));
 
         expect(g.col(0)).toEqual(["A", "C", "D", "B", "E"]);
-        expect(g.classNames).toEqual({ "3,0": "bold" });
+        expect(g.classNames).toEqual({ "3,0": "flow-bold" });
     });
 
     it("rotates the cells an upward block passes over, losing nothing", () => {
-        const g = fakeGrid([["A"], ["B"], ["C"], ["D"], ["E"]], { "3,0": "bold" });
+        const g = fakeGrid([["A"], ["B"], ["C"], ["D"], ["E"]], { "3,0": "flow-bold" });
 
         g.setDataAtCell(moveBlock(g, gridCol(0), 3, 1, -2));
 
         expect(g.col(0)).toEqual(["A", "D", "B", "C", "E"]);
-        expect(g.classNames).toEqual({ "1,0": "bold" });
+        expect(g.classNames).toEqual({ "1,0": "flow-bold" });
     });
 
     it("moves a multi-row block", () => {
@@ -164,23 +164,31 @@ describe("moveBlock", () => {
 
 describe("shiftMetaDown", () => {
     it("moves the displaced classes down and leaves the pasted block bare", () => {
-        const hot = fakeGrid(blank(6, 3), { "1,0": "bold", "2,0": "hl" });
+        const hot = fakeGrid(blank(6, 3), { "1,0": "flow-bold", "2,0": "flow-highlight" });
 
         shiftMetaDown(hot, { row: 1, col: gridCol(0), width: 1, height: 2 });
 
-        expect(hot.classNames).toEqual({ "3,0": "bold", "4,0": "hl" });
+        expect(hot.classNames).toEqual({ "3,0": "flow-bold", "4,0": "flow-highlight" });
     });
 
     it("leaves rows above the paste and columns beside it untouched", () => {
-        const hot = fakeGrid(blank(6, 3), { "0,0": "bold", "1,1": "card", "1,2": "group" });
+        const hot = fakeGrid(blank(6, 3), {
+            "0,0": "flow-bold",
+            "1,1": "flow-card",
+            "1,2": "flow-group",
+        });
 
         shiftMetaDown(hot, { row: 1, col: gridCol(0), width: 2, height: 1 });
 
-        expect(hot.classNames).toEqual({ "0,0": "bold", "2,1": "card", "1,2": "group" });
+        expect(hot.classNames).toEqual({
+            "0,0": "flow-bold",
+            "2,1": "flow-card",
+            "1,2": "flow-group",
+        });
     });
 
     it("drops classes pushed past the last row, as their text is", () => {
-        const hot = fakeGrid(blank(3, 1), { "2,0": "bold" });
+        const hot = fakeGrid(blank(3, 1), { "2,0": "flow-bold" });
 
         shiftMetaDown(hot, { row: 0, col: gridCol(0), width: 1, height: 2 });
 
@@ -188,11 +196,11 @@ describe("shiftMetaDown", () => {
     });
 
     it("clamps a paste wider than the grid", () => {
-        const hot = fakeGrid(blank(3, 2), { "0,1": "bold" });
+        const hot = fakeGrid(blank(3, 2), { "0,1": "flow-bold" });
 
         shiftMetaDown(hot, { row: 0, col: gridCol(0), width: 5, height: 1 });
 
-        expect(hot.classNames).toEqual({ "1,1": "bold" });
+        expect(hot.classNames).toEqual({ "1,1": "flow-bold" });
     });
 
     it("re-lays provenance below the pasted block and bares the block", () => {
@@ -250,16 +258,16 @@ describe("shift_down paste on a live grid", () => {
             ["tag", "b1"],
             ["a2", "b2"],
         ]);
-        h.setCellMeta(0, 0, "className", "cell-bold");
-        h.setCellMeta(0, 1, "className", "cell-card");
+        h.setCellMeta(0, 0, "className", "flow-bold");
+        h.setCellMeta(0, 1, "className", "flow-card");
 
         paste(h, 0, 0, [["X"], ["Y"]]);
         shiftMetaDown(h, { row: 0, col: gridCol(0), width: 1, height: 2 });
 
         expect(h.getDataAtCell(2, 0)).toBe("tag");
-        expect(h.getCellMeta(2, 0).className).toBe("cell-bold");
+        expect(h.getCellMeta(2, 0).className).toBe("flow-bold");
         expect(h.getCellMeta(0, 0).className).toBe("");
         // The neighboring speech keeps both its row and its decoration.
-        expect(h.getCellMeta(0, 1).className).toBe("cell-card");
+        expect(h.getCellMeta(0, 1).className).toBe("flow-card");
     });
 });

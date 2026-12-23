@@ -50,6 +50,14 @@ export const STRUCTURED_WRITE = "ebb.structured";
  */
 export const REMOTE_WRITE = "ebb.remote";
 
+/**
+ * The change source of a piece being moved, and of that move being undone.
+ *
+ * The move is one step that ebb pushes itself, whatever number of writes it
+ * takes and on however many sheets, so the grid may record none of them.
+ */
+export const PIECE_WRITE = "ebb.piece";
+
 /** One entry of Handsontable's `afterChange` payload. */
 export type GridChange = [row: number, prop: string | number, oldValue: unknown, newValue: unknown];
 
@@ -112,7 +120,8 @@ function withFittedRuns(
  * copies its argument's card marker, so deleting the copy is where the
  * leftover shows. The cell's name goes too, so an answer to the argument that
  * was here does not end up answering whatever is typed in its place, and so
- * does the number it was given and the block it came in with.
+ * does the number it was given and its place in a block, so the block ends at
+ * its last card.
  *
  * Call it from `afterChange`: Handsontable records the undo action on
  * `beforeChange`, so the action this snapshot binds to is already on the stack.

@@ -302,6 +302,7 @@ export default function Sidebar() {
                             onClick={() => setActiveSheet(cxSheet.id)}
                             aria-current={cxSheet.id === focusedId ? "true" : undefined}
                             data-testid="cx-sheet-row"
+                            data-sheet-id={cxSheet.id}
                             className={cn(
                                 "flex w-full items-center rounded-md border px-2 py-1.5 text-left text-[13px] text-foreground transition-colors",
                                 cxSheet.id === focusedId
@@ -547,6 +548,7 @@ function SheetRow({
                 }}
                 aria-current={active ? "true" : undefined}
                 data-testid={`sheet-${sheet.id}`}
+                data-sheet-id={sheet.id}
                 data-selected={selected ? "true" : undefined}
                 className={cn(
                     "flex w-full flex-1 cursor-pointer items-center justify-between gap-1.5 rounded-md border px-2 py-1.5 text-left text-[13px] text-foreground transition-colors",

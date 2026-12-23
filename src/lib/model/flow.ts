@@ -58,7 +58,10 @@ export interface CellMeta {
      * above, or "-" for none.
      */
     num?: string;
-    /** Shared by every cell of one inserted block. */
+    /**
+     * Shared by every cell of one block, so its heading takes its cards along.
+     * What sits between two of them is in the block too, named or not.
+     */
     block?: string;
     /** Formatting on part of the text, and a hash of the text it was made for. */
     runs?: CellRuns;

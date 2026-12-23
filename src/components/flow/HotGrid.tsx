@@ -65,7 +65,13 @@ import {
     spacerCount,
     type SpeechCol,
 } from "@/lib/grid/flowColumns";
-import { getActiveHot, registerHot, setActiveHot, textareaOf } from "@/lib/grid/hotInstance";
+import {
+    forgetHot,
+    getActiveHot,
+    registerHot,
+    setActiveHot,
+    textareaOf,
+} from "@/lib/grid/hotInstance";
 import {
     cellLabels,
     kindTag,
@@ -114,7 +120,7 @@ import {
     presenceOn,
 } from "@/lib/grid/presenceDecor";
 import { setRemoteApply, type RemoteApplyHandler } from "@/lib/grid/remoteBridge";
-import { fitMarks, REMOTE_WRITE, type GridChange } from "@/lib/grid/staleSource";
+import { fitMarks, PIECE_WRITE, REMOTE_WRITE, type GridChange } from "@/lib/grid/staleSource";
 import { textPieces, trimRuns, type TextRun } from "@/lib/grid/textRuns";
 import { alignHeaderUnderZoom } from "@/lib/grid/zoomedHeader";
 import { liveKeymap } from "@/lib/keymap/effective";
@@ -124,6 +130,8 @@ import type { CellMeta, FlowSheet } from "@/lib/model/flow";
 import { textWordCount } from "@/lib/speechTime";
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { useFlowStore, ZOOM_STEP } from "@/lib/store/useFlowStore";
+
+import { useDragPieces } from "./useDragPieces";
 
 registerAllModules();
 
@@ -277,6 +285,14 @@ function kindNode({ kind, text }: KindTag): HTMLElement {
     const node = document.createElement("span");
     node.className = `flow-kind flow-kind-${kind}`;
     node.textContent = text;
+    return node;
+}
+
+/** What an untagged cell is dragged by. The stylesheet shows it under the pointer. */
+function gripNode(): HTMLElement {
+    const node = document.createElement("span");
+    node.className = "flow-grip";
+    node.setAttribute("aria-hidden", "true");
     return node;
 }
 
@@ -525,6 +541,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         }
         return () => {
             if (getActiveHot() === hot) setActiveHot(null, null, null, 0);
+            if (hot) forgetHot(hot);
         };
     }, [forgetDerived]);
 
@@ -680,6 +697,15 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         clearTimeout(lockHintTimer.current ?? undefined);
         lockHintTimer.current = setTimeout(() => setLockHint(null), LOCK_HINT_MS);
     }, []);
+
+    const { drawPiece, moveKey } = useDragPieces({
+        wrapRef,
+        hotRef,
+        sheetIdRef: currentSheetIdRef,
+        spacersRef: loadedSpacersRef,
+        viewOnly,
+        refuse: showLockHint,
+    });
 
     // Zoom scales the grid via CSS on the wrapper; Handsontable measures its
     // viewport once, so re-measure it against the new box or the last
@@ -1083,13 +1109,8 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             const number = numberAt(row, at);
             const labels = sid ? cellLabels(marks, { sheetId: sid, row }, findNamed, number) : [];
             if (labels.length > 0) TD.prepend(labelsNode(labels));
-            if (
-                TD.classList.contains(EXTENDED_CLASS) &&
-                number?.mark !== "extension" &&
-                value !== null &&
-                value !== undefined &&
-                value !== ""
-            ) {
+            const filled = value !== null && value !== undefined && value !== "";
+            if (TD.classList.contains(EXTENDED_CLASS) && number?.mark !== "extension" && filled) {
                 const mark = document.createElement("span");
                 mark.className = "flow-extended-mark";
                 mark.textContent = "->";
@@ -1097,12 +1118,16 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             }
             const tag = useFlowStore.getState().showTypeTags ? kindTag(marks) : null;
             if (tag) TD.prepend(kindNode(tag));
+            else if (filled && useCollabStore.getState().selfRole !== "viewer") {
+                TD.prepend(gripNode());
+            }
+            drawPiece(TD, row, at);
             if (cellIsMoving(hotRef.current?.hotInstance ?? null, row, gridCol(col))) {
                 TD.classList.add("cell-moving");
             }
             // Empty text came from nowhere, so a blank cell wears no rail even
             // when a source saved before the emptying rule existed outlived it.
-            if (cellProperties.source && value !== null && value !== undefined && value !== "") {
+            if (cellProperties.source && filled) {
                 TD.classList.add("cell-linked");
             }
             // Where the partner is, marked before the debater types into the
@@ -1136,7 +1161,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 delete TD.dataset.peer;
             }
         },
-        [findNamed, numberAt],
+        [findNamed, numberAt, drawPiece],
     );
 
     // An editor closing onto its cell writes while it is still open, and the
@@ -1387,10 +1412,13 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     // Returning false is Handsontable's documented way to cancel an undo push.
     // A partner's patch already lives in the replica and store, so it never
     // becomes a local undo action. The move session's live preview mutations
-    // never reach the stack either; its commit is the one recorded action.
+    // never reach the stack either; its commit is the one recorded action. A
+    // piece that moved pushes a step of its own, whatever it took to write.
     const beforeUndoStackChange = useCallback(
         (_actions: unknown[], source?: string) =>
-            source === REMOTE_WRITE || isMovingIn(hotRef.current?.hotInstance ?? null)
+            source === REMOTE_WRITE ||
+            source === PIECE_WRITE ||
+            isMovingIn(hotRef.current?.hotInstance ?? null)
                 ? false
                 : undefined,
         [],
@@ -1458,6 +1486,14 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     return false;
                 }
                 return;
+            }
+
+            // A piece picked up from the keyboard owns every key until it is put
+            // down or let go, the way move mode below does.
+            if (moveKey(e)) {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                return false;
             }
 
             // Move mode is modal: Up and Down nudge the block, Meta/Ctrl with them
@@ -1670,7 +1706,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 return false;
             }
         },
-        [flushDeferred, showLockHint, snapshot],
+        [flushDeferred, moveKey, showLockHint, snapshot],
     );
 
     // Where Enter moves the cursor, both committing an edit and on a bare
@@ -1727,7 +1763,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         // stays in memory, so only the focused pane shows an active cell.
         <div
             ref={wrapRef}
-            className={`ht-theme-main relative h-full min-h-0 overflow-hidden${isFocused ? "" : " ht-blurred"}`}
+            className={`ht-theme-main relative h-full min-h-0 overflow-hidden${isFocused ? "" : " ht-blurred"}${viewOnly ? "" : " can-move"}`}
             style={{ opacity: ready ? 1 : 0 }}
             data-testid="hot-grid"
             onInput={followTyping}

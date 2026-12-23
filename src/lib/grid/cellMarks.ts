@@ -51,11 +51,36 @@ export function writeMarks(grid: CellGrid, row: number, col: GridCol, marks: Cel
     }
 }
 
+const markOf = (marks: CellMeta | undefined, key: string) =>
+    (marks as Record<string, unknown> | undefined)?.[key];
+
+/** The keys two sets of marks disagree on. */
+export function differingKeys(a: CellMeta | undefined, b: CellMeta | undefined): string[] {
+    const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
+    return [...keys].filter((key) => markOf(a, key) !== markOf(b, key));
+}
+
+/**
+ * The marks with a change made to them: what `from` and `to` disagree on is as
+ * `to` has it, and the rest is as it stands.
+ */
+export function changeMarks(marks: CellMeta, from: CellMeta, to: CellMeta): CellMeta {
+    const next = { ...marks };
+    for (const key of differingKeys(from, to)) {
+        delete next[key as keyof CellMeta];
+        const value = markOf(to, key);
+        if (value !== undefined) Object.assign(next, { [key]: value });
+    }
+    return next;
+}
+
 /**
  * What a copy keeps, which is what the text is. Being kicked, dropped or
  * extended, answering something, and the number an answer was given, happened
  * to the original argument, so a copy starts without them, and without the
- * original's name; a move keeps everything and has no use for this.
+ * original's name; a move keeps everything and has no use for this. A copy is
+ * not in the original's block either. Whether it makes a block of its own
+ * depends on what else was copied, which is `rekeyBlocks`'s to say.
  */
 export function marksForCopy(marks: CellMeta): CellMeta {
     const {
@@ -66,6 +91,7 @@ export function marksForCopy(marks: CellMeta): CellMeta {
         replyTo: _replyTo,
         num: _num,
         id: _id,
+        block: _block,
         ...kept
     } = marks;
     return kept;

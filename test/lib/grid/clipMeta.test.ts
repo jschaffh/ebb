@@ -136,4 +136,44 @@ describe("clipMeta", () => {
             expect(marks(2, 0)).toEqual({ starred: true });
         });
     });
+
+    describe("a block", () => {
+        const both = { startRow: 0, startCol: 0, endRow: 1, endCol: 0 };
+        const block = (r: number, c: number) => readMarks(hot, r, gridCol(c)).block;
+
+        beforeEach(() => {
+            hot.setDataAtCell(1, 0, "Smith");
+            writeMarks(hot, 0, gridCol(0), { kind: "block", block: "b1" });
+            writeMarks(hot, 1, gridCol(0), { card: true, block: "b1" });
+        });
+
+        it("stays the same block through a cut", () => {
+            holdClip(hot, [both], [["Card"], ["Smith"]]);
+            for (const row of [0, 1]) writeMarks(hot, row, gridCol(0), {});
+
+            applyClip(hot, at(2, 1, 1, 2));
+
+            expect([block(2, 1), block(3, 1)]).toEqual(["b1", "b1"]);
+        });
+
+        it("is a block of its own when it is copied, and each time it is repeated", () => {
+            holdClip(hot, [both], [["Card"], ["Smith"]]);
+
+            applyClip(hot, at(0, 1, 2, 2));
+
+            const names = [block(0, 1), block(0, 2)];
+            expect([block(1, 1), block(1, 2)]).toEqual(names);
+            expect(new Set([...names, "b1", undefined]).size).toBe(4);
+        });
+
+        it("does not keep hold of a card that was cut out of it", () => {
+            const card = { startRow: 1, startCol: 0, endRow: 1, endCol: 0 };
+            holdClip(hot, [card], [["Smith"]]);
+            writeMarks(hot, 1, gridCol(0), {});
+
+            applyClip(hot, at(3, 0, 1, 1));
+
+            expect(readMarks(hot, 3, gridCol(0))).toEqual({ card: true });
+        });
+    });
 });

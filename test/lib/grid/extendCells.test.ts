@@ -12,6 +12,7 @@ import {
 import { gridCol } from "@/lib/grid/colSpace";
 import { extendRun, extensionRequiredRows, nextSameSideColumn } from "@/lib/grid/extendCells";
 import type { SpeechCol } from "@/lib/grid/flowColumns";
+import { sheetGrid } from "@/lib/grid/sheetGrid";
 
 import { fakeGrid } from "../../support/fakeHot";
 
@@ -172,6 +173,38 @@ describe("extendRun", () => {
             at: [[0, 6, "u"]],
         });
         expect(readMarks(grid, 0, gridCol(0)).runs?.of).toBe(hashText(text));
+    });
+
+    it("makes an extended block a block of its own", () => {
+        const grid = sheetGrid(
+            {
+                data: [
+                    ["Link", null, null],
+                    ["Smith", null, null],
+                    ["Impact", null, null],
+                ],
+                meta: {
+                    "0,0": { kind: "block", block: "b1" },
+                    "1,0": { card: true, block: "b1" },
+                    "2,0": { card: true, block: "b2" },
+                },
+            },
+            3,
+        );
+
+        extendRun(grid, { sourceCol: gridCol(0), targetCol: gridCol(2), startRow: 0, height: 3 });
+
+        const [heading, card, lone] = [0, 1, 2].map((row) => readMarks(grid, row, gridCol(2)));
+        expect(heading).toEqual({
+            kind: "block",
+            extended: true,
+            extendOf: readMarks(grid, 0, gridCol(0)).id,
+            block: expect.any(String),
+        });
+        expect(heading.extendOf).toBeTruthy();
+        expect(heading.block).not.toBe("b1");
+        expect(card).toEqual({ card: true, block: heading.block });
+        expect(lone).toEqual({ card: true });
     });
 
     it("reports capacity that preserves an occupied destination tail", () => {

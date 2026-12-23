@@ -4,6 +4,8 @@ import type { CellChange, CellGrid } from "@/lib/grid/cellShift";
 import { shiftSpan } from "@/lib/grid/cellShift";
 import type { GridCol } from "@/lib/grid/colSpace";
 import type { SpeechCol } from "@/lib/grid/flowColumns";
+import { rekeyBlocks } from "@/lib/grid/pieces";
+import type { CellMeta } from "@/lib/model/flow";
 
 export interface ExtendRunInput {
     sourceCol: GridCol;
@@ -37,6 +39,14 @@ export function nextOtherSideColumn(
     return offset === -1 ? null : argumentCol + offset + 1;
 }
 
+/** The speech a column answers: the last one before it from the other side. */
+export function answeredColumn(columns: readonly SpeechCol[], col: number): number | null {
+    const mine = columns[col];
+    if (!mine) return null;
+    const at = columns.slice(0, col).findLastIndex((column) => column.side !== mine.side);
+    return at === -1 ? null : at;
+}
+
 export function extensionRequiredRows(
     grid: CellGrid,
     targetCol: GridCol,
@@ -60,13 +70,13 @@ export function extensionRequiredRows(
  */
 export function extendRun(grid: CellGrid, input: ExtendRunInput): CellChange[] {
     const { sourceCol, targetCol, startRow, height, headText } = input;
-    const copied = Array.from({ length: height }, (_, index) => {
-        const row = startRow + index;
-        return {
-            text: grid.getDataAtCell(row, sourceCol) as string | null,
-            marks: marksForCopy(readMarks(grid, row, sourceCol)),
-        };
-    });
+    const sources = Array.from({ length: height }, (_, index) =>
+        readMarks(grid, startRow + index, sourceCol),
+    );
+    const copied = rekeyBlocks(sources).map(({ block }, index) => ({
+        text: grid.getDataAtCell(startRow + index, sourceCol) as string | null,
+        marks: { ...marksForCopy(sources[index]), ...(block && { block }) } as CellMeta,
+    }));
     // The marker goes on the run's first argument, where a debater draws the
     // arrow on paper, so a multi-cell extension carries one marker, not one per line.
     const first = copied.findIndex(({ text }) => text != null && text !== "");

@@ -481,6 +481,44 @@ html[data-flow-bold] .print-flow td {
 .handsontable tbody tr td.ebb-peer .flow-kind {
     margin-right: 8px;
 }
+/* A tag is also what its cell is dragged by. A cell in a selection of several
+   is washed by a pseudo-element laid over its content, and the press would land
+   on that, so the tag is lifted above it. */
+.handsontable .flow-kind {
+    position: relative;
+    z-index: 1;
+    user-select: none;
+}
+.can-move .flow-kind,
+.can-move .flow-grip {
+    cursor: grab;
+}
+/* The handle of a cell with no tag, shown while the pointer is on the cell.
+   Pinned rather than floated: it is there in every filled cell, and a float
+   would wrap the text of a flow around handles nobody can see. Two columns of
+   dots, drawn, because a character would be read out and copied. */
+.flow-grip {
+    position: absolute;
+    z-index: 1;
+    top: 3px;
+    right: 3px;
+    width: 12px;
+    height: 13px;
+    border-radius: 2px;
+    background:
+        radial-gradient(circle, #6b7280 1px, transparent 1.3px) center / 4px 4px,
+        #fff;
+    opacity: 0;
+}
+.handsontable tbody tr td:has(> .flow-grip) {
+    position: relative;
+}
+.handsontable tbody tr td:hover > .flow-grip {
+    opacity: 1;
+}
+.handsontable tbody tr td.ebb-peer > .flow-grip {
+    right: 17px;
+}
 .flow-kind-pocket {
     background: #6b52d1;
 }
@@ -529,6 +567,44 @@ html[data-flow-bold] .print-flow td {
    reaches a saved sheet. */
 .handsontable tbody tr td.cell-moving {
     background: rgba(37, 99, 235, 0.16);
+}
+
+/* Where a moved piece would land: a bar on the edge it would go in at, inside
+   the cell because the cell clips what leaves it. A node of its own, since both
+   of the cell's pseudo-elements and its box-shadow are taken. */
+.handsontable tbody tr td.cell-aimed {
+    position: relative;
+}
+.flow-drop-bar {
+    position: absolute;
+    right: 0;
+    left: 0;
+    height: 3px;
+    background: #7c3aed;
+    pointer-events: none;
+}
+.flow-drop-bar.at-top {
+    top: 0;
+}
+.flow-drop-bar.at-bottom {
+    bottom: 0;
+}
+/* What follows the pointer. On the page only while the browser takes its
+   picture, and out of sight, because the picture is all that is shown. */
+.flow-drag-image {
+    position: fixed;
+    top: -100px;
+    left: 0;
+    max-width: 260px;
+    overflow: hidden;
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: #7c3aed;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 /* Where the partner is. Outline rather than box-shadow, because the card and

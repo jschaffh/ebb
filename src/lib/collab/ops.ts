@@ -139,14 +139,11 @@ function insertInColumn(
     ctx: OpContext,
 ): Record<string, CollabCell> {
     const live = liveCells(sheet, col);
-    const rank = freshRank(
-        sheet,
-        {},
-        col,
-        live[row - 1]?.rank ?? null,
-        live[row]?.rank ?? null,
-        ctx.actor,
-    );
+    // A column ends at its last cell however far down the sheet runs, and a row
+    // opened below that end belongs after it. With no neighbor named, the rank
+    // would come out of the middle of the column and push the rest of it down.
+    const above = live[Math.min(row, live.length) - 1];
+    const rank = freshRank(sheet, {}, col, above?.rank ?? null, live[row]?.rank ?? null, ctx.actor);
     return {
         [cellKey(col, rank, ctx.actor)]: blankCell(col, rank, ctx.actor, ctx.clock.tick()),
     };

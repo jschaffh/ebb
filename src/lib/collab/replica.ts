@@ -30,6 +30,16 @@ interface Live {
 let live: Live | null = null;
 
 /**
+ * How many times the cells have been keyed afresh from their row positions. A
+ * key kept from before such a time can name a different cell after it.
+ */
+let keyings = 0;
+
+export function replicaKeying(): number {
+    return keyings;
+}
+
+/**
  * Opens a round. `seeded` is a document recovered from the sidecar; without one
  * the replica derives itself from the file, which two peers do identically.
  * Always replaces what came before: switching straight from one flow to another
@@ -37,6 +47,7 @@ let live: Live | null = null;
  */
 export function seedReplica(round: FlowRound, actor = "", seeded: CollabDoc | null = null): void {
     live = { doc: seeded ?? seedDoc(round), clock: createClock(actor), actor };
+    keyings += 1;
 }
 
 /**
@@ -127,6 +138,7 @@ export function resyncSheet(sheet: FlowSheet): void {
         ...live.doc,
         sheets: { ...live.doc.sheets, [sheet.id]: seedSheet(sheet, ORIGIN_STAMP) },
     };
+    keyings += 1;
     onLocalChange?.();
 }
 

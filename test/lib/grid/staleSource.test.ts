@@ -164,6 +164,7 @@ describe("fitMarks", () => {
             kind: "analytic",
             id: "a1",
             replyTo: "a0",
+            block: "b1",
         };
         writeMarks(hot, 1, gridCol(0), { bold: true, kicked: true, ...labels });
         hot.selectCell(1, 0);

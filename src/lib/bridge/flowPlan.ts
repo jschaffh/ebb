@@ -54,24 +54,44 @@ function metaFor(item: FlowItem, docTitle: string): CellMeta {
 }
 
 /**
- * Gives the cells of each block in a send one id between them: the block's
- * heading, and every card and analytic under it down to the next heading. The
- * blank cells a send leaves between two of them are in it, and the ones it
- * leaves after the last are not. A block that is only a heading needs no id.
+ * Names each block that came with cards under it, so the flow can move it as
+ * one and number it as one answer. A block runs to the next heading, whatever
+ * that heads.
+ */
+function nameBlocks(cells: readonly PlannedCell[]): void {
+    let block: PlannedCell[] = [];
+    const close = () => {
+        if (block.length > 1) {
+            const name = crypto.randomUUID();
+            for (const cell of block) cell.meta.block = name;
+        }
+        block = [];
+    };
+    for (const cell of cells) {
+        const { kind } = cell.meta;
+        if (kind && HEADING_KINDS[kind]) {
+            close();
+            if (kind === "block") block = [cell];
+        } else if (block.length > 0 && cell.text !== "") block.push(cell);
+    }
+    close();
+}
+
+/**
+ * Puts the blank rows a send leaves between two cells of a block in the block
+ * too, so what is typed on one is part of it. The ones after its last cell stay
+ * out of it.
  */
 export function withBlockIds(cells: readonly PlannedCell[]): PlannedCell[] {
-    const ids: (string | undefined)[] = [];
-    let block: string | undefined;
-    let last = -1; // the last row of the open block that holds anything
-    cells.forEach(({ text, meta }, row) => {
+    const ids = cells.map((cell) => cell.meta.block);
+    let last = -1; // the last row that holds anything
+    cells.forEach(({ text }, row) => {
         if (!text) return;
-        const heading = meta.kind !== undefined && HEADING_KINDS[meta.kind];
-        if (heading) block = meta.kind === "block" ? crypto.randomUUID() : undefined;
-        else if (block) for (let r = last; r <= row; r++) ids[r] = block;
+        if (ids[row] && ids[row] === ids[last]) ids.fill(ids[row], last, row);
         last = row;
     });
     return cells.map((cell, row) =>
-        ids[row] ? { ...cell, meta: { ...cell.meta, block: ids[row] } } : cell,
+        ids[row] === cell.meta.block ? cell : { ...cell, meta: { ...cell.meta, block: ids[row] } },
     );
 }
 
@@ -136,5 +156,6 @@ export function planFlowWrite(
         }
         cells.push({ text: item.text, meta: metaFor(item, docTitle) });
     }
+    nameBlocks(cells);
     return [...cells, ...spacerCells(space)];
 }

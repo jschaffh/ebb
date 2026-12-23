@@ -36,6 +36,17 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
   The formatting shows once you leave the cell, stays on the same letters as you
   type around them, and carries into print, Excel and the Decision view. An
   older ebb opens the file with its text intact and without the formatting.
+- **Drag blocks, cards and answers around the flow.** Pick a cell up by the tag
+  in its corner, or by the grip that shows when you point at one without a
+  tag. A BLK tag takes the whole block, a CARD tag inside a block takes that
+  card, and any of several selected cells takes them all. A bar shows where it
+  will land, and Esc cancels. When there is not enough room, empty rows open
+  across the whole sheet, so every other answer stays beside its argument, and
+  the rows a piece leaves empty close up. Hold over a sheet's name for half a
+  second to drop it on that sheet. One drag is one undo.
+- **Blocks from CardMirror stay together.** Clicking a BLK tag selects the
+  block and its cards, so Delete removes it and cut takes it. Blocks sent
+  before this version have no tag and move one cell at a time.
 - **Labels for arguments.** Star (Alt+S), impact (Alt+I) and dropped (Alt+D)
   put a small mark in front of a cell's text, and pressing the key again takes
   it off. Alt+X clears every label on the selection. Labels are drawn rather
@@ -61,6 +72,9 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 - **Bold pressed while typing belongs to the edit.** It goes on the cell when
   you leave it, in the same undo step as the text, and Esc drops it along with
   what was typed.
+- **Move cells carries a block as one piece.** On a cell in a block, the arrow
+  keys choose where it goes, in any speech and on any sheet, and Enter drops it
+  the way a drag would. Cells outside a block move as they always have.
 - **Undo takes back a mark.** Bold, highlight, card, group and kicked are now
   undo steps like the new labels are. Undo used to skip past them to the last
   change of text.
@@ -70,6 +84,9 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 - **Shortcuts can be rebound to Option keys on a Mac.** Recording one saved the
   character Option types instead of the key, so the new shortcut never fired. If
   you have one saved that way, record it again.
+- **A row inserted low on a sheet no longer shifts a partner's short columns.**
+  In a shared round, inserting a row below the last cell of a column moved
+  that column's cells down on your partner's screen and not on yours.
 - **Alt shortcuts no longer open the cell under them.** Alt+[, Alt+], Alt+H,
   Alt+L and Alt+\ each opened the selected cell for editing as well as doing
   their own job. With append mode off that editor was empty, so moving to

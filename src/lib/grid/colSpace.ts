@@ -63,3 +63,13 @@ export function toModelCol(col: GridCol, spacers: number): ModelCol | null {
 export function toGridCol(col: ModelCol, spacers: number): GridCol {
     return (col + spacers) as GridCol;
 }
+
+/** Where a cell sits on a sheet held in memory, which carries no spacers. */
+export function toMemoryCol(col: ModelCol): GridCol {
+    return toGridCol(col, 0);
+}
+
+/** The cell a column of a sheet held in memory points at, which is always one. */
+export function fromMemoryCol(col: GridCol): ModelCol {
+    return toModelCol(col, 0)!;
+}

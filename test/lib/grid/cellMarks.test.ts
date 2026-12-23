@@ -150,7 +150,6 @@ describe("marksForCopy", () => {
             starred: true,
             impact: true,
             kind: "analytic",
-            block: "block-1",
             runs: EVERY.runs,
             source: SRC,
         });

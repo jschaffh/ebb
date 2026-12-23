@@ -249,5 +249,5 @@ export function putDown(pane: Handsontable): void {
     const from = hand.sheetId;
     const rows = planDrop(held, to, aim.spot, asksOf(aim.sheetId, aim.spot.col));
     hand = null;
-    dropPiece(pane, { from, to: aim.sheetId, rows });
+    dropPiece(pane, { from, to: aim.sheetId, rows }, aim.spot.under);
 }

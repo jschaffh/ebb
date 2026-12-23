@@ -71,6 +71,8 @@ afterEach(() => {
             focusedPane: 1,
             alignSpeeches: false,
             showTypeTags: true,
+            argNumbering: "typed",
+            matchDroppedAnswers: false,
         });
         useCollabStore.getState().reset();
     });
@@ -438,9 +440,9 @@ describe("dragging to another sheet", () => {
         act(() => void vi.advanceTimersByTime(ms));
     };
 
-    async function across() {
+    async function across(...args: Parameters<typeof mount>) {
         vi.useRealTimers();
-        const m = await mount();
+        const m = await mount(...args);
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         const dt = m.grab(0, AC2);
         return { m, dt };
@@ -486,6 +488,42 @@ describe("dragging to another sheet", () => {
 
         m.run("edit.redo");
         expect(m.column(AC2, m.nextId)).toBe("Link---Signaling|Smith|Jones");
+        expect(m.drifted()).toEqual([]);
+    });
+
+    it("matches the argument it lands beside there, and one undo takes that off both", async () => {
+        act(() => useFlowStore.setState({ argNumbering: "automatic", matchDroppedAnswers: true }));
+        // A block that runs past its argument, so the count is behind the rows.
+        const { m, dt } = await across(undefined, undefined, {
+            data: [
+                [null, "No solvency", "Solvency---Ext"],
+                [null, "Alt cause", "Lee"],
+                [null, "Circumvention", "Kim"],
+                [null, "Spending", null],
+            ],
+            meta: {
+                "0,2": { kind: "block", block: "n1" },
+                "1,2": { card: true, block: "n1" },
+                "2,2": { card: true, block: "n1" },
+            },
+        });
+        const before = [page(m.saved()), page(m.saved(m.nextId))];
+        hold(m.pageName(m.nextId), dt, 600);
+        m.drop(dt, 3, AC2);
+
+        const label = m.td(3, AC2).querySelector(".flow-labels");
+        expect(label?.textContent?.trim()).toBe("1NC #4");
+        const { id } = m.saved(m.nextId).meta["3,1"];
+        expect(id).toBeTruthy();
+        expect(m.saved(m.nextId).meta["3,2"]).toEqual({ ...BLOCK_META["0,2"], replyTo: id });
+        expect(m.drifted()).toEqual([]);
+
+        m.run("edit.undo");
+        expect([page(m.saved()), page(m.saved(m.nextId))]).toEqual(before);
+        expect(m.drifted()).toEqual([]);
+        m.run("edit.redo");
+        expect(m.saved(m.nextId).meta["3,1"]).toEqual({ id });
+        expect(m.saved(m.nextId).meta["3,2"].replyTo).toBe(id);
         expect(m.drifted()).toEqual([]);
     });
 

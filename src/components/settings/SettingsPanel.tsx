@@ -1128,7 +1128,7 @@ export function ArgMarkerSection() {
     );
 }
 
-/** Where automatic numbers show, one switch for each column that can have them. */
+/** Where automatic numbers show and what a drag does to one, a switch for each. */
 function NumberSwitches() {
     const number2acAnswers = useFlowStore((s) => s.number2acAnswers);
     const setNumber2acAnswers = useFlowStore((s) => s.setNumber2acAnswers);
@@ -1138,7 +1138,15 @@ function NumberSwitches() {
     const setLabel1arExtensions = useFlowStore((s) => s.setLabel1arExtensions);
     const labelBlockExtensions = useFlowStore((s) => s.labelBlockExtensions);
     const setLabelBlockExtensions = useFlowStore((s) => s.setLabelBlockExtensions);
-    const rows = [
+    const matchDroppedAnswers = useFlowStore((s) => s.matchDroppedAnswers);
+    const setMatchDroppedAnswers = useFlowStore((s) => s.setMatchDroppedAnswers);
+    const rows: {
+        id: string;
+        title: string;
+        description?: string;
+        on: boolean;
+        set: (on: boolean) => void;
+    }[] = [
         {
             id: "number-2ac-answers",
             title: "Number the 2AC's answers on case",
@@ -1163,11 +1171,20 @@ function NumberSwitches() {
             on: labelBlockExtensions,
             set: setLabelBlockExtensions,
         },
+        {
+            id: "match-dropped-answers",
+            title: "Match a dropped answer to its argument",
+            description:
+                "An answer you drag takes the number of the argument you drop it beside. When off, it keeps the count, so under a long block it can say an earlier number.",
+            on: matchDroppedAnswers,
+            set: setMatchDroppedAnswers,
+        },
     ];
-    return rows.map(({ id, title, on, set }) => (
+    return rows.map(({ id, title, description, on, set }) => (
         <SettingRow
             key={id}
             title={title}
+            description={description}
             control={
                 <Switch
                     checked={on}

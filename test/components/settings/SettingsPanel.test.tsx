@@ -449,6 +449,7 @@ describe("SettingsPanel", () => {
                 ["number-block-answers", "numberBlockAnswers", true],
                 ["label-1ar-extensions", "label1arExtensions", false],
                 ["label-block-extensions", "labelBlockExtensions", false],
+                ["match-dropped-answers", "matchDroppedAnswers", false],
             ] as const;
             for (const [id, key, byDefault] of on) {
                 const toggle = screen.getByTestId(`${id}-toggle`);

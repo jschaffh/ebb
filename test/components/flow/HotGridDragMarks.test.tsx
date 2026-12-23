@@ -22,7 +22,11 @@ vi.setConfig({ testTimeout: 30_000 });
 const { NC1, AC2, BLOCK, AR1 } = OFF;
 
 beforeEach(() => {
-    useFlowStore.setState({ ...AUTOMATIC, label1arExtensions: true });
+    useFlowStore.setState({
+        ...AUTOMATIC,
+        label1arExtensions: true,
+        matchDroppedAnswers: false,
+    });
 });
 
 afterEach(() => {
@@ -326,5 +330,123 @@ describe("one undo", () => {
         grid.drag([1, AC2], [3, AC2], LOWER);
         const row = grid.column(BLOCK).indexOf(TURN);
         expect(grid.label(row, BLOCK)).toBe("2AC #4. dropped re: Link turn");
+    });
+});
+
+describe("the number of a block dropped below a longer one", () => {
+    const [LINK, TURN, LEE] = ["Link---Signaling", "Turn---Case", "Lee"];
+
+    /**
+     * A block beside the first argument that runs past it to the third, and
+     * another at the bottom to put beside the fourth.
+     */
+    const long = () =>
+        mount(
+            "offcase",
+            {
+                [AC2]: ["No link", "Link turn", "No impact", "Perm", null, null, null],
+                [BLOCK]: [LINK, "Smith", "Jones", null, null, TURN, LEE],
+            },
+            {
+                meta: {
+                    [`0,${BLOCK}`]: { kind: "block", block: "b1" },
+                    [`1,${BLOCK}`]: { card: true, block: "b1" },
+                    [`2,${BLOCK}`]: { card: true, block: "b1" },
+                    [`5,${BLOCK}`]: { kind: "block", block: "b2" },
+                    [`6,${BLOCK}`]: { card: true, block: "b2", ...underlined(LEE, "Lee") },
+                },
+            },
+        );
+    const match = () => act(() => useFlowStore.getState().setMatchDroppedAnswers(true));
+
+    it("keeps the count, and writes nothing, until the setting is on", async () => {
+        const grid = await long();
+        grid.drag([5, BLOCK], [3, BLOCK]);
+        expect(grid.column(BLOCK).slice(0, 5)).toEqual([LINK, "Smith", "Jones", TURN, LEE]);
+        expect(grid.labels(BLOCK, 5)).toEqual(["2AC #1.", null, null, "2AC #2.", null]);
+        expect(Object.values(grid.saved().meta).some((m) => m.replyTo || m.id)).toBe(false);
+    });
+
+    it("is the argument's with the setting on, for one undo, and for a partner", async () => {
+        const grid = await long();
+        match();
+        const before = grid.whole();
+
+        grid.drag([5, BLOCK], [3, BLOCK]);
+        expect(grid.labels(BLOCK, 5)).toEqual(["2AC #1.", null, null, "2AC #4.", null]);
+        expect(grid.marks(3, BLOCK).replyTo).toBe(grid.marks(3, AC2).id);
+        expect(grid.lines(4, BLOCK)).toEqual(["Lee"]);
+        const after = grid.whole();
+        expect(after.partner).toEqual(after.saved);
+        expect(after.drifted).toEqual([]);
+
+        grid.run("edit.undo");
+        expect(grid.whole()).toEqual(before);
+        expect(grid.undoable()).toBe(false);
+        grid.run("edit.redo");
+        expect(grid.whole()).toEqual(after);
+        grid.run("edit.undo");
+        expect(grid.whole()).toEqual(before);
+    });
+
+    it("follows the argument, and changes again with the next drop", async () => {
+        const grid = await long();
+        match();
+        grid.drag([5, BLOCK], [3, BLOCK]);
+
+        // Their first argument goes to the end, so the fourth is the third.
+        grid.drag([0, AC2], [3, AC2], LOWER);
+        const row = () => grid.column(BLOCK).indexOf(TURN);
+        expect(grid.label(row(), BLOCK)).toBe("2AC #3.");
+
+        grid.drag([row(), BLOCK], [7, BLOCK]);
+        // The count says so here, so nothing has to be written for it.
+        expect(grid.label(row(), BLOCK)).toBe("2AC #4.");
+        expect(grid.marks(row(), BLOCK)).toEqual({ kind: "block", block: "b2" });
+    });
+
+    it("stays the one set by hand", async () => {
+        const grid = await long();
+        match();
+        act(() => grid.hot.selectCell(5, BLOCK));
+        grid.run("number.set2");
+        grid.drag([5, BLOCK], [3, BLOCK]);
+        expect(grid.label(3, BLOCK)).toBe("2AC #2.");
+        expect(grid.marks(3, BLOCK)).toEqual({ kind: "block", block: "b2", num: "2" });
+    });
+
+    it("is the argument's for an answer whose added line stayed behind", async () => {
+        const grid = await mount("offcase", {
+            [AC2]: ["No link", "Link turn", "No impact", "Perm"],
+            [BLOCK]: ["a", "b", null, null],
+        });
+        match();
+        act(() => grid.hot.selectCell(1, BLOCK));
+        grid.run("cell.numberArg");
+        act(() => grid.hot.setDataAtCell(2, BLOCK, "more of b"));
+
+        grid.drag([1, BLOCK], [3, BLOCK]);
+        expect(grid.column(BLOCK)).toEqual(["a", null, "more of b", "b"]);
+        expect(grid.label(3, BLOCK)).toBe("2AC #4.");
+    });
+
+    it("is what a blank answer was linked to when that is what is filled", async () => {
+        const grid = await mount(
+            "offcase",
+            {
+                [AC2]: ["No link", "Link turn", "No impact"],
+                [BLOCK]: ["a", null, null, null, "dropped"],
+            },
+            {
+                meta: {
+                    [`0,${AC2}`]: { id: "no-link" },
+                    [`2,${BLOCK}`]: { replyTo: "no-link" },
+                },
+            },
+        );
+        match();
+        grid.drag([4, BLOCK], [2, BLOCK]);
+        expect(grid.marks(2, BLOCK)).toEqual({ replyTo: "no-link" });
+        expect(grid.label(2, BLOCK)).toBe("2AC #1. re: No link");
     });
 });

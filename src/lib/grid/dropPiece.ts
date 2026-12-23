@@ -11,20 +11,22 @@
 import type Handsontable from "handsontable";
 import { toast } from "sonner";
 
+import type { CollabOp } from "@/lib/collab/ops";
 import { expire } from "@/lib/collab/presence";
 import { recordOp } from "@/lib/collab/replica";
 import { findRow, nameRow, type RowRef } from "@/lib/collab/rowRef";
 import { PIECE_ACTION } from "@/lib/collab/undoRebase";
-import type { FlowSheet } from "@/lib/model/flow";
+import type { CellMeta, FlowSheet } from "@/lib/model/flow";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 import { carryRows, type CarriedRow, type Carry } from "./carry";
-import { differingKeys, readMarks, writeMarks } from "./cellMarks";
+import { changeMarks, differingKeys, readMarks, writeMarks } from "./cellMarks";
 import { gridWidth } from "./codec";
 import { fromMemoryCol, gridCol, toGridCol, type GridCol } from "./colSpace";
 import { columnsForFlowSheet } from "./flowColumns";
 import { gridShowing } from "./hotInstance";
-import { pushOwnUndo, rebaseUndoStacks, type UndoPluginLike } from "./metaUndo";
+import { matchDrop } from "./matchDrop";
+import { pushOwnUndo, rebaseUndoStacks, type MarkChange, type UndoPluginLike } from "./metaUndo";
 import { getPresences } from "./presenceBridge";
 import { sheetGrid, type SheetGrid } from "./sheetGrid";
 import { PIECE_WRITE } from "./staleSource";
@@ -33,6 +35,26 @@ import { PIECE_WRITE } from "./staleSource";
 interface Named {
     carry: Carry;
     rows: { from: RowRef | null; to: RowRef | null }[];
+    beside: Beside[];
+}
+
+/** A cell the move gives other marks and does not move, such as an argument it names. */
+interface Beside {
+    sheetId: string;
+    row: RowRef | null;
+    col: GridCol;
+    was: CellMeta;
+    now: CellMeta;
+}
+
+/** What a move does besides carrying its cells. */
+interface Extra {
+    beside?: readonly Beside[];
+    /**
+     * Given for a drop whose number is to be its argument's: whether it lands
+     * right under an answer, and so answers what that one does.
+     */
+    under?: boolean;
 }
 
 /** A sheet is replaced and never written to, so what was read off one stands. */
@@ -99,10 +121,38 @@ function write(sheetId: string, before: SheetGrid, after: SheetGrid): void {
 }
 
 /**
+ * Gives what `back` says has landed on `to` the numbers of the arguments it is
+ * beside. What that changes on the piece goes into `back`, so undoing the move
+ * undoes it, and what it changes on any other cell is answered with.
+ */
+function match(to: SheetGrid, back: Carry, under: boolean, ops: CollabOp[]): MarkChange[] {
+    const state = useFlowStore.getState();
+    const sheet = state.round?.sheets.find((s) => s.id === back.from);
+    if (!state.round || !sheet) return [];
+    const landed = back.rows.flatMap(({ from: row, cells }) =>
+        cells.map((cell) => ({ row, col: cell.from, cell })),
+    );
+    // A blank answer already said what it answers, so what filled it does too.
+    const open = landed.filter(
+        ({ row, col, cell: { leave } }) =>
+            !leave.replyTo || readMarks(to, row, col).replyTo !== leave.replyTo,
+    );
+    const elsewhere: MarkChange[] = [];
+    for (const change of matchDrop(state.round, sheet, to, open, under, state)) {
+        const { row, col, before, after } = change;
+        ops.push({ kind: "cellMeta", sheetId: sheet.id, col, row, meta: after });
+        const part = landed.find((at) => at.row === row && at.col === col)?.cell;
+        if (part) part.marks = [after, part.marks?.[1] ?? before];
+        else elsewhere.push(change);
+    }
+    return elsewhere;
+}
+
+/**
  * Makes a move, and answers with the one that undoes it, or null when there was
  * nothing to do. `pane` is the grid whose history the step is on.
  */
-function make(carry: Carry, pane: Handsontable): Named | null {
+function make(carry: Carry, pane: Handsontable, extra: Extra = {}): Named | null {
     for (const id of new Set([carry.from, carry.to])) settle(id);
     const held = sheetInMemory(carry.from);
     const met = sheetInMemory(carry.to);
@@ -112,12 +162,26 @@ function make(carry: Carry, pane: Handsontable): Named | null {
     const nameAll = (sheetId: string, rows: readonly CarriedRow[]) =>
         rows.map((row) => nameRow(sheetId, row.from, fromMemoryCol(row.cells[0].from)));
     const left = nameAll(carry.from, carry.rows);
+    const beside: Beside[] = [];
+    const named: CollabOp[] = [];
+    for (const cell of extra.beside ?? []) {
+        const { sheetId, col, was, now } = cell;
+        const at = findRow(sheetId, cell.row);
+        if (!at || at.gone) continue;
+        const grid = sheetId === carry.from ? from : to;
+        const meta = changeMarks(readMarks(grid, at.row, col), was, now);
+        writeMarks(grid, at.row, col, meta);
+        named.push({ kind: "cellMeta", sheetId, col, row: at.row, meta });
+        beside.push({ ...cell, was: now, now: was });
+    }
     const editing = expire(getPresences(), Date.now()).filter(
         (peer) => peer.editing && peer.sheetId === carry.from,
     );
     const { ops, back } = carryRows(from, to, carry, (row) =>
         editing.some((peer) => peer.row === row),
     );
+    ops.unshift(...named);
+    const matched = extra.under === undefined ? [] : match(to, back, extra.under, ops);
     const same = (was: SheetGrid, now: SheetGrid) =>
         JSON.stringify(was.toSheet()) === JSON.stringify(now.toSheet());
     if (same(held, from) && same(met, to)) return null;
@@ -138,7 +202,12 @@ function make(carry: Carry, pane: Handsontable): Named | null {
         });
     }
     const landed = nameAll(back.from, back.rows);
-    return { carry: back, rows: landed.map((from, i) => ({ from, to: left[i] })) };
+    for (const { row, col: at, before, after } of matched) {
+        const col = gridCol(at);
+        const name = nameRow(carry.to, row, fromMemoryCol(col));
+        beside.push({ sheetId: carry.to, row: name, col, was: after, now: before });
+    }
+    return { carry: back, rows: landed.map((from, i) => ({ from, to: left[i] })), beside };
 }
 
 /** The move as it stands now, wherever its rows have gone since it was named. */
@@ -180,7 +249,7 @@ function stepFor(first: Named): object {
     let next = first;
     const run = (pane: Handsontable, done: () => void) => {
         const carry = relocate(next);
-        const made = carry.rows.length > 0 ? make(carry, pane) : null;
+        const made = carry.rows.length > 0 ? make(carry, pane, { beside: next.beside }) : null;
         if (made) {
             next = made;
             show(pane, made.carry);
@@ -190,9 +259,14 @@ function stepFor(first: Named): object {
     return { actionType: PIECE_ACTION, undo: run, redo: run };
 }
 
-/** Moves a piece as one undo step of `pane`'s. A move that changes nothing is none. */
-export function dropPiece(pane: Handsontable, carry: Carry): void {
-    const made = make(carry, pane);
+/**
+ * Moves a piece as one undo step of `pane`'s. A move that changes nothing is
+ * none. `under` says it lands right under the answer above it, which is what its
+ * number goes by when a drop is to match its argument.
+ */
+export function dropPiece(pane: Handsontable, carry: Carry, under: boolean): void {
+    const { matchDroppedAnswers } = useFlowStore.getState();
+    const made = make(carry, pane, matchDroppedAnswers ? { under } : {});
     if (!made) return;
     pushOwnUndo(pane, stepFor(made));
     show(pane, made.carry);

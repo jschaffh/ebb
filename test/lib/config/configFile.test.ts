@@ -28,6 +28,7 @@ const sample: AppConfig = {
     label1arExtensions: true,
     labelBlockExtensions: true,
     extensionMarker: "Pull %Number%:",
+    matchDroppedAnswers: true,
     cxEnterAlternates: true,
     scrollZoom: false,
     alignSpeeches: true,
@@ -88,6 +89,7 @@ describe("configFromState -> toAppConfig round-trip", () => {
             label1arExtensions: false,
             labelBlockExtensions: false,
             extensionMarker: "",
+            matchDroppedAnswers: false,
         });
         expect(toAppConfig({ arg_numbering: "roman" }).argNumbering).toBe("typed");
     });

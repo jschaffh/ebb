@@ -46,6 +46,11 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
   second to drop it on that sheet. One drag is one undo.
   Automatic numbers follow what is dragged, and so does a number you set. A line
   added to an answer is an answer of its own once it is beside another argument.
+- **Match a dropped answer to its argument.** A block that runs past its argument
+  puts the count behind the rows below it, so a block dropped beside "2AC #4" can
+  say #2. With this on, under Settings > Editor > Argument numbers, it says #4,
+  and follows that argument if it moves. Off by default. A number you set stays
+  either way.
 - **Blocks from CardMirror stay together.** Clicking a BLK tag selects the
   block and its cards, so Delete removes it and cut takes it. Blocks sent
   before this version have no tag and move one cell at a time.

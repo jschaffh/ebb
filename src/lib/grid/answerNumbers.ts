@@ -97,7 +97,7 @@ export function argumentStarts(
 }
 
 /** Per row, the number of the argument it falls in, which began there or above. */
-function argumentsBeside(starts: readonly (number | null)[]): (number | null)[] {
+export function argumentsBeside(starts: readonly (number | null)[]): (number | null)[] {
     let current: number | null = null;
     return starts.map((n) => (current = n ?? current));
 }
@@ -128,6 +128,10 @@ const SET_BY_HAND = /^(\d{1,3}(-\d{1,3})?|=|-)$/;
 /** A column of answers, by row. */
 export interface AnswerColumn {
     col: number;
+    /** The column of the arguments it answers. */
+    from: number;
+    /** Per row, the number of the argument that starts there. */
+    theirs: (number | null)[];
     /** Whether the cell says anything, and so has a number to carry. */
     filled: boolean[];
     numbers: AnswerNumber[];
@@ -235,7 +239,7 @@ function readAnswers(
     const counted = autoNumbers({ theirs, mine, set });
     const numbers = filled.map((full, row) => (full ? (carried[row] ?? counted[row]) : null));
     const apart = carried.map((n) => n !== null);
-    return { col, filled, numbers, opens, heads, set, apart };
+    return { col, from, theirs, filled, numbers, opens, heads, set, apart };
 }
 
 // --- Sheets ---------------------------------------------------------------------

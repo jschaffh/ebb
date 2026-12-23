@@ -151,6 +151,12 @@ export interface FlowState {
     /** The template of an extension label. Empty follows DEFAULT_EXTENSION_MARKER. */
     extensionMarker: string;
     /**
+     * With numbers drawn: whether an answer dropped beside an argument takes
+     * its number. Off, it takes the count's, which a longer answer above can
+     * have pushed away from the argument on its row.
+     */
+    matchDroppedAnswers: boolean;
+    /**
      * On the cross-ex sheet, Enter walks a period's pair of columns in
      * speaking order: from the left column to the right one on the same row,
      * and from the right one to the left one a row down. Off, Enter moves down.
@@ -296,6 +302,7 @@ export interface FlowActions {
     setLabel1arExtensions(on: boolean): void;
     setLabelBlockExtensions(on: boolean): void;
     setExtensionMarker(template: string): void;
+    setMatchDroppedAnswers(on: boolean): void;
     setCxEnterAlternates(on: boolean): void;
     setScrollZoom(on: boolean): void;
     setAlignSpeeches(on: boolean): void;
@@ -437,6 +444,7 @@ interface DisplaySettings {
     label1arExtensions: boolean;
     labelBlockExtensions: boolean;
     extensionMarker: string;
+    matchDroppedAnswers: boolean;
     cxEnterAlternates: boolean;
     scrollZoom: boolean;
     alignSpeeches: boolean;
@@ -511,6 +519,7 @@ function loadDisplaySettings(): DisplaySettings {
         label1arExtensions: false,
         labelBlockExtensions: false,
         extensionMarker: "",
+        matchDroppedAnswers: false,
         cxEnterAlternates: false,
         scrollZoom: true,
         alignSpeeches: false,
@@ -556,6 +565,7 @@ function loadDisplaySettings(): DisplaySettings {
             label1arExtensions: bool(p.label1arExtensions, false),
             labelBlockExtensions: bool(p.labelBlockExtensions, false),
             extensionMarker: typeof p.extensionMarker === "string" ? p.extensionMarker : "",
+            matchDroppedAnswers: bool(p.matchDroppedAnswers, false),
             cxEnterAlternates: bool(p.cxEnterAlternates, false),
             scrollZoom: bool(p.scrollZoom, true),
             alignSpeeches: bool(p.alignSpeeches, false),
@@ -612,6 +622,7 @@ function displaySettingsOf(s: FlowState): DisplaySettings {
         label1arExtensions: s.label1arExtensions,
         labelBlockExtensions: s.labelBlockExtensions,
         extensionMarker: s.extensionMarker,
+        matchDroppedAnswers: s.matchDroppedAnswers,
         cxEnterAlternates: s.cxEnterAlternates,
         scrollZoom: s.scrollZoom,
         alignSpeeches: s.alignSpeeches,
@@ -731,6 +742,7 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
     label1arExtensions: initialDisplaySettings.label1arExtensions,
     labelBlockExtensions: initialDisplaySettings.labelBlockExtensions,
     extensionMarker: initialDisplaySettings.extensionMarker,
+    matchDroppedAnswers: initialDisplaySettings.matchDroppedAnswers,
     cxEnterAlternates: initialDisplaySettings.cxEnterAlternates,
     scrollZoom: initialDisplaySettings.scrollZoom,
     alignSpeeches: initialDisplaySettings.alignSpeeches,
@@ -1090,6 +1102,8 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
     setLabelBlockExtensions: (on) => persistDisplay(set, get, { labelBlockExtensions: on }),
 
     setExtensionMarker: (template) => persistDisplay(set, get, { extensionMarker: template }),
+
+    setMatchDroppedAnswers: (on) => persistDisplay(set, get, { matchDroppedAnswers: on }),
 
     setCxEnterAlternates: (on) => persistDisplay(set, get, { cxEnterAlternates: on }),
 

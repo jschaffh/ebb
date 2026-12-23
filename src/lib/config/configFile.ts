@@ -64,6 +64,8 @@ export interface ConfigFileShape {
     label_block_extensions: boolean;
     /** The extension label's template; empty follows the built-in default. */
     extension_marker: string;
+    /** A dropped answer takes the number of the argument beside it, not the count's. */
+    match_dropped_answers: boolean;
     /** Enter on the cross-ex sheet alternates between a period's two columns. */
     cx_enter_alternates: boolean;
     scroll_zoom: boolean;
@@ -180,6 +182,7 @@ export function configFromState(s: AppConfig): ConfigFileShape {
         label_1ar_extensions: s.label1arExtensions,
         label_block_extensions: s.labelBlockExtensions,
         extension_marker: s.extensionMarker,
+        match_dropped_answers: s.matchDroppedAnswers,
         cx_enter_alternates: s.cxEnterAlternates,
         scroll_zoom: s.scrollZoom,
         align_speeches: s.alignSpeeches,
@@ -255,6 +258,7 @@ export function toAppConfig(raw: unknown): AppConfig {
         label1arExtensions: bool(o.label_1ar_extensions, false),
         labelBlockExtensions: bool(o.label_block_extensions, false),
         extensionMarker: typeof o.extension_marker === "string" ? o.extension_marker : "",
+        matchDroppedAnswers: bool(o.match_dropped_answers, false),
         cxEnterAlternates: bool(o.cx_enter_alternates, false),
         scrollZoom: bool(o.scroll_zoom, true),
         alignSpeeches: bool(o.align_speeches, false),

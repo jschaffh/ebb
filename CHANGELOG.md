@@ -22,6 +22,11 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
   refused, so nothing in that flow was saved from then on, not even its
   recovery copy. If a cell's marks ever cannot be saved, the flow is now saved
   without them instead of not at all.
+- **Moving a cell keeps its link to CardMirror on it.** Move cells left the link
+  behind, on whichever cell took the moved one's place, and Esc out of a move
+  misplaced it too. Jump to source then opened the wrong card, and with Push
+  edits to CardMirror on, editing the cell that had picked up the link would
+  rewrite the wrong line in the document.
 - **Deleting a cell's text takes its card marker with it.** Emptying a cell
   marked as a card left the blue rule under a blank cell, which showed most
   after extending a card and then deleting the copy.

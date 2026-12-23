@@ -10,10 +10,17 @@ import {
     nudge,
     revertMove,
 } from "@/lib/grid/moveSession";
+import type { CellSource } from "@/lib/model/flow";
 
 import { fakeGrid } from "../../support/fakeHot";
 
 const oneCol = () => fakeGrid([["A"], ["B"], ["C"], ["D"], ["E"]]);
+
+const src = (key: string): CellSource => ({ app: "cardmirror", token: `t-${key}`, key });
+
+/** `oneCol` with B and D linked, so a link that slips lands on a bare cell. */
+const linkedCol = () =>
+    fakeGrid([["A"], ["B"], ["C"], ["D"], ["E"]], {}, { "1,0": src("b"), "3,0": src("d") });
 
 afterEach(() => {
     revertMove();
@@ -124,6 +131,18 @@ describe("revertMove", () => {
         expect(g.classNames).toEqual({ "0,0": "flow-bold", "2,0": "flow-card" });
         expect(isMovingIn(g)).toBe(false);
     });
+
+    it("leaves every link on the cell it came from", () => {
+        const g = linkedCol();
+        beginMove(g, { startRow: 1, endRow: 1, startCol: 0, endCol: 0 });
+
+        nudge(1);
+        nudge(1);
+        revertMove();
+
+        expect(g.col(0)).toEqual(["A", "B", "C", "D", "E"]);
+        expect(g.sources).toEqual({ "1,0": src("b"), "3,0": src("d") });
+    });
 });
 
 describe("commitMove", () => {
@@ -139,6 +158,29 @@ describe("commitMove", () => {
         expect(g.col(0)).toEqual(nudged);
         expect(g.col(0)).toEqual(["A", "C", "D", "B", "E"]);
         expect(isMovingIn(g)).toBe(false);
+    });
+
+    it("carries a link with the moved cell and leaves the passed cells their own", () => {
+        const g = linkedCol();
+        beginMove(g, { startRow: 1, endRow: 1, startCol: 0, endCol: 0 });
+
+        nudge(1);
+        nudge(1);
+        commitMove();
+
+        expect(g.col(0)).toEqual(["A", "C", "D", "B", "E"]);
+        expect(g.sources).toEqual({ "2,0": src("d"), "3,0": src("b") });
+    });
+
+    it("carries a link upward the same way", () => {
+        const g = linkedCol();
+        beginMove(g, { startRow: 3, endRow: 3, startCol: 0, endCol: 0 });
+
+        nudge(-3);
+        commitMove();
+
+        expect(g.col(0)).toEqual(["D", "A", "B", "C", "E"]);
+        expect(g.sources).toEqual({ "0,0": src("d"), "2,0": src("b") });
     });
 
     it("restores the entry state when the block never left it", () => {

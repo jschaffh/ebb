@@ -83,17 +83,14 @@ import {
 } from "@/lib/grid/labels";
 import {
     attachMetaUndo,
-    rebaseUndoStacks,
     onRedoStackChange,
     onUndoStackChange,
     runMetaUndoBeforeRedo,
     runMetaUndoBeforeUndo,
-    resetMetaUndo,
     restoreMetaRedo,
     restoreMetaUndo,
     snapshotClasses,
     type MarkEntry,
-    type UndoPluginLike,
 } from "@/lib/grid/metaUndo";
 import {
     cellIsMoving,
@@ -122,6 +119,14 @@ import {
 import { setRemoteApply, type RemoteApplyHandler } from "@/lib/grid/remoteBridge";
 import { fitMarks, PIECE_WRITE, REMOTE_WRITE, type GridChange } from "@/lib/grid/staleSource";
 import { textPieces, trimRuns, type TextRun } from "@/lib/grid/textRuns";
+import {
+    atHome,
+    changeSheet,
+    closePane,
+    finishTurn,
+    noteStep,
+    rebaseSteps,
+} from "@/lib/grid/undoHome";
 import { alignHeaderUnderZoom } from "@/lib/grid/zoomedHeader";
 import { liveKeymap } from "@/lib/keymap/effective";
 import { isGridEditorFocus } from "@/lib/keymap/intercept";
@@ -371,6 +376,19 @@ export function applyMeta(
     }
 }
 
+/** Tells the replica what text a write to the grid left in each cell. */
+function recordText(sheetId: string, changes: readonly GridChange[], spacers: number): void {
+    const named: ModelChange[] = [];
+    for (const [row, prop, oldValue, newValue] of changes) {
+        // Nothing can write in the pad, so a change there is a bug rather than
+        // an edit, and an op for it would put a cell no sheet holds on the wire.
+        const at = typeof prop === "number" ? toModelCol(gridCol(prop), spacers) : null;
+        if (at === null) continue;
+        named.push([row, at, oldValue, newValue]);
+    }
+    for (const op of textOpsFromChanges(sheetId, named)) recordOp(op);
+}
+
 /**
  * Puts a partner's cells on the grid without disturbing anything else.
  *
@@ -541,7 +559,10 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         }
         return () => {
             if (getActiveHot() === hot) setActiveHot(null, null, null, 0);
-            if (hot) forgetHot(hot);
+            if (hot) {
+                forgetHot(hot);
+                closePane(hot);
+            }
         };
     }, [forgetDerived]);
 
@@ -608,22 +629,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
 
             // A stale index would make an undo write into a row the debater
             // never touched, so correct the two stacks together or drop both.
-            for (const change of plan.structural) {
-                const gridChange =
-                    change.scope.kind === "column"
-                        ? {
-                              ...change,
-                              scope: {
-                                  kind: "column" as const,
-                                  col: toGridCol(modelCol(change.scope.col), lead),
-                              },
-                          }
-                        : change;
-                rebaseUndoStacks(
-                    hot.getPlugin("undoRedo") as unknown as UndoPluginLike,
-                    gridChange,
-                );
-            }
+            rebaseSteps(hot, sid, plan.structural);
 
             if (plan.selectRow !== null && sel) {
                 // The fifth argument is what keeps the viewport still. Its
@@ -838,6 +844,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             const at = sel ? toModelCol(gridCol(sel[1]), prevLead) : null;
             if (sel && at !== null) viewCache.current.set(prev, { row: sel[0], col: at });
         }
+        const rows = Math.max(MIN_ROWS, changeSheet(hot, prev, sheet.id));
         currentSheetIdRef.current = sheet.id;
 
         const own = columnsForFlowSheet(round, sheet);
@@ -861,7 +868,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         // render instead of updateSettings' render plus an explicit one.
         hot.batch(() => {
             hot.updateSettings({
-                data: padGrid(sheet.data, width, MIN_ROWS, lead),
+                data: padGrid(sheet.data, width, rows, lead),
                 ...headerSettings(sheet, cols, lead + width),
             });
             applyMeta(hot, sheet.meta, prevMeta, lead, prevLead);
@@ -877,22 +884,11 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         // not to the focused-grid singleton used by keyboard commands.
         if (getActiveHot() === hot) setActiveHot(hot, snapshot, sheet.id, lead);
         else registerHot(hot, snapshot, sheet.id, lead);
-        // A reload under a changed pad re-keys every column, and both undo
-        // histories hold the grid coordinates their action was recorded with.
-        // Nothing empties Handsontable's stack on a sheet switch, so what goes
-        // here is every edit the pane has made this session and not just this
-        // sheet's. rebaseActions shifts rows; a column delta would want
-        // machinery of its own for what is a settings toggle, and an undo
-        // replayed one column off would write into a cell nobody touched,
-        // which is worse than the loss.
-        if (prev === sheet.id && prevLead !== lead) {
-            hot.getPlugin("undoRedo")?.clear();
-            resetMetaUndo();
-        }
         const v = viewCache.current.get(sheet.id) ?? { row: 0, col: modelCol(0) };
         const at = toGridCol(v.col, lead);
         hot.selectCell(v.row, at, v.row, at, true, !overlayHoldsFocus());
         setReady(true);
+        finishTurn(hot);
     }, [sheetId, firstSide, spacers, snapshot, forgetDerived]);
 
     const publishWordCount = useCallback(() => {
@@ -1202,16 +1198,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             const sid = currentSheetIdRef.current;
             if (sid && isReplicatedSource(source)) {
                 const lead = loadedSpacersRef.current;
-                const named: ModelChange[] = [];
-                for (const [row, prop, oldValue, newValue] of changes as GridChange[]) {
-                    // Nothing can write in the pad, so a change there is a bug
-                    // rather than an edit, and an op for it would put a cell no
-                    // sheet holds on the wire.
-                    const at = typeof prop === "number" ? toModelCol(gridCol(prop), lead) : null;
-                    if (at === null) continue;
-                    named.push([row, at, oldValue, newValue]);
-                }
-                for (const op of textOpsFromChanges(sid, named)) recordOp(op);
+                recordText(sid, changes as GridChange[], lead);
                 // The marks fitted to the text go out with it, so a partner's
                 // grid drops a stale source and moves the formatting too.
                 for (const [row, col] of refitted) {
@@ -1241,6 +1228,28 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             publishWordCount();
         },
         [snapshot, publishWordCount],
+    );
+
+    // A deleted row put back by undo. Handsontable opens the row, lays its marks
+    // on it, and fills it in the source data, so the row alone reaches the hooks
+    // an edit does and what was in it is reported here.
+    const afterSetSourceDataAtCell = useCallback(
+        (changes: unknown, source: unknown) => {
+            const hot = hotRef.current?.hotInstance;
+            const sid = currentSheetIdRef.current;
+            if (!hot || !sid || !isReplicatedSource(source)) return;
+            const lead = loadedSpacersRef.current;
+            const filled = changes as GridChange[];
+            recordText(sid, filled, lead);
+            snapshot();
+            const marked = filled
+                .map(([row, prop]) => ({ row, col: Number(prop) }))
+                .filter(
+                    ({ row, col }) => Object.keys(readMarks(hot, row, gridCol(col))).length > 0,
+                );
+            recordMarks(sid, lead, marked);
+        },
+        [snapshot],
     );
 
     const afterCreateRow = useCallback(
@@ -1423,6 +1432,24 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 : undefined,
         [],
     );
+
+    const afterUndoStackChange = useCallback((before: object[], after: object[]) => {
+        onUndoStackChange(before, after);
+        noteStep(after, currentSheetIdRef.current, loadedSpacersRef.current);
+    }, []);
+
+    // Returning false calls the step off. It runs once the pane has turned to
+    // the sheet it was made on.
+    const beforeUndo = useCallback(() => {
+        const hot = hotRef.current?.hotInstance;
+        if (hot && !atHome(hot, "undo")) return false;
+        runMetaUndoBeforeUndo();
+    }, []);
+    const beforeRedo = useCallback(() => {
+        const hot = hotRef.current?.hotInstance;
+        if (hot && !atHome(hot, "redo")) return false;
+        runMetaUndoBeforeRedo();
+    }, []);
 
     // Handsontable's undo stack carries text but not decorations; metaUndo
     // reunites them against the action it recorded. The text went out to the
@@ -1814,12 +1841,13 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     beforePaste={beforePaste}
                     afterPaste={afterPaste}
                     beforeUndoStackChange={beforeUndoStackChange}
-                    beforeUndo={runMetaUndoBeforeUndo}
-                    beforeRedo={runMetaUndoBeforeRedo}
-                    afterUndoStackChange={onUndoStackChange}
+                    beforeUndo={beforeUndo}
+                    beforeRedo={beforeRedo}
+                    afterUndoStackChange={afterUndoStackChange}
                     afterRedoStackChange={onRedoStackChange}
                     afterUndo={afterUndo}
                     afterRedo={afterRedo}
+                    afterSetSourceDataAtCell={afterSetSourceDataAtCell}
                     afterCreateRow={afterCreateRow}
                     afterRemoveRow={afterRemoveRow}
                     afterSelectionEnd={afterSelectionEnd}

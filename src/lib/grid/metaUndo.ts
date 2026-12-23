@@ -234,6 +234,16 @@ export function pushMarksUndo(grid: UndoGrid, changes: readonly MarkChange[]): v
     attachMetaUndo(marksSnapshot(changes));
 }
 
+export type StepWay = "undo" | "redo";
+
+/**
+ * The action an undo or a redo has taken off its stack and not yet run. The
+ * hooks that come before it hand out a clone, so this is the only way to it.
+ */
+export function steppingAction(way: StepWay): object | null {
+    return way === "undo" ? lastUndoing : lastRedoing;
+}
+
 /** `beforeUndo`: runs the structural effect bound to the action being undone. */
 export function runMetaUndoBeforeUndo(): void {
     if (lastUndoing) {
@@ -381,6 +391,7 @@ export function rebaseUndoStacks(
             const next = rebased[index]!;
             if (next.changes) action.changes = next.changes;
             if (typeof next.index === "number") action.index = next.index;
+            if (next.removedCellMetas) action.removedCellMetas = next.removedCellMetas;
             const meta = rebasedMetas[index];
             const held = snapshots.get(action);
             if (meta && held) {

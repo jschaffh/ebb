@@ -22,6 +22,10 @@ export interface UndoAction {
     index?: number;
     amount?: number;
     changes?: [row: number, prop: number | string, oldValue: unknown, newValue: unknown][];
+    /** What the cells of a deleted row held besides text, each at its own row. */
+    removedCellMetas?: [row: number, col: number, meta: unknown][];
+    /** The sheets a moved piece is taken from and put on. It can change the rows of both. */
+    sheets?: readonly string[];
 }
 
 /**
@@ -104,7 +108,16 @@ export function rebaseActions(
         if (typeof action.index === "number") {
             const moved = rebaseRow(action.index, change);
             if (moved === null) return null;
-            return { ...action, index: moved };
+            const by = moved - action.index;
+            return {
+                ...action,
+                index: moved,
+                removedCellMetas: action.removedCellMetas?.map(([row, col, meta]) => [
+                    row + by,
+                    col,
+                    meta,
+                ]),
+            };
         }
 
         return { ...action };

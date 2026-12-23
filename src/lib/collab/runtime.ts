@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { errorMessage } from "@/lib/errorMessage";
 import { editingHere, setClaimHandler, setCursorHandler } from "@/lib/grid/presenceBridge";
 import { applyRemote } from "@/lib/grid/remoteBridge";
+import { rebaseHiddenSteps } from "@/lib/grid/undoHome";
 import type { FlowRound } from "@/lib/model/flow";
 import { serializeFlow } from "@/lib/persistence/flowFile";
 import { basename } from "@/lib/persistence/flowPaths";
@@ -236,6 +237,9 @@ export function applyRemoteDoc(round: FlowRound, incoming: CollabDoc): DroppedCe
     // left alone is handed straight back rather than derived again.
     store.applyRemoteRound(projectDoc(result.doc, base, before));
     applyRemote(before, result.doc);
+    // A sheet nobody is looking at reloads from the store when it is next shown,
+    // and what undo would do to it has to have moved with its rows by then.
+    rebaseHiddenSteps(before, result.doc);
     // A delete leaves no mark on the grid, so this is the only place the user
     // learns their text is gone.
     const loss = lossMessage(store.contacts, result.dropped, replicaActor());

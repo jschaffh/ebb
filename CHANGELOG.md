@@ -91,6 +91,15 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 - **Shortcuts can be rebound to Option keys on a Mac.** Recording one saved the
   character Option types instead of the key, so the new shortcut never fired. If
   you have one saved that way, record it again.
+- **Undo no longer writes over the sheet you switched to.** After a change on
+  one sheet, undo or redo on another put the old text into the same cell of the
+  sheet on screen and erased what was there. Undo now goes to the sheet the
+  change was made on and takes it back there. In a shared round it still finds
+  the right row when your partner has added or removed rows on that sheet.
+- **Undoing a row delete gives your partner the row back too.** In a shared
+  round they got an empty row, without its text or its marks. And if they had
+  added or removed a row above it in the meantime, the marks came back on the
+  wrong row on your own screen.
 - **A row inserted low on a sheet no longer shifts a partner's short columns.**
   In a shared round, inserting a row below the last cell of a column moved
   that column's cells down on your partner's screen and not on yours.

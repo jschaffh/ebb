@@ -26,10 +26,11 @@ import { fromMemoryCol, gridCol, toGridCol, type GridCol } from "./colSpace";
 import { columnsForFlowSheet } from "./flowColumns";
 import { gridShowing } from "./hotInstance";
 import { matchDrop } from "./matchDrop";
-import { pushOwnUndo, rebaseUndoStacks, type MarkChange, type UndoPluginLike } from "./metaUndo";
+import { pushOwnUndo, type MarkChange } from "./metaUndo";
 import { getPresences } from "./presenceBridge";
 import { sheetGrid, type SheetGrid } from "./sheetGrid";
 import { PIECE_WRITE } from "./staleSource";
+import { rebaseAroundPiece } from "./undoHome";
 
 /** A move that can be made later, with each row it needs named at both ends. */
 interface Named {
@@ -150,9 +151,9 @@ function match(to: SheetGrid, back: Carry, under: boolean, ops: CollabOp[]): Mar
 
 /**
  * Makes a move, and answers with the one that undoes it, or null when there was
- * nothing to do. `pane` is the grid whose history the step is on.
+ * nothing to do. `pane` is the grid whose history has the step, which is `step`.
  */
-function make(carry: Carry, pane: Handsontable, extra: Extra = {}): Named | null {
+function make(carry: Carry, pane: Handsontable, step: object, extra: Extra = {}): Named | null {
     for (const id of new Set([carry.from, carry.to])) settle(id);
     const held = sheetInMemory(carry.from);
     const met = sheetInMemory(carry.to);
@@ -192,9 +193,7 @@ function make(carry: Carry, pane: Handsontable, extra: Extra = {}): Named | null
         recordOp(op);
         if (op.kind !== "insertRow" && op.kind !== "removeRow") continue;
         // The other pane of a split has a history of its own, and its rows moved.
-        const shown = gridShowing(op.sheetId);
-        if (!shown || shown.hot === pane) continue;
-        rebaseUndoStacks(shown.hot.getPlugin("undoRedo") as unknown as UndoPluginLike, {
+        rebaseAroundPiece(step, pane, op.sheetId, {
             kind: op.kind,
             at: op.row,
             amount: 1,
@@ -244,30 +243,32 @@ function show(pane: Handsontable, { from: sheetId, rows }: Carry): void {
     }
 }
 
-/** The step that takes a move back, and then makes it again, and so on. */
-function stepFor(first: Named): object {
-    let next = first;
-    const run = (pane: Handsontable, done: () => void) => {
-        const carry = relocate(next);
-        const made = carry.rows.length > 0 ? make(carry, pane, { beside: next.beside }) : null;
-        if (made) {
-            next = made;
-            show(pane, made.carry);
-        } else toast.error("What was moved is no longer there");
-        done();
-    };
-    return { actionType: PIECE_ACTION, undo: run, redo: run };
-}
-
 /**
- * Moves a piece as one undo step of `pane`'s. A move that changes nothing is
- * none. `under` says it lands right under the answer above it, which is what its
+ * Moves a piece as one undo step of `pane`'s: one that takes the move back, and
+ * then makes it again, and so on. A move that changes nothing is no step.
+ * `under` says it lands right under the answer above it, which is what its
  * number goes by when a drop is to match its argument.
  */
 export function dropPiece(pane: Handsontable, carry: Carry, under: boolean): void {
+    let next: Named | null = null;
+    const run = (hot: Handsontable, done: () => void) => {
+        const back = next && relocate(next);
+        const made = back?.rows.length ? make(back, hot, step, { beside: next!.beside }) : null;
+        if (made) {
+            next = made;
+            show(hot, made.carry);
+        } else toast.error("What was moved is no longer there");
+        done();
+    };
+    const step = {
+        actionType: PIECE_ACTION,
+        sheets: [...new Set([carry.from, carry.to])],
+        undo: run,
+        redo: run,
+    };
     const { matchDroppedAnswers } = useFlowStore.getState();
-    const made = make(carry, pane, matchDroppedAnswers ? { under } : {});
-    if (!made) return;
-    pushOwnUndo(pane, stepFor(made));
-    show(pane, made.carry);
+    next = make(carry, pane, step, matchDroppedAnswers ? { under } : {});
+    if (!next) return;
+    pushOwnUndo(pane, step);
+    show(pane, next.carry);
 }

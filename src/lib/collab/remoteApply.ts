@@ -84,7 +84,7 @@ function firstMovedRow(before: CollabSheet, after: CollabSheet, col: number): nu
 }
 
 /** All structural shifts in a sheet, with a common shift collapsed to a row scope. */
-function structuralForSheet(before: CollabSheet, after: CollabSheet): StructuralChange[] {
+export function structuralForSheet(before: CollabSheet, after: CollabSheet): StructuralChange[] {
     const width = Math.max(sheetWidth(before), sheetWidth(after));
     const changes: StructuralChange[] = [];
     for (let col = 0; col < width; col++) {

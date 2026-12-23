@@ -6,8 +6,4 @@
 # signature against the pubkey in tauri.conf.json before it hands the bytes
 # to zip, so an archive that reaches extraction is one we signed. Remove
 # these once tauri-plugin-updater requires zip >= 9 (2.14.0 still pins ^4).
-ignore = [
-    "RUSTSEC-2026-0367",
-    "RUSTSEC-2026-0368",
-    "RUSTSEC-2026-0369",
-]
+ignore = ["RUSTSEC-2026-0367", "RUSTSEC-2026-0368", "RUSTSEC-2026-0369"]

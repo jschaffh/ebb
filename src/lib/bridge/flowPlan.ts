@@ -42,12 +42,18 @@ function sourceOf(item: FlowItem, docTitle: string): CellMeta["source"] {
     };
 }
 
-function metaFor(item: FlowItem, docTitle: string): CellMeta {
+/** The marks a line of this kind wears on a flow. */
+export function marksForKind(kind: string): CellMeta {
     const meta: CellMeta = {};
-    if (HEADING_KINDS[item.kind]) meta.bold = true;
-    else if (item.kind === "tag") meta.card = true;
+    if (HEADING_KINDS[kind]) meta.bold = true;
+    else if (kind === "tag") meta.card = true;
     // The kind came from another app, so only the table's own keys name one.
-    if (Object.hasOwn(CELL_KINDS, item.kind)) meta.kind = CELL_KINDS[item.kind];
+    if (Object.hasOwn(CELL_KINDS, kind)) meta.kind = CELL_KINDS[kind];
+    return meta;
+}
+
+function metaFor(item: FlowItem, docTitle: string): CellMeta {
+    const meta = marksForKind(item.kind);
     const source = sourceOf(item, docTitle);
     if (source) meta.source = source;
     return meta;
@@ -58,7 +64,7 @@ function metaFor(item: FlowItem, docTitle: string): CellMeta {
  * one and number it as one answer. A block runs to the next heading, whatever
  * that heads.
  */
-function nameBlocks(cells: readonly PlannedCell[]): void {
+export function nameBlocks(cells: readonly PlannedCell[]): void {
     let block: PlannedCell[] = [];
     const close = () => {
         if (block.length > 1) {

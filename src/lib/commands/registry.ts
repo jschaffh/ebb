@@ -90,6 +90,7 @@ export type CommandId =
     | "split.focusLeft"
     | "split.focusRight"
     | "palette.open"
+    | "panel.files"
     | "theme.light"
     | "theme.dark"
     | "theme.system"
@@ -278,6 +279,11 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
     "split.focusLeft": { id: "split.focusLeft", label: "Focus left pane" },
     "split.focusRight": { id: "split.focusRight", label: "Focus right pane" },
     "palette.open": { id: "palette.open", label: "Command palette" },
+    "panel.files": {
+        id: "panel.files",
+        label: "Show files",
+        keywords: "file search panel blocks cards outline cardmirror doc",
+    },
     "theme.light": { id: "theme.light", label: "Theme: Light" },
     "theme.dark": { id: "theme.dark", label: "Theme: Dark" },
     "theme.system": { id: "theme.system", label: "Theme: System" },
@@ -290,7 +296,11 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
 };
 
 /** The commands the CardMirror integration owns; dead when it is switched off. */
-export const CARDMIRROR_COMMANDS: readonly CommandId[] = ["cell.jumpToSource", "cell.sendToDoc"];
+export const CARDMIRROR_COMMANDS: readonly CommandId[] = [
+    "cell.jumpToSource",
+    "cell.sendToDoc",
+    "panel.files",
+];
 
 /** The commands that change a drawn argument number; dead while numbers are typed. */
 export const NUMBER_COMMANDS: readonly CommandId[] = Object.values(COMMANDS)
@@ -411,6 +421,7 @@ export const EDITS_ROUND: Record<CommandId, boolean> = {
     "split.focusLeft": false,
     "split.focusRight": false,
     "palette.open": false,
+    "panel.files": false,
     "theme.light": false,
     "theme.dark": false,
     "theme.system": false,
@@ -520,6 +531,9 @@ export const GRID_SCOPED: Record<CommandId, boolean> = {
     "split.focusLeft": false,
     "split.focusRight": false,
     "palette.open": false,
+    // Lines go from the panel to the selected cell. A text box in front of the
+    // flow is not where that is wanted, and vim has a use for the chord there.
+    "panel.files": true,
     "theme.light": false,
     "theme.dark": false,
     "theme.system": false,

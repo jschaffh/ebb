@@ -3,13 +3,16 @@
 import { CaretDown, CaretUp } from "@phosphor-icons/react";
 import dynamic from "next/dynamic";
 
+import FilesPanel from "@/components/files/FilesPanel";
 import KeybindingsCheatsheet from "@/components/palette/KeybindingsCheatsheet";
 import SearchPalette from "@/components/palette/SearchPalette";
 import { Tip } from "@/components/ui/tooltip";
 import { getEvent, sideLabels, speechOrder } from "@/lib/format/events";
 import { useKeymap } from "@/lib/keymap/useKeymap";
 import { speechDuration, speechWordCount } from "@/lib/speechTime";
+import { useFilesPanel } from "@/lib/store/useFilesPanel";
 import { useFlowStore } from "@/lib/store/useFlowStore";
+import { isDesktop } from "@/lib/update/adapter";
 import { cn } from "@/lib/utils";
 
 import DecisionView from "./DecisionView";
@@ -63,6 +66,8 @@ export default function Workspace() {
     const sidebarCollapsed = useFlowStore((s) => s.sidebarCollapsed);
     const setSidebarCollapsed = useFlowStore((s) => s.setSidebarCollapsed);
     const sides = sideLabels(round?.event);
+    const cardmirrorOn = useFlowStore((s) => s.cardmirrorEnabled) && isDesktop();
+    const filesOpen = useFilesPanel((s) => s.open) && cardmirrorOn;
 
     const top = sidebarPosition === "top";
     const bottom = sidebarPosition === "bottom";
@@ -192,6 +197,7 @@ export default function Workspace() {
                             {bottom && !sidebarCollapsed && <SheetRibbon position="bottom" />}
                             <SpeechTimeStatus />
                         </main>
+                        {filesOpen && <FilesPanel />}
                     </>
                 )}
             </div>

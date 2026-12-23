@@ -6,11 +6,13 @@
 
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 
 import RoundHeader from "@/components/flow/RoundHeader";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { executeCommand } from "@/lib/commands/commands";
 import { makeFlowRound } from "@/lib/model/flow";
+import { resetFilesPanel, useFilesPanel } from "@/lib/store/useFilesPanel";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 // Mock next/link used by the header's back-to-flows link
@@ -120,6 +122,61 @@ describe("RoundHeader", () => {
         });
         renderRoundHeader();
         expect(screen.getByTestId("round-header").textContent).toContain("Westwood JS");
+    });
+
+    describe("the Files button", () => {
+        const invoke = vi.fn(async () => ({ ok: false, error: "files-disabled" }));
+        const desktop = window as unknown as Record<string, unknown>;
+        beforeEach(() => {
+            invoke.mockClear();
+            desktop.__TAURI_INTERNALS__ = { invoke };
+            useFlowStore.setState({ cardmirrorEnabled: true, workspaceView: "flow" });
+        });
+        afterEach(async () => {
+            // What a test asked for goes out a moment later, and not into the next.
+            await new Promise((done) => setTimeout(done, 20));
+            resetFilesPanel();
+            delete desktop.__TAURI_INTERNALS__;
+            useFlowStore.setState({ cardmirrorEnabled: true, workspaceView: "flow" });
+        });
+
+        it("opens the panel, and closes it again", () => {
+            setupRound();
+            renderRoundHeader();
+            const button = screen.getByTestId("files-btn");
+            fireEvent.click(button);
+            expect(useFilesPanel.getState().open).toBe(true);
+            expect(button).toHaveAttribute("aria-pressed", "true");
+            fireEvent.click(button);
+            expect(useFilesPanel.getState().open).toBe(false);
+        });
+
+        it("goes back to the flow from the decision view, where there is no panel", () => {
+            setupRound();
+            useFlowStore.setState({ workspaceView: "decision" });
+            renderRoundHeader();
+            fireEvent.click(screen.getByTestId("files-btn"));
+            expect(useFlowStore.getState().workspaceView).toBe("flow");
+            expect(useFilesPanel.getState().open).toBe(true);
+        });
+
+        it("is not there with the integration off, and neither is the command", async () => {
+            setupRound();
+            useFlowStore.setState({ cardmirrorEnabled: false });
+            renderRoundHeader();
+            expect(screen.queryByTestId("files-btn")).toBeNull();
+            executeCommand("panel.files");
+            await new Promise((done) => setTimeout(done, 20));
+            expect(useFilesPanel.getState().open).toBe(false);
+            expect(invoke.mock.calls).toEqual([]);
+        });
+
+        it("is not there outside the desktop app", () => {
+            delete desktop.__TAURI_INTERNALS__;
+            setupRound();
+            renderRoundHeader();
+            expect(screen.queryByTestId("files-btn")).toBeNull();
+        });
     });
 
     it("opens the guide when the Guide button is clicked", () => {

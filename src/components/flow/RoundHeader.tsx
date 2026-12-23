@@ -6,11 +6,12 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { segmentedTabClass } from "@/components/ui/segmented-tab";
 import { Tip } from "@/components/ui/tooltip";
-import { showWorkspaceView } from "@/lib/commands/commands";
+import { executeCommand, showWorkspaceView } from "@/lib/commands/commands";
 import { dragOpenFlow } from "@/lib/commands/fileCommands";
 import { sideLabels } from "@/lib/format/events";
 import { teamCode } from "@/lib/model/teamCode";
 import { stem } from "@/lib/persistence/flowPaths";
+import { useFilesPanel } from "@/lib/store/useFilesPanel";
 import { useFlowStore, type WorkspaceView } from "@/lib/store/useFlowStore";
 import { isDesktop } from "@/lib/update/adapter";
 import { cn } from "@/lib/utils";
@@ -53,10 +54,20 @@ function ViewTabs() {
     );
 }
 
+/** Opens the file panel, or closes the one on screen. */
+function toggleFiles() {
+    const { open, hide } = useFilesPanel.getState();
+    if (open && useFlowStore.getState().workspaceView === "flow") hide();
+    else executeCommand("panel.files");
+}
+
 export default function RoundHeader() {
     const scouting = useFlowStore((s) => s.round?.scouting);
     const sides = sideLabels(useFlowStore((s) => s.round?.event));
     const docPath = useFlowStore((s) => s.docPath);
+    const view = useFlowStore((s) => s.workspaceView);
+    const cardmirrorOn = useFlowStore((s) => s.cardmirrorEnabled) && isDesktop();
+    const filesOpen = useFilesPanel((s) => s.open) && view === "flow";
     // A top ribbon continues the header's surface, so the rule moves to the
     // ribbon's lower edge and the two read as one bar.
     const ribbonBelow = useFlowStore(
@@ -124,6 +135,20 @@ export default function RoundHeader() {
                 <ViewTabs />
                 <SpeechSwitcher />
                 <ZoomControl />
+                {cardmirrorOn && (
+                    <Tip label="Show files" command="panel.files">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={toggleFiles}
+                            aria-label="Files"
+                            aria-pressed={filesOpen}
+                            data-testid="files-btn"
+                        >
+                            Files
+                        </Button>
+                    </Tip>
+                )}
                 <Tip label="Round info" command="info.open">
                     <Button
                         variant="ghost"

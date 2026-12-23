@@ -115,6 +115,16 @@ export function focusActiveHot(): boolean {
 }
 
 /**
+ * Whether something in front of the flow or beside it holds the keyboard: a
+ * dialog, or a panel marked `data-keeps-focus`. A selection made for it, rather
+ * than by the debater in the grid, takes DOM focus with it by default, and
+ * every keystroke after that lands in a cell instead.
+ */
+export function keyboardIsElsewhere(): boolean {
+    return document.activeElement?.closest("[role='dialog'], [data-keeps-focus]") != null;
+}
+
+/**
  * The box a text editor types into, when the active editor is one. Named on
  * the text editor and on nothing this build's editors share, so it is read
  * off the object rather than the type.

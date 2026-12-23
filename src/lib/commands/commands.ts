@@ -12,6 +12,7 @@ import type { CellRange } from "handsontable";
 import { toast } from "sonner";
 
 import { runJumpToSource, runSendToDoc } from "@/lib/bridge/commands";
+import { cardmirrorLive } from "@/lib/bridge/enabled";
 import { recordOp } from "@/lib/collab/replica";
 import { getEvent } from "@/lib/format/events";
 import {
@@ -44,6 +45,7 @@ import { moveSheetRange, sheetRangeIds, sortedSheets, type CellMeta } from "@/li
 import { askToShare } from "@/lib/store/useCollabConsent";
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { chooseContact } from "@/lib/store/useContactPicker";
+import { useFilesPanel } from "@/lib/store/useFilesPanel";
 import {
     focusedSheetId,
     useFlowStore,
@@ -73,6 +75,7 @@ import {
     sameAnswerMarks,
 } from "./numberCommands";
 import { EDITS_ROUND, type CommandId } from "./registry";
+import { refusedToViewer } from "./viewer";
 import { closeCurrentWindow, openNewWindow } from "./windowCommands";
 
 /**
@@ -462,14 +465,8 @@ function collabDeps(): CollabCommandDeps {
 }
 
 export function executeCommand(id: CommandId): void {
-    // A viewer reads the round. The host drops their writes, so a command that
-    // changed the flow here would look like it worked and be gone on the next
-    // merge. Saying so beats losing it quietly, and it leaves every command
-    // that only navigates, looks, or configures free to run.
-    if (EDITS_ROUND[id] && useCollabStore.getState().selfRole === "viewer") {
-        toast("You are viewing this round, not editing it");
-        return;
-    }
+    // Every command that only navigates, looks, or configures is free to run.
+    if (EDITS_ROUND[id] && refusedToViewer()) return;
     const state = useFlowStore.getState();
     const { round } = state;
 
@@ -581,6 +578,12 @@ export function executeCommand(id: CommandId): void {
             return;
 
         // --- CardMirror -------------------------------------------------------
+        case "panel.files":
+            if (!round || !cardmirrorLive()) return;
+            // The panel is beside the grid, and the decision view has none.
+            showWorkspaceView("flow");
+            useFilesPanel.getState().show();
+            return;
         case "cell.jumpToSource":
             void runJumpToSource();
             return;

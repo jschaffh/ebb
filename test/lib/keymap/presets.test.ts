@@ -58,6 +58,10 @@ it("binds modifier+p to the search palette, modifier+Shift+p to command mode", (
     expect(FLAT_KEYMAP.bindings[`${mod}+P`]).toBe("palette.open");
 });
 
+it("binds modifier+f to the file panel", () => {
+    expect(FLAT_KEYMAP.bindings[`${mod}+f`]).toBe("panel.files");
+});
+
 it("binds the platform modifier+j to rfd.toggle", () => {
     expect(FLAT_KEYMAP.bindings[`${mod}+j`]).toBe("rfd.toggle");
 });

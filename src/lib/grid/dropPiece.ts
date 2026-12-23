@@ -24,13 +24,25 @@ import { changeMarks, differingKeys, readMarks, writeMarks } from "./cellMarks";
 import { gridWidth } from "./codec";
 import { fromMemoryCol, gridCol, toGridCol, type GridCol } from "./colSpace";
 import { columnsForFlowSheet } from "./flowColumns";
-import { gridShowing } from "./hotInstance";
+import { gridShowing, keyboardIsElsewhere } from "./hotInstance";
 import { matchDrop } from "./matchDrop";
 import { pushOwnUndo, type MarkChange } from "./metaUndo";
 import { getPresences } from "./presenceBridge";
 import { sheetGrid, type SheetGrid } from "./sheetGrid";
 import { PIECE_WRITE } from "./staleSource";
 import { rebaseAroundPiece } from "./undoHome";
+
+/**
+ * Where lines out of a file are before they land, in place of a sheet's id. It
+ * is no sheet: a partner hears nothing of it and nothing of it is saved. Undoing
+ * a line that was put on the flow is moving it back here.
+ */
+export const OFF_FLOW = "off-flow";
+
+/** What is off the flow and may be moved on, or was and may be moved off. */
+export interface Shelf {
+    grid: SheetGrid;
+}
 
 /** A move that can be made later, with each row it needs named at both ends. */
 interface Named {
@@ -56,6 +68,8 @@ interface Extra {
      * right under an answer, and so answers what that one does.
      */
     under?: boolean;
+    /** What `OFF_FLOW` stands for in this move. */
+    shelf?: Shelf;
 }
 
 /** A sheet is replaced and never written to, so what was read off one stands. */
@@ -155,8 +169,10 @@ function match(to: SheetGrid, back: Carry, under: boolean, ops: CollabOp[]): Mar
  */
 function make(carry: Carry, pane: Handsontable, step: object, extra: Extra = {}): Named | null {
     for (const id of new Set([carry.from, carry.to])) settle(id);
-    const held = sheetInMemory(carry.from);
-    const met = sheetInMemory(carry.to);
+    const gridOf = (id: string) =>
+        id === OFF_FLOW ? (extra.shelf?.grid ?? null) : sheetInMemory(id);
+    const held = gridOf(carry.from);
+    const met = gridOf(carry.to);
     if (!held || !met) return null;
     const from = held.copy();
     const to = held === met ? from : met.copy();
@@ -187,9 +203,14 @@ function make(carry: Carry, pane: Handsontable, step: object, extra: Extra = {})
         JSON.stringify(was.toSheet()) === JSON.stringify(now.toSheet());
     if (same(held, from) && same(met, to)) return null;
 
-    write(carry.from, held, from);
-    if (to !== from) write(carry.to, met, to);
+    const put = (id: string, before: SheetGrid, after: SheetGrid) => {
+        if (id === OFF_FLOW) extra.shelf!.grid = after;
+        else write(id, before, after);
+    };
+    put(carry.from, held, from);
+    if (to !== from) put(carry.to, met, to);
     for (const op of ops) {
+        if ("sheetId" in op && op.sheetId === OFF_FLOW) continue;
         recordOp(op);
         if (op.kind !== "insertRow" && op.kind !== "removeRow") continue;
         // The other pane of a split has a history of its own, and its rows moved.
@@ -230,16 +251,28 @@ function relocate({ carry, rows }: Named): Carry {
     };
 }
 
-/** Puts the cursor on what a move left at `from`, turning to that sheet if no pane shows it. */
-function show(pane: Handsontable, { from: sheetId, rows }: Carry): void {
-    const cols = rows.flatMap((row) => row.cells.map((cell) => cell.from));
-    const [top, bottom] = [rows[0].from, rows[rows.length - 1].from];
+/**
+ * Puts the cursor on what a move left at `from`, turning to that sheet if no pane
+ * shows it. For what went back off the flow, that is the cell it was put in at.
+ */
+function show(pane: Handsontable, { from, to, rows }: Carry): void {
+    const off = from === OFF_FLOW;
+    const sheetId = off ? to : from;
+    const cols = rows.flatMap((row) => row.cells.map((cell) => (off ? cell.to : cell.from)));
+    const top = off ? rows[0].to : rows[0].from;
+    const bottom = off ? top : rows[rows.length - 1].from;
     const [first, last] = [Math.min(...cols), Math.max(...cols)];
     const shown = gridShowing(sheetId);
     if (!shown) useFlowStore.getState().revealCell(sheetId, top, first);
     else if (shown.hot === pane) {
         const { spacers } = shown.context;
-        pane.selectCells([[top, first + spacers, bottom, last + spacers]], true);
+        const range = [top, first + spacers, bottom, last + spacers] as [
+            number,
+            number,
+            number,
+            number,
+        ];
+        pane.selectCells([range], true, !keyboardIsElsewhere());
     }
 }
 
@@ -247,13 +280,22 @@ function show(pane: Handsontable, { from: sheetId, rows }: Carry): void {
  * Moves a piece as one undo step of `pane`'s: one that takes the move back, and
  * then makes it again, and so on. A move that changes nothing is no step.
  * `under` says it lands right under the answer above it, which is what its
- * number goes by when a drop is to match its argument.
+ * number goes by when a drop is to match its argument. `shelf` has what comes
+ * from off the flow. Answers with the move that would take it back, whose `from`
+ * is where everything landed. The cursor goes there too, unless `stay` leaves it
+ * for the caller to place: each selection draws the grid again.
  */
-export function dropPiece(pane: Handsontable, carry: Carry, under: boolean): void {
+export function dropPiece(
+    pane: Handsontable,
+    carry: Carry,
+    { under, shelf, stay = false }: { under: boolean; shelf?: Shelf; stay?: boolean },
+): Carry | null {
     let next: Named | null = null;
     const run = (hot: Handsontable, done: () => void) => {
         const back = next && relocate(next);
-        const made = back?.rows.length ? make(back, hot, step, { beside: next!.beside }) : null;
+        const made = back?.rows.length
+            ? make(back, hot, step, { beside: next!.beside, shelf })
+            : null;
         if (made) {
             next = made;
             show(hot, made.carry);
@@ -262,13 +304,14 @@ export function dropPiece(pane: Handsontable, carry: Carry, under: boolean): voi
     };
     const step = {
         actionType: PIECE_ACTION,
-        sheets: [...new Set([carry.from, carry.to])],
+        sheets: [...new Set([carry.from, carry.to])].filter((id) => id !== OFF_FLOW),
         undo: run,
         redo: run,
     };
     const { matchDroppedAnswers } = useFlowStore.getState();
-    next = make(carry, pane, step, matchDroppedAnswers ? { under } : {});
-    if (!next) return;
+    next = make(carry, pane, step, { shelf, ...(matchDroppedAnswers && { under }) });
+    if (!next) return null;
     pushOwnUndo(pane, step);
-    show(pane, next.carry);
+    if (!stay) show(pane, next.carry);
+    return next.carry;
 }

@@ -174,6 +174,25 @@ const CARDMIRROR_GROUP = {
     rows: [
         { commandId: "cell.jumpToSource" as CommandId },
         { commandId: "cell.sendToDoc" as CommandId },
+        { commandId: "panel.files" as CommandId },
+    ],
+};
+
+/** The keys the file panel answers itself, while it has the keyboard. */
+const FILES_GROUP = {
+    label: "File panel (fixed)",
+    rows: [
+        { chord: "Up / Down", label: "Move one line" },
+        {
+            chord: isMacPlatform() ? "Cmd+Up / Down" : "Ctrl+Up / Down",
+            label: "Previous or next block",
+        },
+        { chord: "Right / Left", label: "Open or close a line" },
+        { chord: "Alt+1 - 4", label: "Down to pockets, hats, blocks, or all" },
+        { chord: "Enter", label: "Open a file, or put a line on the flow" },
+        { chord: "Tab", label: "Back to the flow" },
+        { chord: "Esc", label: "Back to the file list, then close" },
+        { chord: "Letters", label: "Search files, or filter lines" },
     ],
 };
 
@@ -224,25 +243,30 @@ export default function KeybindingsCheatsheet() {
                         className="grid gap-4 px-[18px] py-3"
                         style={{ gridTemplateColumns: "1fr 1fr" }}
                     >
-                        {FIXED_GROUPS.map((group) => (
-                            <div key={group.label} className="flex flex-col gap-1">
-                                <div className="text-muted-foreground mb-1 font-mono text-[9px] font-bold tracking-widest uppercase">
-                                    {group.label}
+                        {(cardmirrorOn ? [...FIXED_GROUPS, FILES_GROUP] : FIXED_GROUPS).map(
+                            (group) => (
+                                <div key={group.label} className="flex flex-col gap-1">
+                                    <div className="text-muted-foreground mb-1 font-mono text-[9px] font-bold tracking-widest uppercase">
+                                        {group.label}
+                                    </div>
+                                    <div className="flex flex-col gap-0.5">
+                                        {group.rows.map((row) => (
+                                            <div
+                                                key={row.label}
+                                                className="flex items-center gap-2"
+                                            >
+                                                <Kbd className="min-w-[26px] shrink-0 px-1.5 text-[12px]">
+                                                    {row.chord}
+                                                </Kbd>
+                                                <span className="text-foreground text-[12px]">
+                                                    {row.label}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
                                 </div>
-                                <div className="flex flex-col gap-0.5">
-                                    {group.rows.map((row) => (
-                                        <div key={row.label} className="flex items-center gap-2">
-                                            <Kbd className="min-w-[26px] shrink-0 px-1.5 text-[12px]">
-                                                {row.chord}
-                                            </Kbd>
-                                            <span className="text-foreground text-[12px]">
-                                                {row.label}
-                                            </span>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                        ))}
+                            ),
+                        )}
                         {groups.map((group) => (
                             <div key={group.label} className="flex flex-col gap-1">
                                 <div className="text-muted-foreground mb-1 font-mono text-[9px] font-bold tracking-widest uppercase">

@@ -106,7 +106,8 @@ function deleteWordBack(el: HTMLElement): void {
  * Returns true whenever the chord is one the native-edit layer owns - even
  * when the action had nothing to do (delete-to-line-start at line start) -
  * so callers never fall through to the app command that shares the chord
- * (edit.undo while a field is focused must not run the grid's undo).
+ * (edit.undo while a field is focused must not run the grid's undo, unless the
+ * field says that is what undo is for).
  */
 export function runNativeEditActionForChord(
     chord: string | null,
@@ -115,6 +116,9 @@ export function runNativeEditActionForChord(
     const action = nativeEditActionFor(chord);
     if (!field || !action) return false;
     if (action === "undo" || action === "redo") {
+        // A box beside the flow that has just put something on it: undo is for
+        // that, and not for what was typed here before it.
+        if (field.closest("[data-flow-undo]")) return false;
         document.execCommand(action);
         return true;
     }

@@ -9,6 +9,26 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Added
 
+- **Your files beside the flow.** Meta+F (Ctrl+F off Mac) or Files in the top bar
+  opens your CardMirror files in a panel next to the flow: pinned ones first, then
+  the one that goes with the sheet you are on, then recent ones. Open one for its
+  whole outline, each line tagged as a pocket, hat, block, card or analytic. This
+  needs a CardMirror that shares its file list, with "Allow file search for other
+  apps" turned on in its settings.
+    - Enter puts a line on the flow at the cursor, and a block brings all its
+      cards. The cursor goes on to their next argument you have not answered and
+      the panel keeps the keyboard, so three answers are Enter, Down, Enter, Down,
+      Enter. You can also drag any line onto the flow. Either is one undo.
+    - Type to filter a file by heading, tag or cite. Meta+Up and Meta+Down jump
+      between blocks, Left and Right close and open a line, and Alt+1 to Alt+4 show
+      down to pockets, hats, blocks or everything.
+    - A file opens where you left it, even after a restart. The first time, it
+      opens on the line that shares the most words with the argument beside the
+      cursor.
+    - Tab goes back to the flow with the panel open, and Esc goes back to the file
+      list and then closes it.
+    - The flow gets the tags and cites and never the card text, and your files are
+      never changed.
 - **Automatic argument numbers.** Under Settings > Editor > Argument numbers,
   choose Automatic and ebb numbers your answers for you in a policy round: the
   2AC's on case as "1NC #1", and the block's on offcase as "2AC #1". A number

@@ -78,6 +78,11 @@ describe("flow context menu", () => {
         expect(items.at(-1)).toBe("Extend to next speech");
     });
 
+    it("leaves the jump out on a line from a file, which no document has yet", () => {
+        hot.setCellMeta(1, 0, "source", { ...SRC, token: "", ref: "cmref1.a" });
+        expect(openOver(1, 0)).not.toContain("Jump to source");
+    });
+
     it("drops the jump while the integration is switched off", () => {
         useFlowStore.setState({ cardmirrorEnabled: false });
         expect(openOver(0, 0)).not.toContain("Jump to source");

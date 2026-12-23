@@ -228,6 +228,23 @@ const TWO: Line = ["arg two", "cmsrc1.two"];
 const THREE: Line = ["arg three", "cmsrc1.three"];
 const BLANK: Line = ["", null];
 
+describe("a line put in from a file", () => {
+    const FILE: CellSource = { app: "cardmirror", token: "", key: "", ref: "cmref1.a" };
+
+    it("is never pushed as a bare tag, even between two linked lines", async () => {
+        const grid = makeGrid();
+        grid.put(0, 0, "above", SOURCE);
+        grid.put(1, 0, "Cuts signal weakness\nSmith 24", FILE);
+        grid.put(2, 0, "below", { ...SOURCE, token: "cmsrc1.below" });
+
+        queuePushEdit(SHEET, 1, 0);
+        await settle();
+
+        expect(invoked).not.toHaveBeenCalled();
+        expect(grid.at(1, 0).source).toEqual(FILE);
+    });
+});
+
 describe("a line typed inside a linked run", () => {
     it("goes into the document after the line above it, and the cell adopts its node", async () => {
         // A gap opened under "arg two" and typed into, so "arg three" has

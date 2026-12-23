@@ -71,6 +71,16 @@ describe("jump to source", () => {
         expect(lastToast()).toBe("This cell did not come from CardMirror.");
     });
 
+    it("says where a cell from a file came from, since no document has it yet", async () => {
+        const file = { app: "cardmirror", token: "", key: "", ref: "cmref1.a", title: "Cap K" };
+        setActiveHot(makeGrid("Perm solves", file) as never, vi.fn(), null, 0);
+        await runJumpToSource();
+        expect(invoked).not.toHaveBeenCalled();
+        expect(lastToast()).toBe(
+            'This cell came from the file "Cap K", not from an open document.',
+        );
+    });
+
     it("names the document to open when it is closed", async () => {
         setActiveHot(makeGrid("Perm solves", SOURCE) as never, vi.fn(), null, 0);
         invoked.mockResolvedValue({ ok: false, error: "doc-not-open", docTitle: "AT - Cap K" });
@@ -324,6 +334,21 @@ describe("the cells a send puts in the document", () => {
 
         expect(grid.at(0).source).toEqual(SOURCE);
         expect(grid.at(1).source?.token).toBe("cmsrc1.second");
+    });
+
+    it("links a cell from a file to the block it made, and keeps its ref", async () => {
+        const file = { app: "cardmirror", token: "", key: "", ref: "cmref1.a", title: "Cap K" };
+        const grid = sendGrid(["Perm solves"], { 0: file });
+        invoked.mockResolvedValue({
+            ok: true,
+            inserted: true,
+            docTitle: "1AR",
+            sources: ["cmsrc1.perm"],
+        });
+
+        await runSendToDoc();
+
+        expect(grid.at(0).source).toEqual({ ...file, token: "cmsrc1.perm", title: "1AR" });
     });
 
     it("links nothing once the grid is showing another sheet", async () => {

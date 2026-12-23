@@ -15,7 +15,7 @@ import type Handsontable from "handsontable";
 import { jumpToSource } from "@/lib/bridge/commands";
 import { cardmirrorLive } from "@/lib/bridge/enabled";
 import { runExtend } from "@/lib/commands/commands";
-import type { CellSource } from "@/lib/model/flow";
+import { isInDocument, type CellSource } from "@/lib/model/flow";
 
 /** The slice of Handsontable a menu item reads. Bound as `this` on both hooks. */
 export interface MenuGrid {
@@ -40,7 +40,7 @@ export const JUMP_TO_SOURCE_ITEM = {
     key: "jump_to_source",
     name: "Jump to source",
     hidden(this: MenuGrid): boolean {
-        return !cardmirrorLive() || !menuSource(this);
+        return !cardmirrorLive() || !isInDocument(menuSource(this));
     },
     callback(this: MenuGrid): void {
         void jumpToSource(menuSource(this));

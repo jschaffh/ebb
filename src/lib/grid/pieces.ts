@@ -82,7 +82,11 @@ export function blockAcross(grid: CellGrid, row: number, col: GridCol): string |
 }
 
 /** The first and last rows of the block that has a cell on `row`. */
-function blockSpan(grid: CellGrid, row: number, col: GridCol): [first: number, last: number] {
+export function blockSpan(
+    grid: CellGrid,
+    row: number,
+    col: GridCol,
+): [first: number, last: number] {
     const { block } = readMarks(grid, row, col);
     const reach = (step: 1 | -1) => {
         let end = row;

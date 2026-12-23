@@ -142,6 +142,19 @@ describe("parseFlowFile", () => {
         );
     });
 
+    it("round-trips the ref of a line from a file, and refuses one that is not text", () => {
+        const round = makeFlowRound({});
+        const source = { app: "cardmirror", token: "", key: "", ref: "cmref1.a", title: "Cap K" };
+        round.sheets[1].data = [["perm solves"]];
+        round.sheets[1].meta = { "0,0": { card: true, source } };
+        expect(parseFlowFile(serializeFlow(round))).toEqual(round);
+
+        const meta = { "0,0": { source: { ...source, ref: 7 } } };
+        expect(() => parseFlowFile(withRound({ sheets: [{ ...round.sheets[1], meta }] }))).toThrow(
+            /meta\["0,0"\]\.source\.ref is not a string/,
+        );
+    });
+
     it("round-trips the labels, and what an answer points at", () => {
         const round = makeFlowRound({});
         const meta: Record<string, CellMeta> = {

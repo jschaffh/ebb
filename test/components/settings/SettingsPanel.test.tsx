@@ -532,10 +532,12 @@ describe("SettingsPanel", () => {
             renderSettingsPanel();
             await gotoKeyboard(user);
             expect(screen.getByTestId("cmd-cell.jumpToSource")).toBeTruthy();
+            expect(screen.getByTestId("cmd-panel.files")).toBeTruthy();
 
             act(() => useFlowStore.getState().setCardmirrorEnabled(false));
             expect(screen.queryByTestId("cmd-cell.jumpToSource")).toBeNull();
             expect(screen.queryByTestId("cmd-cell.sendToDoc")).toBeNull();
+            expect(screen.queryByTestId("cmd-panel.files")).toBeNull();
         });
     });
 

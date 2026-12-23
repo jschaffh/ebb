@@ -1,9 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect } from "vitest";
 
 import { NUMBER_COMMANDS } from "@/lib/commands/registry";
 import { effectiveKeymap, liveKeymap } from "@/lib/keymap/effective";
 import { getPresetKeymap } from "@/lib/keymap/presets";
 import { isMacPlatform } from "@/lib/platform";
+import { useFlowStore } from "@/lib/store/useFlowStore";
 
 const mod = isMacPlatform() ? "Meta" : "Ctrl";
 
@@ -53,6 +54,24 @@ describe("liveKeymap", () => {
             argNumbering: "typed",
         });
         expect(bindings["Alt+1"]).toBe("sheet.jump1");
+    });
+});
+
+describe("the file panel's key", () => {
+    const bound = () =>
+        liveKeymap({ keymapOverrides: {}, argNumbering: "typed" }).bindings[`${mod}+f`];
+    const desktop = window as unknown as Record<string, unknown>;
+    afterEach(() => {
+        delete desktop.__TAURI_INTERNALS__;
+        useFlowStore.setState({ cardmirrorEnabled: true });
+    });
+
+    it("is bound only in the desktop app with the integration on", () => {
+        expect(bound()).toBeUndefined();
+        desktop.__TAURI_INTERNALS__ = {};
+        expect(bound()).toBe("panel.files");
+        useFlowStore.setState({ cardmirrorEnabled: false });
+        expect(bound()).toBeUndefined();
     });
 });
 

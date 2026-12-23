@@ -21,4 +21,19 @@ describe("KeybindingsCheatsheet", () => {
         expect(screen.getByText("Raise argument number").parentElement).toHaveTextContent("Alt-.");
         expect(screen.getByText("Add cell to this answer")).toBeInTheDocument();
     });
+
+    it("lists the file panel and its keys only in the desktop app", () => {
+        const desktop = window as unknown as Record<string, unknown>;
+        useFlowStore.setState({ cheatsheetOpen: true });
+        const { unmount } = render(<KeybindingsCheatsheet />);
+        expect(screen.queryByText("Show files")).not.toBeInTheDocument();
+        expect(screen.queryByText("File panel (fixed)")).not.toBeInTheDocument();
+        unmount();
+
+        desktop.__TAURI_INTERNALS__ = {};
+        render(<KeybindingsCheatsheet />);
+        expect(screen.getByText("Show files").parentElement).toHaveTextContent(/(Cmd|Ctrl)-f/);
+        expect(screen.getByText("File panel (fixed)")).toBeInTheDocument();
+        delete desktop.__TAURI_INTERNALS__;
+    });
 });

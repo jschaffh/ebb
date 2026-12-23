@@ -7,6 +7,7 @@
  * chord to it instead.
  */
 
+import { cardmirrorLive } from "@/lib/bridge/enabled";
 import { NUMBER_COMMANDS, type CommandId } from "@/lib/commands/registry";
 import type { ArgNumbering } from "@/lib/grid/numberRules";
 
@@ -38,16 +39,20 @@ export function effectiveKeymap(
 /**
  * The keymap a keystroke is resolved against. While argument numbers are typed
  * the keys that change a drawn one are nobody's, so on a Mac Option and a digit
- * still type the characters they always have.
+ * still type the characters they always have. The file panel's key is nobody's
+ * either while there is no panel, which leaves a browser its own find.
  */
 export function liveKeymap(settings: {
     keymapOverrides: Record<string, string>;
     argNumbering: ArgNumbering;
 }): Keymap {
     const keymap = effectiveKeymap(settings.keymapOverrides);
-    if (settings.argNumbering === "automatic") return keymap;
+    const dead: readonly CommandId[] = [
+        ...(settings.argNumbering === "automatic" ? [] : NUMBER_COMMANDS),
+        ...(cardmirrorLive() ? [] : ["panel.files" as const]),
+    ];
     for (const [chord, id] of Object.entries(keymap.bindings)) {
-        if (NUMBER_COMMANDS.includes(id)) delete keymap.bindings[chord];
+        if (dead.includes(id)) delete keymap.bindings[chord];
     }
     return keymap;
 }

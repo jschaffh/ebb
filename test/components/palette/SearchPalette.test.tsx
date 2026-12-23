@@ -212,4 +212,23 @@ describe("SearchPalette", () => {
         expect(screen.queryByText("Insert argument number")).not.toBeInTheDocument();
         useFlowStore.setState({ argNumbering: "typed" });
     });
+
+    it("lists the CardMirror commands only while the integration is there", () => {
+        setupRound();
+        const desktop = window as unknown as Record<string, unknown>;
+        const listed = () => {
+            useFlowStore.getState().setQuickSwitcherOpen(true, ">show files");
+            const { unmount } = render(<SearchPalette />);
+            const found = screen.queryByText("Show files") !== null;
+            unmount();
+            return found;
+        };
+        expect(listed()).toBe(false);
+        desktop.__TAURI_INTERNALS__ = {};
+        expect(listed()).toBe(true);
+        useFlowStore.setState({ cardmirrorEnabled: false });
+        expect(listed()).toBe(false);
+        useFlowStore.setState({ cardmirrorEnabled: true });
+        delete desktop.__TAURI_INTERNALS__;
+    });
 });

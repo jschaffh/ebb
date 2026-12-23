@@ -5,12 +5,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import { executeCommand } from "@/lib/commands/commands";
-import { commandLabel, NUMBER_COMMANDS } from "@/lib/commands/registry";
+import { CARDMIRROR_COMMANDS, commandLabel, NUMBER_COMMANDS } from "@/lib/commands/registry";
 import { getEvent, speechOrder } from "@/lib/format/events";
 import { keyHintFor } from "@/lib/keymap/displayChord";
 import { searchCells } from "@/lib/search/cellSearch";
 import { searchPaletteCommands } from "@/lib/search/commandSearch";
 import { useFlowStore } from "@/lib/store/useFlowStore";
+import { isDesktop } from "@/lib/update/adapter";
 
 /**
  * The command/search palette: search every filled cell in the flow, or prefix
@@ -53,6 +54,7 @@ function SearchPaletteInner() {
     const seed = useFlowStore((s) => s.paletteSeed);
     const round = useFlowStore((s) => s.round);
     const numbering = useFlowStore((s) => s.argNumbering);
+    const cardmirrorOn = useFlowStore((s) => s.cardmirrorEnabled) && isDesktop();
     const revealCell = useFlowStore((s) => s.revealCell);
     const switchSpeech = useFlowStore((s) => s.switchSpeech);
     const setOpen = useFlowStore((s) => s.setQuickSwitcherOpen);
@@ -90,6 +92,10 @@ function SearchPaletteInner() {
                         c.kind !== "command" ||
                         !NUMBER_COMMANDS.includes(c.id),
                 )
+                .filter(
+                    (c) =>
+                        cardmirrorOn || c.kind !== "command" || !CARDMIRROR_COMMANDS.includes(c.id),
+                )
                 .map<Row>((c) =>
                     c.kind === "command"
                         ? {
@@ -118,7 +124,7 @@ function SearchPaletteInner() {
             meta: hit.card ? `${hit.sheetTitle} · Card` : hit.sheetTitle,
             run: () => revealCell(hit.sheetId, hit.row, hit.col),
         }));
-    }, [isCommandMode, query, round, numbering, revealCell, switchSpeech]);
+    }, [isCommandMode, query, round, numbering, cardmirrorOn, revealCell, switchSpeech]);
 
     const rows = visibleCount < allRows.length ? allRows.slice(0, visibleCount) : allRows;
 

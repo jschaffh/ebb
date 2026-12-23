@@ -170,6 +170,7 @@ function checkCellMeta(value: unknown, path: string): void {
         // source carries no key.
         optStr(s.key, `${path}.source.key`);
         optStr(s.title, `${path}.source.title`);
+        optStr(s.ref, `${path}.source.ref`);
     }
 }
 

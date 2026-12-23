@@ -5,15 +5,20 @@
  * It belongs to no pane, because it can be picked up in one and put down in
  * another, or on a sheet that replaces the one it came from. The flow itself is
  * untouched until it lands, so letting go of it is all that cancelling takes.
+ *
+ * Lines out of a file are a piece like any other, held on a sheet of their own
+ * that is not in the round until they are put down on one that is.
  */
 
 import type Handsontable from "handsontable";
 
+import type { PlannedCell } from "@/lib/bridge/flowPlan";
 import { findRow, nameRow, type RowRef } from "@/lib/collab/rowRef";
-import { useFlowStore } from "@/lib/store/useFlowStore";
+import { focusedSheetId, useFlowStore } from "@/lib/store/useFlowStore";
 
+import type { Carry } from "./carry";
 import { fromMemoryCol, gridCol, toMemoryCol, type GridCol, type ModelCol } from "./colSpace";
-import { dropPiece, settle, sheetInMemory } from "./dropPiece";
+import { dropPiece, OFF_FLOW, settle, sheetInMemory, type Shelf } from "./dropPiece";
 import { answeredColumn } from "./extendCells";
 import { columnsForFlowSheet } from "./flowColumns";
 import type { MoveRange } from "./moveSession";
@@ -28,9 +33,14 @@ import {
     type Piece,
     type Spot,
 } from "./pieces";
+import { sheetGrid } from "./sheetGrid";
 
 interface InHand {
+    /** The sheet it came from, or `OFF_FLOW` with the lines themselves in `shelf`. */
     sheetId: string;
+    shelf?: Shelf;
+    /** The sheet to be back on if it lands nowhere. */
+    home: string | null;
     piece: Piece;
     /** Each of its rows by name, so a partner's change cannot swap what is held. */
     rows: (RowRef | null)[];
@@ -63,12 +73,37 @@ export function pickUp(
     const first = (r: number) => piece.cols.find((c) => inPiece(piece, r, c))!;
     hand = {
         sheetId,
+        home: sheetId,
         piece,
         rows: piece.rows.map((r) => nameRow(sheetId, r, fromMemoryCol(first(r)))),
         grabbed: piece.cols.indexOf(toMemoryCol(col)),
         by,
         aim: null,
         at: { sheetId, row: piece.rows[0], col: piece.cols[0] },
+    };
+    return true;
+}
+
+/**
+ * Takes hold of lines that are not on the flow yet, one to a row. Answers
+ * whether there were any.
+ */
+export function pickUpLines(lines: readonly PlannedCell[]): boolean {
+    if (lines.length === 0) return false;
+    const col = gridCol(0);
+    const data = lines.map(({ text }) => [text]);
+    const meta = Object.fromEntries(lines.map((line, row) => [`${row},${col}`, line.meta]));
+    const rows = lines.map((_, row) => row);
+    hand = {
+        sheetId: OFF_FLOW,
+        shelf: { grid: sheetGrid({ data, meta }, 1) },
+        home: focusedSheetId(useFlowStore.getState()),
+        piece: { rows, cols: [col], cells: new Set(rows.map((row) => `${row},${col}`)) },
+        rows: rows.map(() => null),
+        grabbed: 0,
+        by: "pointer",
+        aim: null,
+        at: { sheetId: OFF_FLOW, row: 0, col },
     };
     return true;
 }
@@ -82,10 +117,12 @@ export function heldBy(): InHand["by"] | null {
     return hand?.by ?? null;
 }
 
-/** The sheet the piece in hand came from. */
+/** The sheet to go back to if the piece in hand lands nowhere. */
 export function heldFrom(): string | null {
-    return hand?.sheetId ?? null;
+    return hand?.home ?? null;
 }
+
+const heldGrid = () => hand && (hand.shelf?.grid ?? sheetInMemory(hand.sheetId));
 
 /** The cells of the piece, the one it was picked up by first. */
 export function heldCells(): { row: number; col: ModelCol }[] {
@@ -97,7 +134,7 @@ export function heldCells(): { row: number; col: ModelCol }[] {
 
 /** The text of the piece's first line, and how many more filled cells it has. */
 export function heldText(): { text: string; more: number } | null {
-    const grid = hand && sheetInMemory(hand.sheetId);
+    const grid = heldGrid();
     if (!grid) return null;
     const lines = heldCells()
         .map(({ row, col }) => (grid.getDataAtCell(row, toMemoryCol(col)) as string | null) ?? "")
@@ -108,7 +145,7 @@ export function heldText(): { text: string; more: number } | null {
 /** The piece and the sheet it is on, as both are now. */
 function current(): Held | null {
     if (!hand) return null;
-    const from = sheetInMemory(hand.sheetId);
+    const from = heldGrid();
     if (!from) return null;
     const { piece, rows, sheetId } = hand;
     const now = piece.rows.map((row, i) => findRow(sheetId, rows[i]) ?? { row, gone: false });
@@ -135,7 +172,7 @@ const speechesOn = (sheetId: string) => {
 };
 
 /** The column the arguments answered in `col` are in, on this sheet. */
-function asksOf(sheetId: string, col: GridCol): GridCol | null {
+export function asksOf(sheetId: string, col: GridCol): GridCol | null {
     const columns = speechesOn(sheetId);
     // Question and response are a pair of their own on a cross-ex sheet.
     if (columns[col]?.group !== undefined) return null;
@@ -235,8 +272,12 @@ export function aimedCells(
 
 // --- Landing -------------------------------------------------------------------
 
-/** Puts the piece down where it is aimed, as one undo step of `pane`'s. */
-export function putDown(pane: Handsontable): void {
+/**
+ * Puts the piece down where it is aimed, as one undo step of `pane`'s. Answers
+ * with what `dropPiece` does, or null when nothing landed. `stay` leaves the
+ * cursor alone.
+ */
+export function putDown(pane: Handsontable, stay = false): Carry | null {
     const aim = hand?.aim;
     // A partner's line can be waiting on an open editor to close.
     for (const id of new Set([hand?.sheetId, aim?.sheetId])) if (id) settle(id);
@@ -244,10 +285,11 @@ export function putDown(pane: Handsontable): void {
     const to = aim ? sheetInMemory(aim.sheetId) : null;
     if (!hand || !held || !aim || !to) {
         hand = null;
-        return;
+        return null;
     }
-    const from = hand.sheetId;
+    const { sheetId: from, shelf } = hand;
     const rows = planDrop(held, to, aim.spot, asksOf(aim.sheetId, aim.spot.col));
     hand = null;
-    dropPiece(pane, { from, to: aim.sheetId, rows }, aim.spot.under);
+    const { under } = aim.spot;
+    return dropPiece(pane, { from, to: aim.sheetId, rows }, { under, shelf, stay });
 }

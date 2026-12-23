@@ -14,6 +14,7 @@ import type { HotTableRef } from "@handsontable/react-wrapper";
 import type Handsontable from "handsontable";
 import { useCallback, useEffect, type RefObject } from "react";
 
+import type { PlannedCell } from "@/lib/bridge/flowPlan";
 import { contactName } from "@/lib/collab/contacts";
 import { executeCommand } from "@/lib/commands/commands";
 import type { CommandId } from "@/lib/commands/registry";
@@ -32,6 +33,7 @@ import {
     isInHand,
     letGo,
     pickUp,
+    pickUpLines,
     putDown,
     stepAim,
 } from "@/lib/grid/pieceInHand";
@@ -40,6 +42,7 @@ import { getPresences } from "@/lib/grid/presenceBridge";
 import { lockLabel } from "@/lib/grid/presenceDecor";
 import { liveKeymap } from "@/lib/keymap/effective";
 import { resolveCommand } from "@/lib/keymap/resolve";
+import { useCollabStore } from "@/lib/store/useCollabStore";
 import { focusedSheetId, useFlowStore } from "@/lib/store/useFlowStore";
 
 /** Says a drag is a piece of a flow, which text dragged in from elsewhere is not. */
@@ -117,12 +120,16 @@ function addBar(td: HTMLElement, edge: "top" | "bottom"): void {
     td.classList.add("cell-aimed");
 }
 
-/** Draws the bar without a render of the grid, which a pointer move cannot wait for. */
-function moveBar(hot: Handsontable, sheetId: string, spacers: number): void {
-    for (const bar of hot.rootElement.querySelectorAll(".flow-drop-bar")) {
+function clearBars(within: ParentNode): void {
+    for (const bar of within.querySelectorAll(".flow-drop-bar")) {
         bar.parentElement?.classList.remove("cell-aimed");
         bar.remove();
     }
+}
+
+/** Draws the bar without a render of the grid, which a pointer move cannot wait for. */
+function moveBar(hot: Handsontable, sheetId: string, spacers: number): void {
+    clearBars(hot.rootElement);
     const aimed = aimedCells(sheetId);
     for (const col of aimed?.cols ?? []) {
         const td = hot.getCell(aimed!.row, toGridCol(col, spacers));
@@ -160,6 +167,42 @@ function dragImage(): HTMLElement {
     // The browser takes its picture as the drag starts and has no use for it after.
     setTimeout(() => image.remove());
     return image;
+}
+
+/** Hands what was just picked up to the browser, which carries it from here. */
+function startDrag(data: DataTransfer | null): void {
+    if (data) {
+        // The type is the message. What is held stays in `pieceInHand`.
+        data.setData(PIECE_TYPE, "");
+        data.effectAllowed = "move";
+        data.setDragImage(dragImage(), 12, 12);
+    }
+    document.addEventListener("dragover", watchSheetNames);
+}
+
+/** The end of a drag, wherever it came from. Answers whether it had landed nowhere. */
+function endDrag(): boolean {
+    document.removeEventListener("dragover", watchSheetNames);
+    hoverSheet(null);
+    if (heldBy() !== "pointer") return false;
+    cancel();
+    return true;
+}
+
+/**
+ * Starts dragging lines of a file, from beside the flow. The panes take them the
+ * way they take a piece of their own. Answers whether there is anything to drag,
+ * and a partner who is only viewing has nothing.
+ */
+export function startFileDrag(data: DataTransfer | null, lines: readonly PlannedCell[]): boolean {
+    if (useCollabStore.getState().selfRole === "viewer" || !pickUpLines(lines)) return false;
+    startDrag(data);
+    return true;
+}
+
+export function endFileDrag(): void {
+    // The pane it was over drew the bar, and hears no end of this drag.
+    if (endDrag()) clearBars(document);
 }
 
 /** The selected ranges, in the sheet's own columns. */
@@ -261,12 +304,7 @@ export function useDragPieces({
                 e.preventDefault();
                 return;
             }
-            if (e.dataTransfer) {
-                e.dataTransfer.setData(PIECE_TYPE, sheetId);
-                e.dataTransfer.effectAllowed = "move";
-                e.dataTransfer.setDragImage(dragImage(), 12, 12);
-            }
-            document.addEventListener("dragover", watchSheetNames);
+            startDrag(e.dataTransfer);
             hot.render();
         };
 
@@ -306,13 +344,9 @@ export function useDragPieces({
         };
 
         const onDragEnd = () => {
-            document.removeEventListener("dragover", watchSheetNames);
-            hoverSheet(null);
             pressed = null;
             wrap.draggable = false;
-            if (heldBy() !== "pointer") return;
-            cancel();
-            hotRef.current?.hotInstance?.render();
+            if (endDrag()) hotRef.current?.hotInstance?.render();
         };
 
         // Capture, so this runs before Handsontable's listener on its root.

@@ -17,7 +17,7 @@ import { toast } from "sonner";
 import { isForeignSource, sourceOwner } from "@/lib/collab/foreignSource";
 import { getReplica, replicaActor } from "@/lib/collab/replica";
 import { getActiveHot, getActiveSheetId, notifyGridMutated } from "@/lib/grid/hotInstance";
-import type { CellSource } from "@/lib/model/flow";
+import { isInDocument, type CellSource } from "@/lib/model/flow";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 import type { BridgeCall, BridgeFailure, CardMirrorReply } from "./cardmirror";
@@ -165,6 +165,11 @@ export async function jumpToSource(source: CellSource | null, foreign = false): 
         toast("This cell did not come from CardMirror.");
         return;
     }
+    if (!isInDocument(source)) {
+        const file = source.title ? `the file "${source.title}"` : "a file";
+        toast(`This cell came from ${file}, not from an open document.`);
+        return;
+    }
     // A partner's token means nothing to the CardMirror on this machine, so
     // this degrades to the same path a stale local source takes rather than
     // handing over a token that can only fail obscurely.
@@ -202,7 +207,8 @@ export function runJumpToSource(): Promise<void> {
  * linkable, so both land here.
  *
  * A cell that already carries provenance keeps it: a send does not move a link
- * that names where the text came from.
+ * that names where the text came from. A cell from a file is not linked to a
+ * document yet, so it is linked like any other and keeps its ref besides.
  */
 function linkSent(cells: readonly SentCell[], reply: CardMirrorReply, sheetId: string): void {
     const tokens = reply.sources;
@@ -217,8 +223,10 @@ function linkSent(cells: readonly SentCell[], reply: CardMirrorReply, sheetId: s
     for (const cell of cells) {
         const token = tokens[at];
         at += cell.lines;
-        if (hot.getCellMeta(cell.row, cell.col).source) continue;
+        const held = hot.getCellMeta(cell.row, cell.col).source as CellSource | undefined;
+        if (isInDocument(held)) continue;
         hot.setCellMeta(cell.row, cell.col, "source", {
+            ...held,
             app: CARDMIRROR_APP,
             token,
             // The document the text went into, for "open X first" later. No

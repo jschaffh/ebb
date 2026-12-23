@@ -391,6 +391,24 @@ edge case; otherwise leave the code bare.
   as `body-text`, so a token there would promise a link that cannot be used.
   A cell that already carries provenance keeps it - a send never moves a link
   that names where the text came from.
+- **A line from a file has a `ref` and an empty `token`.** The file panel puts
+  tags and cites on the flow and never card text, so `CellSource.ref`, which
+  names the heading in its file, is all that can find the card again. The two
+  are different claims: a token is a place in an open document, and a ref is
+  not, so everything that jumps, pushes or draws the linked rail asks
+  `isInDocument` and not whether there is a source. `token` and `key` are written
+  as empty strings rather than left out because ebb 1.9.2 refuses to open a flow
+  with a source missing either. A cell with a ref is never pushed as a new line:
+  its bare tag would land in the document without its card.
+- **The live routes belong to a CardMirror fork, and `hello` comes first.** The
+  usual CardMirror does not have them and is sent one `hello` for as long as it
+  runs, which `bridge.rs` remembers by its session token. `live.ts` is the gate:
+  with the integration off it makes no call. The routes are named in Rust, so
+  the webview cannot reach any other through that command.
+- **Lines from a file go on the flow as a held piece.** They are picked up off a
+  sheet that is not in the round (`OFF_FLOW` in `dropPiece.ts`) and put down by
+  the code that moves any other piece, so making room, undo and what a partner
+  hears stay one implementation. Undo carries them back there.
 - Prefer `git rebase` over `git merge` when integrating changes to maintain a
   linear history.
 

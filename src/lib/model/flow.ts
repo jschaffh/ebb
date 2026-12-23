@@ -13,7 +13,11 @@ import type { Scouting, Side } from "@/lib/model/types";
 export interface CellSource {
     /** Origin app id from the cardmirror-bridge handshake, e.g. "cardmirror". */
     app: string;
-    /** The origin's opaque provenance token, handed back verbatim to jump. */
+    /**
+     * The origin's opaque provenance token, handed back verbatim to jump. Empty
+     * for a line out of a file: it names a place in an open document, and no
+     * document has the line yet.
+     */
     token: string;
     /**
      * Stable equality key the origin mints, used for forward search. Absent on
@@ -23,6 +27,16 @@ export interface CellSource {
     key?: string;
     /** Origin document title, for messages like "open X first". */
     title?: string;
+    /**
+     * The heading in its file, as opaque as the token, so the full card can be
+     * put into a document later. It means something on this machine alone.
+     */
+    ref?: string;
+}
+
+/** Whether an open document has the line, so it can be shown and changed there. */
+export function isInDocument(source: CellSource | null | undefined): boolean {
+    return Boolean(source?.token);
 }
 
 export interface CellMeta {

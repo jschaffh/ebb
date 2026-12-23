@@ -241,6 +241,9 @@ function pushable(sheetId: string, row: number, col: number): Push | null {
     if (!text) return null;
     const source = linkOf(hot, sheetId, at, row, col);
     if (source) return { kind: "replace", text, source };
+    // A line from a file stands for a card. Its tag alone is no use to the
+    // document, and the cell could not adopt the node that made.
+    if ((hot.getCellMeta(row, col).source as CellSource | undefined)?.ref) return null;
     // A new line, and only one the run closes over on both sides. The link
     // above is the address; the link below is the proof that this is an inside,
     // and it is what keeps the analytic typed under the last line of a send in

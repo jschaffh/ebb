@@ -68,6 +68,7 @@ import {
 import {
     forgetHot,
     getActiveHot,
+    keyboardIsElsewhere,
     registerHot,
     setActiveHot,
     textareaOf,
@@ -131,9 +132,10 @@ import { alignHeaderUnderZoom } from "@/lib/grid/zoomedHeader";
 import { liveKeymap } from "@/lib/keymap/effective";
 import { isGridEditorFocus } from "@/lib/keymap/intercept";
 import { resolveCommand } from "@/lib/keymap/resolve";
-import type { CellMeta, FlowSheet } from "@/lib/model/flow";
+import { isInDocument, type CellMeta, type CellSource, type FlowSheet } from "@/lib/model/flow";
 import { textWordCount } from "@/lib/speechTime";
 import { useCollabStore } from "@/lib/store/useCollabStore";
+import { useFilesPanel } from "@/lib/store/useFilesPanel";
 import { useFlowStore, ZOOM_STEP } from "@/lib/store/useFlowStore";
 
 import { useDragPieces } from "./useDragPieces";
@@ -169,16 +171,6 @@ const EDIT_KEYS: Record<string, true> = { Backspace: true, Delete: true, F2: tru
 // How long the refusal hint stays up. Long enough to read at speed, short
 // enough that it is gone before the next argument.
 const LOCK_HINT_MS = 2_000;
-
-/**
- * Whether a dialog holds the keyboard. A selection the pane makes on its own
- * - loading a sheet, following a partner's insert - takes DOM focus with it
- * by default, and taken from an open palette it leaves the palette on screen
- * while every keystroke lands in a cell behind it.
- */
-function overlayHoldsFocus(): boolean {
-    return document.activeElement?.closest("[role='dialog']") != null;
-}
 
 /**
  * Whether `pane` is the one the debater is in. Read off the store rather than
@@ -438,6 +430,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     const sidebarCollapsed = useFlowStore((s) => s.sidebarCollapsed);
     const sidebarWidth = useFlowStore((s) => s.sidebarWidth);
     const sidebarPosition = useFlowStore((s) => s.sidebarPosition);
+    const filesWidth = useFilesPanel((s) => (s.open ? s.width : 0));
     // Inert leading columns: one per speech this sheet does not show. They are
     // real grid columns, so a grid column index is not a cell index while the
     // count is above zero, and every value crossing to the model converts.
@@ -668,7 +661,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 // The fifth argument is what keeps the viewport still. Its
                 // default is true, and the difference is invisible until a
                 // partner types on a sheet the debater has scrolled away from.
-                hot.selectCell(row, col, row, col, false, !overlayHoldsFocus());
+                hot.selectCell(row, col, row, col, false, !keyboardIsElsewhere());
                 if (typed !== null) {
                     // The cell it was holding back lands now, while it is
                     // closed: landed after the reopen, the grid's own write
@@ -752,7 +745,14 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     useLayoutEffect(() => {
         if (!mountedRef.current) return;
         hotRef.current?.hotInstance?.refreshDimensions();
-    }, [gridZoom, sidebarCollapsed, sidebarWidth, sidebarPosition, splitSheetId]);
+    }, [gridZoom, sidebarCollapsed, sidebarWidth, sidebarPosition, splitSheetId, filesWidth]);
+    // The file panel opens over the end of the flow, which is often the speech
+    // being given, and what goes on the flow from it goes in at the cursor.
+    useLayoutEffect(() => {
+        if (mountedRef.current && filesWidth > 0) {
+            hotRef.current?.hotInstance?.scrollToFocusedCell();
+        }
+    }, [filesWidth]);
     useLayoutEffect(() => {
         mountedRef.current = true;
         return () => {
@@ -819,7 +819,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         const held = heldCursorRef.current;
         if (hot && held) {
             const col = toGridCol(held.col, loadedSpacersRef.current);
-            hot.selectCell(held.row, col, held.row, col, false, !overlayHoldsFocus());
+            hot.selectCell(held.row, col, held.row, col, false, !keyboardIsElsewhere());
         }
         // A keyboard focus switch (Alt+h/l) moves the accent and command
         // target to this pane; pull the grid's DOM focus too so typing edits here.
@@ -906,6 +906,9 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         // two panes' sheets. It takes the sheet without selecting anything.
         // A pane's first load does select, which is what puts the cursor there.
         const away = prev !== null && !holdsFocus(pane);
+        // Swapping the data selects again too, and that takes the keyboard
+        // whatever has it, so whatever had it is given it back.
+        const elsewhere = keyboardIsElsewhere() ? document.activeElement : null;
         // Coalesce the data/header swap and the per-cell meta loop into one
         // render instead of updateSettings' render plus an explicit one.
         hot.batch(() => {
@@ -935,7 +938,10 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             heldCursorRef.current = v;
             hot.scrollViewportTo({ row: v.row, col: at });
         } else {
-            hot.selectCell(v.row, at, v.row, at, true, !overlayHoldsFocus());
+            hot.selectCell(v.row, at, v.row, at, true, elsewhere === null);
+        }
+        if (elsewhere instanceof HTMLElement && document.activeElement !== elsewhere) {
+            elsewhere.focus({ preventScroll: true });
         }
         setReady(true);
         finishTurn(hot);
@@ -1178,7 +1184,8 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             }
             // Empty text came from nowhere, so a blank cell wears no rail even
             // when a source saved before the emptying rule existed outlived it.
-            if (cellProperties.source && filled) {
+            // Neither does a line out of a file, until a document has it.
+            if (isInDocument(cellProperties.source as CellSource | undefined) && filled) {
                 TD.classList.add("cell-linked");
             }
             // Where the partner is, marked before the debater types into the

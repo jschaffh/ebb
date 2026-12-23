@@ -52,6 +52,9 @@ const MAX_HANDSHAKE: u64 = 64 * 1024;
 /// the caller sees its own timeout instead of our error body.
 const RENDERER_TIMEOUT: Duration = Duration::from_millis(2500);
 const OUTBOUND_TIMEOUT: Duration = Duration::from_millis(3000);
+/// Reading a long Word file takes CardMirror a while the first time, and it
+/// gives up on one a second before this.
+const OUTLINE_TIMEOUT: Duration = Duration::from_secs(15);
 /// How often ebb looks for a running CardMirror, which bounds how long a
 /// CardMirror launch waits before it can reach ebb.
 const PEER_POLL: Duration = Duration::from_secs(5);
@@ -448,39 +451,67 @@ fn read_peer() -> Option<(Json, Option<Peer>)> {
     Some((identity, session))
 }
 
-fn post(path: &str, body: &Json) -> Result<Json, String> {
+fn running_peer() -> Result<Peer, String> {
     let (_, session) = read_peer().ok_or("not-registered")?;
-    let peer = session.ok_or("not-running")?;
-    let sent = ureq::post(format!("http://127.0.0.1:{}{path}", peer.port))
-        .config()
+    Ok(session.ok_or("not-running")?)
+}
+
+fn post(path: &str, body: &Json) -> Result<Json, String> {
+    post_within(path, body, OUTBOUND_TIMEOUT)
+}
+
+fn post_within(path: &str, body: &Json, timeout: Duration) -> Result<Json, String> {
+    let (_, text) = send(&running_peer()?, "POST", path, body.to_string(), timeout)?;
+    parsed(&text)
+}
+
+fn parsed(text: &str) -> Result<Json, String> {
+    serde_json::from_str(text).map_err(|_| "bad-response".to_string())
+}
+
+/// One call to CardMirror, answered with the status and the text of its reply.
+fn send(
+    peer: &Peer,
+    method: &str,
+    path: &str,
+    body: String,
+    timeout: Duration,
+) -> Result<(u16, String), String> {
+    let request = ureq::http::Request::builder()
+        .method(method)
+        .uri(format!("http://127.0.0.1:{}{path}", peer.port))
+        .header("Content-Type", "application/json")
+        .header("X-Bridge-Token", &peer.token)
+        .header(APP_ID_HEADER, APP_ID)
+        .body(body)
+        .map_err(|_| "bad-response".to_string())?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
         // A rejected request still carries CardMirror's JSON body, which the
         // caller is entitled to see, so a 4xx has to stay a response here
         // rather than an error that drops it.
         .http_status_as_error(false)
-        .timeout_global(Some(OUTBOUND_TIMEOUT))
+        .timeout_global(Some(timeout))
         .build()
-        .header("Content-Type", "application/json")
-        .header("X-Bridge-Token", &peer.token)
-        .header(APP_ID_HEADER, APP_ID)
-        .send(body.to_string());
-    let text = match sent {
-        Ok(mut response) => response.body_mut().read_to_string(),
-        Err(error) => {
-            // A refused connect means the session file outlived the process;
-            // a stalled or deadlined socket means the process is wedged.
-            return Err(match error {
-                ureq::Error::Io(io) if io.kind() == std::io::ErrorKind::ConnectionRefused => {
-                    "not-running"
-                }
-                ureq::Error::ConnectionFailed | ureq::Error::HostNotFound => "not-running",
-                ureq::Error::Timeout(_) | ureq::Error::Io(_) => "timeout",
-                _ => "bad-response",
-            }
-            .to_string());
+        .into();
+    match agent.run(request) {
+        Ok(mut response) => {
+            let status = response.status().as_u16();
+            let text = response.body_mut().read_to_string();
+            text.map(|text| (status, text))
+                .map_err(|_| "bad-response".to_string())
         }
-    };
-    let text = text.map_err(|_| "bad-response".to_string())?;
-    serde_json::from_str(&text).map_err(|_| "bad-response".to_string())
+        // A refused connect means the session file outlived the process;
+        // a stalled or deadlined socket means the process is wedged.
+        Err(error) => Err(match error {
+            ureq::Error::Io(io) if io.kind() == std::io::ErrorKind::ConnectionRefused => {
+                "not-running"
+            }
+            ureq::Error::ConnectionFailed | ureq::Error::HostNotFound => "not-running",
+            ureq::Error::Timeout(_) | ureq::Error::Io(_) => "timeout",
+            _ => "bad-response",
+        }
+        .to_string()),
+    }
 }
 
 #[tauri::command(async)]
@@ -542,6 +573,70 @@ pub async fn cardmirror_replace(source: String, text: String) -> Result<Json, St
 #[tauri::command]
 pub async fn cardmirror_insert_after(source: String, text: String) -> Result<Json, String> {
     push_off_thread("/insert-after", source, text).await
+}
+
+// --- Live routes ---------------------------------------------------------------
+
+/// What a CardMirror said it can do, and the run of it that said so.
+struct Greeting {
+    port: u16,
+    token: String,
+    answer: Json,
+}
+
+/// The last CardMirror greeted. One that does not have the live routes is asked
+/// once and then left alone, however often the file panel is opened. Held while
+/// asking, so two windows opening at once ask once between them.
+static GREETED: Mutex<Option<Greeting>> = Mutex::new(None);
+
+fn greet(peer: &Peer) -> Result<Json, String> {
+    let mut greeted = GREETED.lock();
+    if let Some(known) = greeted.as_ref() {
+        // The token is new on every launch, so another one is another run.
+        if known.port == peer.port && known.token == peer.token {
+            return Ok(known.answer.clone());
+        }
+    }
+    let (status, text) = send(
+        peer,
+        "GET",
+        "/live/v1/hello",
+        String::new(),
+        OUTBOUND_TIMEOUT,
+    )?;
+    let answer = match status {
+        200 => parsed(&text)?,
+        404 => fail("no-route"),
+        // Anything else is about this moment and not about this CardMirror.
+        _ => return Ok(parsed(&text).unwrap_or_else(|_| fail("internal"))),
+    };
+    *greeted = Some(Greeting {
+        port: peer.port,
+        token: peer.token.clone(),
+        answer: answer.clone(),
+    });
+    Ok(answer)
+}
+
+/// One call to a live route. The routes are named here rather than taken from
+/// the webview, so it cannot be used to reach any other.
+fn live(route: &str, body: &Json) -> Result<Json, String> {
+    match route {
+        "hello" => greet(&running_peer()?),
+        "files" => post_within("/live/v1/files", body, OUTBOUND_TIMEOUT),
+        "outline" => post_within("/live/v1/outline", body, OUTLINE_TIMEOUT),
+        _ => Err("unsupported".into()),
+    }
+}
+
+/// The routes only a CardMirror fork has: what it can do, the debater's files,
+/// and the headings in one. On a blocking thread for the reason the pushes are,
+/// and an outline can hold it for fifteen seconds.
+#[tauri::command]
+pub async fn cardmirror_live(route: String, body: Json) -> Result<Json, String> {
+    tauri::async_runtime::spawn_blocking(move || live(&route, &body))
+        .await
+        .map_err(|_| "bad-response".to_string())?
 }
 
 // --- Startup -------------------------------------------------------------------
@@ -1301,6 +1396,97 @@ mod tests {
             json!({ "source": "cmsrc1above", "text": "arg four" }),
             "the neighbour's token addresses the place the line belongs"
         );
+
+        std::env::remove_var("CARDMIRROR_BRIDGE_DIR");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn ask_live(route: &str, body: Json) -> Result<Json, String> {
+        tauri::async_runtime::block_on(cardmirror_live(route.into(), body))
+    }
+
+    /// The live routes are a fork's, and the usual CardMirror is not to be asked
+    /// for them over and over: it gets one hello for as long as it runs, however
+    /// often the file panel looks, and a CardMirror started since gets its own.
+    #[test]
+    fn each_run_of_cardmirror_is_greeted_once_and_only_known_routes_are_called() {
+        let _guard = ENV_LOCK.lock();
+        let dir = scratch_dir("live");
+        std::env::set_var("CARDMIRROR_BRIDGE_DIR", &dir);
+        *GREETED.lock() = None;
+        assert_eq!(ask_live("hello", json!({})), Err("not-registered".into()));
+
+        let server = tiny_http::Server::http(("127.0.0.1", 0)).expect("ephemeral port");
+        let peer_port = server.server_addr().to_ip().expect("ip listener").port();
+        let log: Arc<Mutex<Vec<String>>> = Arc::default();
+        let reply: Arc<Mutex<Reply>> = Arc::new(Mutex::new((404, fail("not-found"))));
+        let (seen, scripted) = (log.clone(), reply.clone());
+        std::thread::spawn(move || {
+            for mut request in server.incoming_requests() {
+                let mut body = String::new();
+                let _ = request.as_reader().read_to_string(&mut body);
+                let app = request
+                    .headers()
+                    .iter()
+                    .find(|header| header.field.equiv(APP_ID_HEADER))
+                    .map(|header| header.value.as_str().to_string());
+                assert_eq!(app.as_deref(), Some(APP_ID));
+                seen.lock()
+                    .push(format!("{} {} {body}", request.method(), request.url()));
+                let (status, body) = scripted.lock().clone();
+                let _ = request.respond(json_response(status, &body));
+            }
+        });
+        create_dir_private(&dir).unwrap();
+        let run = |token: &str| {
+            let session = json!({ "port": peer_port, "token": token, "pid": 1 });
+            write_private_json(&dir.join("cardmirror.session.json"), &session).unwrap();
+        };
+        write_private_json(
+            &dir.join("cardmirror.json"),
+            &json!({ "app": "cardmirror" }),
+        )
+        .unwrap();
+        run("first");
+        let calls = || std::mem::take(&mut *log.lock());
+
+        // The usual CardMirror, which has no such route.
+        for _ in 0..3 {
+            assert_eq!(ask_live("hello", json!({})), Ok(fail("no-route")));
+        }
+        assert_eq!(
+            calls(),
+            ["GET /live/v1/hello "],
+            "asked once, remembered since"
+        );
+
+        // One that is not ready yet is asked again.
+        run("second");
+        *reply.lock() = (500, fail("internal"));
+        assert_eq!(ask_live("hello", json!({})), Ok(fail("internal")));
+        let fork = json!({ "ok": true, "live": 1, "features": ["sync", "files"] });
+        *reply.lock() = (200, fork.clone());
+        assert_eq!(ask_live("hello", json!({})), Ok(fork.clone()));
+        assert_eq!(ask_live("hello", json!({})), Ok(fork));
+        assert_eq!(calls().len(), 2);
+
+        let files = json!({ "ok": true, "files": [] });
+        *reply.lock() = (200, files.clone());
+        let query = json!({ "query": "heg", "limit": 50 });
+        assert_eq!(ask_live("files", query.clone()), Ok(files.clone()));
+        assert_eq!(ask_live("outline", json!({ "file": "f" })), Ok(files));
+        assert_eq!(
+            calls(),
+            [
+                format!("POST /live/v1/files {query}"),
+                r#"POST /live/v1/outline {"file":"f"}"#.into(),
+            ]
+        );
+
+        for route in ["apply", "../replace", "/jump", ""] {
+            assert_eq!(ask_live(route, json!({})), Err("unsupported".into()));
+        }
+        assert!(calls().is_empty());
 
         std::env::remove_var("CARDMIRROR_BRIDGE_DIR");
         let _ = std::fs::remove_dir_all(&dir);

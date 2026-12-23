@@ -136,6 +136,7 @@ pub fn run() {
             bridge::cardmirror_insert,
             bridge::cardmirror_insert_after,
             bridge::cardmirror_jump,
+            bridge::cardmirror_live,
             bridge::cardmirror_replace,
             collab::collab_claim,
             collab::collab_close,

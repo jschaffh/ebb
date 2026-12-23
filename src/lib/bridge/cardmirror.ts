@@ -44,7 +44,11 @@ const FAILURES: Record<string, BridgeFailure> = {
     unsupported: "unsupported",
 };
 
-async function call<T>(command: string, args?: Record<string, unknown>): Promise<BridgeCall<T>> {
+/** Calls one of the host's CardMirror commands. */
+export async function call<T>(
+    command: string,
+    args?: Record<string, unknown>,
+): Promise<BridgeCall<T>> {
     if (!isDesktop()) return { ok: false, error: "unsupported" };
     try {
         // Tauri's api package only exists inside the desktop shell; a static

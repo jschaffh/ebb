@@ -20,7 +20,7 @@ import {
 } from "@/lib/collab/undoRebase";
 import type { CellMeta } from "@/lib/model/flow";
 
-import { readMarks, writeMarks } from "./cellMarks";
+import { changeMarks, differingKeys, readMarks, writeMarks } from "./cellMarks";
 import type { CellGrid } from "./cellShift";
 import { gridCol } from "./colSpace";
 
@@ -97,15 +97,6 @@ function applyClasses(grid: CellGrid, cols: number[], entries: MarkEntry[]): voi
     for (const [r, c, marks] of entries) writeMarks(grid, r, gridCol(c), marks);
 }
 
-const markOf = (marks: CellMeta | undefined, key: string) =>
-    (marks as Record<string, unknown> | undefined)?.[key];
-
-/** The keys two sets of marks disagree on. */
-function differingKeys(a: CellMeta | undefined, b: CellMeta | undefined): string[] {
-    const keys = new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]);
-    return [...keys].filter((key) => markOf(a, key) !== markOf(b, key));
-}
-
 /** The cells two snapshots disagree on, top to bottom. */
 function differingCells(from: MarkEntry[], to: MarkEntry[]): [row: number, col: number][] {
     const key = (row: number, col: number) => `${row},${col}`;
@@ -131,12 +122,7 @@ function restore(
     if (snap.marksOnly) {
         to.forEach(([row, col, target], index) => {
             const marks = readMarks(grid, row, gridCol(col));
-            for (const key of differingKeys(from[index][2], target)) {
-                delete marks[key as keyof CellMeta];
-                const value = markOf(target, key);
-                if (value !== undefined) Object.assign(marks, { [key]: value });
-            }
-            writeMarks(grid, row, gridCol(col), marks);
+            writeMarks(grid, row, gridCol(col), changeMarks(marks, from[index][2], target));
         });
     } else {
         applyClasses(grid, snap.cols, to);
@@ -173,19 +159,33 @@ export function attachMetaUndo(snap: MetaSnapshot): void {
     lastPushed = null;
 }
 
+/** Pushes an action of ebb's own. Whether it went on: an open move refuses it. */
+function pushStep(grid: UndoGrid, action: () => object): boolean {
+    const plugin = grid.getPlugin?.("undoRedo") as
+        | { done(action: () => object, source?: string): void }
+        | undefined;
+    let pushed = false;
+    plugin?.done(() => {
+        pushed = true;
+        return action();
+    });
+    return pushed;
+}
+
+/** Pushes a step that puts everything back by itself, marks included. */
+export function pushOwnUndo(grid: UndoGrid, action: object): void {
+    // Nothing is to be attached to it, by this call or by the next write's.
+    if (pushStep(grid, () => action)) lastPushed = null;
+}
+
 /**
  * Makes a change of marks one undo step. Handsontable records text alone, so a
  * change that writes none pushes an action of ebb's own for the snapshot to
  * bind to. Call it once the marks are on the grid.
  */
 export function pushMarksUndo(grid: UndoGrid, changes: readonly MarkChange[]): void {
-    const plugin = grid.getPlugin?.("undoRedo") as
-        | { done(action: () => object, source?: string): void }
-        | undefined;
-    if (!plugin || changes.length === 0) return;
-    let pushed = false;
-    plugin.done(() => {
-        pushed = true;
+    if (changes.length === 0) return;
+    const pushed = pushStep(grid, () => {
         // The cursor goes back to the change, as it does for a change of text.
         const show = function (
             this: UndoAction,

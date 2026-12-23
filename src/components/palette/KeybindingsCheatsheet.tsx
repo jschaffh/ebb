@@ -47,11 +47,12 @@ const FIXED_GROUPS: { label: string; rows: { chord: string; label: string }[] }[
     {
         label: "Move mode (fixed)",
         rows: [
-            { chord: "Up / Down", label: "Nudge cells one row" },
+            { chord: "Up / Down", label: "Nudge cells one row, or a block to its next place" },
             {
                 chord: isMacPlatform() ? "Cmd+Up / Down" : "Ctrl+Up / Down",
-                label: "Nudge to next filled cell",
+                label: "Nudge to next filled cell, or a block to the next argument",
             },
+            { chord: "Left / Right", label: "Take a block to another speech" },
             { chord: "Enter", label: "Commit move" },
             { chord: "Esc", label: "Cancel move" },
         ],

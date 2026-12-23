@@ -50,6 +50,11 @@ export interface CellMeta {
     id?: string;
     /** The `id` of the argument this cell answers. */
     replyTo?: string;
+    /**
+     * Shared by every cell of one block, so its heading takes its cards along.
+     * What sits between two of them is in the block too, named or not.
+     */
+    block?: string;
     /** Reserved, and never written: a row number goes wrong when rows move. */
     answers?: { sheetId: string; row: number; col: number };
     /** Provenance for text handed in by another app; absent for typed cells. */

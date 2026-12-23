@@ -13,6 +13,8 @@ export interface HotContext {
 }
 
 const contexts = new WeakMap<Handsontable, HotContext>();
+/** The grids on screen, which is one, or two in split view. */
+const mounted = new Set<Handsontable>();
 let active: Handsontable | null = null;
 let onMutated: (() => void) | null = null;
 let activeSheetId: string | null = null;
@@ -26,6 +28,21 @@ export function registerHot(
     spacers: number,
 ): void {
     contexts.set(hot, { mutated, sheetId, spacers });
+    mounted.add(hot);
+}
+
+/** Lets go of a grid whose pane went away. */
+export function forgetHot(hot: Handsontable): void {
+    mounted.delete(hot);
+}
+
+/** The grid showing a sheet, or null when no pane is. */
+export function gridShowing(sheetId: string): { hot: Handsontable; context: HotContext } | null {
+    for (const hot of mounted) {
+        const context = contexts.get(hot);
+        if (context?.sheetId === sheetId && !hot.isDestroyed) return { hot, context };
+    }
+    return null;
 }
 
 /** Returns the context belonging to `hot`, independently of keyboard focus. */

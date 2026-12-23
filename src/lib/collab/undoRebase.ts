@@ -30,9 +30,16 @@ export interface UndoAction {
  */
 export const MARKS_ACTION = "ebb_marks";
 
+/**
+ * The step ebb pushes for a piece moved across the flow. It carries no rows
+ * here, because it finds its own again when it runs.
+ */
+export const PIECE_ACTION = "ebb_piece";
+
 /** The shapes whose row indices this build knows how to correct. */
 const REBASEABLE: Record<string, true> = {
     [MARKS_ACTION]: true,
+    [PIECE_ACTION]: true,
     change: true,
     insert_row: true,
     remove_row: true,

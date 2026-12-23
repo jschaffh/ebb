@@ -53,6 +53,29 @@ function metaFor(item: FlowItem, docTitle: string): CellMeta {
     return meta;
 }
 
+/**
+ * Names each block that came with cards under it, so the flow can move it as
+ * one. A block runs to the next heading, whatever that heads.
+ */
+function nameBlocks(cells: readonly PlannedCell[]): void {
+    let block: PlannedCell[] = [];
+    const close = () => {
+        if (block.length > 1) {
+            const name = crypto.randomUUID();
+            for (const cell of block) cell.meta.block = name;
+        }
+        block = [];
+    };
+    for (const cell of cells) {
+        const { kind } = cell.meta;
+        if (kind && HEADING_KINDS[kind]) {
+            close();
+            if (kind === "block") block = [cell];
+        } else if (block.length > 0 && cell.text !== "") block.push(cell);
+    }
+    close();
+}
+
 /** The empty separator cells a send leaves below it, as the send asked. */
 function spacerCells(space: number): PlannedCell[] {
     return Array.from({ length: space }, () => ({ text: "", meta: {} }));
@@ -114,5 +137,6 @@ export function planFlowWrite(
         }
         cells.push({ text: item.text, meta: metaFor(item, docTitle) });
     }
+    nameBlocks(cells);
     return [...cells, ...spacerCells(space)];
 }

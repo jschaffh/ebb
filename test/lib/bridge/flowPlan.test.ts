@@ -170,6 +170,40 @@ describe("planFlowWrite with argument spacing", () => {
         ]);
     });
 
+    it("names each block, so its heading and its cards move as one", () => {
+        const cells = planFlowWrite(
+            [
+                item("tag", "Loose card"),
+                item("block", "Cap K"),
+                item("tag", "Perm solves"),
+                item("analytic", "No link"),
+                item("block", "Framework"),
+                item("tag", "Fairness"),
+                item("hat", "Case"),
+                item("tag", "Solvency"),
+                item("block", "Nothing under it"),
+            ],
+            "column",
+            "AT - Cap K",
+            0,
+            true,
+        );
+
+        const names = Object.fromEntries(
+            cells.filter((c) => c.text).map((c) => [c.text, c.meta.block]),
+        );
+        expect(names["Cap K"]).toBeTruthy();
+        expect(names["Perm solves"]).toBe(names["Cap K"]);
+        expect(names["No link"]).toBe(names["Cap K"]);
+        expect(names["Framework"]).toBeTruthy();
+        expect(names["Framework"]).not.toBe(names["Cap K"]);
+        expect(names["Fairness"]).toBe(names["Framework"]);
+        for (const loose of ["Loose card", "Case", "Solvency", "Nothing under it"]) {
+            expect(names[loose], loose).toBeUndefined();
+        }
+        expect(cells.filter((c) => !c.text).every((c) => c.meta.block === undefined)).toBe(true);
+    });
+
     it("keeps intervening headings with the argument they introduce", () => {
         const cells = planFlowWrite(
             [item("tag", "First card"), item("block", "Next block"), item("tag", "Second card")],

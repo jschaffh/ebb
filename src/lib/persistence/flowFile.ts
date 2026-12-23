@@ -151,6 +151,7 @@ function checkCellMeta(value: unknown, path: string): void {
     }
     optStr(m.id, `${path}.id`);
     optStr(m.replyTo, `${path}.replyTo`);
+    optStr(m.block, `${path}.block`);
     if (!optional(m.answers)) {
         const a = obj(m.answers, `${path}.answers`);
         str(a.sheetId, `${path}.answers.sheetId`);

@@ -8,12 +8,13 @@
  */
 
 import type Handsontable from "handsontable";
+import type { CellRange } from "handsontable";
 import { toast } from "sonner";
 
 import { runJumpToSource, runSendToDoc } from "@/lib/bridge/commands";
 import { recordOp } from "@/lib/collab/replica";
 import { argMarkerLength, formatArgMarker, nextArgNumber } from "@/lib/grid/argNumber";
-import { writeMarks } from "@/lib/grid/cellMarks";
+import { readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import { insertCell as insertCellChanges } from "@/lib/grid/cellShift";
 import { gridCol, modelCol, toGridCol, toModelCol, type GridCol } from "@/lib/grid/colSpace";
 import { extendRun, extensionRequiredRows, nextSameSideColumn } from "@/lib/grid/extendCells";
@@ -29,6 +30,7 @@ import {
 } from "@/lib/grid/hotInstance";
 import { attachMetaUndo, snapshotClasses, type MarkEntry } from "@/lib/grid/metaUndo";
 import { beginMove } from "@/lib/grid/moveSession";
+import { pickUp } from "@/lib/grid/pieceInHand";
 import { STRUCTURED_WRITE } from "@/lib/grid/staleSource";
 import { moveSheetRange, sheetRangeIds, sortedSheets, type CellMeta } from "@/lib/model/flow";
 import { askToShare } from "@/lib/store/useCollabConsent";
@@ -329,10 +331,32 @@ export function runExtend(grid = getActiveHot()): void {
     grid.selectCells([[top.row, targetCol, bottom.row, targetCol]]);
 }
 
+/** Picks up the block or the card under the cursor. Answers whether it is in one. */
+function pickUpBlock(hot: Handsontable, sheetId: string, range: CellRange): boolean {
+    const { row, col } = range.highlight;
+    if (row === null || col === null || row < 0 || col < 0) return false;
+    const spacers = getActiveSpacers();
+    const at = toModelCol(gridCol(col), spacers);
+    if (at === null || !readMarks(hot, row, gridCol(col)).block) return false;
+    const { row: startRow, col: startCol } = range.getTopLeftCorner();
+    const { row: endRow, col: endCol } = range.getBottomRightCorner();
+    const selected = {
+        startRow: startRow!,
+        endRow: endRow!,
+        startCol: startCol! - spacers,
+        endCol: endCol! - spacers,
+    };
+    if (pickUp(sheetId, row, at, [selected], "keys")) hot.render();
+    return true;
+}
+
 /**
  * Opens the modal move session over the selection's bounding rectangle. From
  * here `HotGrid`'s beforeKeyDown owns Up, Down, Enter, and Esc until the
  * session closes.
+ *
+ * A cell in a block is picked up instead, as a drag would pick it up, so the
+ * block lands as a block and the rest of the flow makes room for it.
  */
 function startMove(): void {
     const hot = getActiveHot();
@@ -341,6 +365,8 @@ function startMove(): void {
     const tl = sel.getTopLeftCorner();
     const br = sel.getBottomRightCorner();
     if (tl.row == null || tl.col == null || br.row == null || br.col == null) return;
+    const sheetId = getActiveSheetId();
+    if (sheetId && pickUpBlock(hot, sheetId, sel)) return;
     beginMove(hot, { startRow: tl.row, endRow: br.row, startCol: tl.col, endCol: br.col });
     hot.render();
 }

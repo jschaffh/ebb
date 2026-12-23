@@ -371,6 +371,7 @@ function SheetChip({
                 onDoubleClick={onStartRename}
                 aria-current={active ? "true" : undefined}
                 data-testid={`sheet-${sheet.id}`}
+                data-sheet-id={sheet.id}
                 data-selected={selected ? "true" : undefined}
                 className={cn(
                     // Every state shares one weight and one box, so switching

@@ -47,6 +47,7 @@ const EVERY: Required<Omit<CellMeta, "answers">> = {
     kind: "analytic",
     id: "argument-1",
     replyTo: "argument-0",
+    block: "block-1",
     source: SRC,
 };
 

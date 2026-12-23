@@ -146,7 +146,7 @@ describe("parseFlowFile", () => {
         const meta: Record<string, CellMeta> = {
             "0,0": { starred: true, impact: true, dropped: true, id: "a1" },
             "0,1": { kind: "analytic", replyTo: "a1" },
-            "1,1": { kind: "block" },
+            "1,1": { kind: "block", block: "b1" },
         };
         round.sheets[1].data = [["No impact", "It turns case"]];
         round.sheets[1].meta = meta;
@@ -161,6 +161,7 @@ describe("parseFlowFile", () => {
         ["kind", "card", /kind is not/],
         ["id", 7, /id is not a string/],
         ["replyTo", { row: 1 }, /replyTo is not a string/],
+        ["block", true, /block is not a string/],
     ])("refuses a %s of the wrong shape", (key, value, message) => {
         const [cx, flow] = makeFlowRound({}).sheets;
         const sheets = [cx, { ...flow, meta: { "0,0": { [key]: value } } }];

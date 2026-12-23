@@ -37,6 +37,9 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Fixed
 
+- **A row inserted low on a sheet no longer shifts a partner's short columns.**
+  In a shared round, inserting a row below the last cell of a column moved
+  that column's cells down on your partner's screen and not on yours.
 - **Alt shortcuts no longer open the cell under them.** Alt+[, Alt+], Alt+H,
   Alt+L and Alt+\ each opened the selected cell for editing as well as doing
   their own job. With append mode off that editor was empty, so moving to

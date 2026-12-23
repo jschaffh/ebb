@@ -105,6 +105,28 @@ describe("applyOp", () => {
         ]);
     });
 
+    it("keeps a short column where it was when a row opens below its end", () => {
+        const { doc, round, sheetId, ctx } = fixture();
+        // Typed rather than seeded: the ranks a column grows by are the ones an
+        // insert with no neighbor of its own would otherwise land among.
+        const typed = ["one", "two", "three"].map((text, i): CollabOp => ({
+            kind: "cellText",
+            sheetId,
+            col: 0,
+            row: 2 + i,
+            text,
+        }));
+        const deep: CollabOp = { kind: "cellText", sheetId, col: 1, row: 9, text: "deep" };
+        const before = run(doc, ctx, [...typed, deep]);
+        const column = (d: CollabDoc) => grid(d, round, sheetId).map((row) => row[0]);
+        const was = column(before).slice(0, 5);
+
+        const next = applyOp(before, { kind: "insertRow", sheetId, row: 8 }, ctx);
+
+        expect(column(next).slice(0, 5)).toEqual(was);
+        expect(grid(next, round, sheetId)[10][1]).toBe("deep");
+    });
+
     it("removes a row across every column", () => {
         const { doc, round, sheetId, ctx } = fixture();
         const next = applyOp(doc, { kind: "removeRow", sheetId, row: 0 }, ctx);

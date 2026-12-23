@@ -10,9 +10,10 @@
  * (see `beforeUndoStackChange`), which is what makes the live preview free.
  */
 
+import { writeMarks } from "./cellMarks";
 import { moveBlock, type CellChange, type CellGrid } from "./cellShift";
 import { gridCol, type GridCol } from "./colSpace";
-import { attachMetaUndo, snapshotClasses, type ClassEntry } from "./metaUndo";
+import { attachMetaUndo, snapshotClasses, type MarkEntry } from "./metaUndo";
 import { STRUCTURED_WRITE } from "./staleSource";
 
 /** `CellGrid` plus the write the session applies. The live grid satisfies it. */
@@ -41,7 +42,7 @@ interface Session extends MoveBlockView {
     origin: number;
     /** Full columns, in `cols` order. Cheap, and immune to span off-by-ones. */
     data: (string | null)[][];
-    classes: ClassEntry[];
+    marks: MarkEntry[];
 }
 
 let session: Session | null = null;
@@ -61,7 +62,7 @@ export function beginMove(grid: MoveGrid, range: MoveRange): void {
         data: cols.map((c) =>
             Array.from({ length: rows }, (_, r) => grid.getDataAtCell(r, c) as string | null),
         ),
-        classes: snapshotClasses(grid, cols),
+        marks: snapshotClasses(grid, cols),
     };
 }
 
@@ -105,14 +106,10 @@ function restoreEntryState(s: Session): void {
     s.cols.forEach((col, i) => {
         s.data[i].forEach((value, row) => {
             changes.push([row, col, value]);
-            s.grid.setCellMeta(row, col, "className", "");
-            s.grid.setCellMeta(row, col, "source", undefined);
+            writeMarks(s.grid, row, col, {});
         });
     });
-    for (const [row, col, cls, source] of s.classes) {
-        s.grid.setCellMeta(row, col, "className", cls);
-        s.grid.setCellMeta(row, col, "source", source);
-    }
+    for (const [row, col, marks] of s.marks) writeMarks(s.grid, row, gridCol(col), marks);
     s.grid.setDataAtCell(changes, STRUCTURED_WRITE);
 }
 
@@ -140,5 +137,5 @@ export function commitMove(): void {
     const changes: CellChange[] = [];
     for (const col of s.cols) changes.push(...moveBlock(s.grid, col, s.origin, s.height, delta));
     s.grid.setDataAtCell(changes, STRUCTURED_WRITE);
-    attachMetaUndo({ cols: s.cols, before: s.classes, after: snapshotClasses(s.grid, s.cols) });
+    attachMetaUndo({ cols: s.cols, before: s.marks, after: snapshotClasses(s.grid, s.cols) });
 }

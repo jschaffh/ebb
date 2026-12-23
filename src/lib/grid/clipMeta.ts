@@ -1,25 +1,22 @@
 /**
- * Decorations that travel with a copy. Handsontable's clipboard carries text
- * only, so a card copied or cut and pasted elsewhere would arrive bare. The
- * copied block's classes and provenance are held here, beside the text they
- * belong to, and a paste whose text is that same block lays them back down.
+ * Marks that travel with a copy. Handsontable's clipboard carries text only, so
+ * a card copied or cut and pasted elsewhere would arrive bare. The copied
+ * block's marks are held here, beside the text they belong to, and a paste
+ * whose text is that same block lays them back down.
  *
  * Text pasted from anywhere else does not match and pastes plain. The hold is
  * per window: the system clipboard never sees it.
  */
 
-import type { CellSource } from "@/lib/model/flow";
+import type { CellMeta } from "@/lib/model/flow";
 
+import { readMarks, writeMarks } from "./cellMarks";
 import type { CellGrid, PasteShift } from "./cellShift";
-
-interface HeldCell {
-    className: string;
-    source?: CellSource;
-}
+import { gridCol } from "./colSpace";
 
 interface Held {
     text: string[][];
-    cells: HeldCell[][];
+    cells: CellMeta[][];
 }
 
 /** Handsontable's copy range, as `beforeCopy` and `beforeCut` hand it out. */
@@ -37,8 +34,8 @@ const normalize = (data: readonly (readonly unknown[])[]) =>
     data.map((row) => row.map((v) => (v == null ? "" : String(v).replace(/\r\n?/g, "\n"))));
 
 /**
- * `beforeCopy` / `beforeCut`: holds the decorations of the copied block. A
- * multi-range copy has no single block to lay back down, so it holds nothing.
+ * `beforeCopy` / `beforeCut`: holds the marks of the copied block. A multi-range
+ * copy has no single block to lay back down, so it holds nothing.
  */
 export function holdClip(
     grid: CellGrid,
@@ -48,14 +45,10 @@ export function holdClip(
     held = null;
     if (ranges.length !== 1) return;
     const { startRow, startCol, endRow, endCol } = ranges[0];
-    const cells: HeldCell[][] = [];
+    const cells: CellMeta[][] = [];
     for (let r = startRow; r <= endRow; r++) {
-        const row: HeldCell[] = [];
-        for (let c = startCol; c <= endCol; c++) {
-            const meta = grid.getCellMeta(r, c);
-            const source = meta.source as CellSource | undefined;
-            row.push({ className: (meta.className ?? "") as string, ...(source && { source }) });
-        }
+        const row: CellMeta[] = [];
+        for (let c = startCol; c <= endCol; c++) row.push(readMarks(grid, r, gridCol(c)));
         cells.push(row);
     }
     held = { text: normalize(data), cells };
@@ -75,8 +68,8 @@ export function clipMatches(data: readonly (readonly unknown[])[]): boolean {
 }
 
 /**
- * Lays the held decorations over the pasted block at `at`, repeating them
- * across a selection larger than the block as the paste repeats its text.
+ * Lays the held marks over the pasted block at `at`, repeating them across a
+ * selection larger than the block as the paste repeats its text.
  * Read-only cells and cells past the grid's edge are left alone. Returns the
  * cells it wrote.
  */
@@ -90,9 +83,7 @@ export function applyClip(grid: CellGrid, at: PasteShift): [row: number, col: nu
         for (let c = at.col; c < cols; c++) {
             if ((grid.getCellMeta(r, c) as { readOnly?: boolean }).readOnly) continue;
             const line = cells[(r - at.row) % cells.length];
-            const cell = line[(c - at.col) % line.length];
-            grid.setCellMeta(r, c, "className", cell.className);
-            grid.setCellMeta(r, c, "source", cell.source);
+            writeMarks(grid, r, c, line[(c - at.col) % line.length]);
             touched.push([r, c]);
         }
     }

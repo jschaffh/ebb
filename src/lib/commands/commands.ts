@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { runJumpToSource, runSendToDoc } from "@/lib/bridge/commands";
 import { recordOp } from "@/lib/collab/replica";
 import { argMarkerLength, formatArgMarker, nextArgNumber } from "@/lib/grid/argNumber";
+import { writeMarks } from "@/lib/grid/cellMarks";
 import { insertCell as insertCellChanges } from "@/lib/grid/cellShift";
 import {
     BOLD_CLASS,
@@ -34,7 +35,7 @@ import {
     notifyGridMutated,
     textareaOf,
 } from "@/lib/grid/hotInstance";
-import { attachMetaUndo, snapshotClasses, type ClassEntry } from "@/lib/grid/metaUndo";
+import { attachMetaUndo, snapshotClasses, type MarkEntry } from "@/lib/grid/metaUndo";
 import { beginMove } from "@/lib/grid/moveSession";
 import { STRUCTURED_WRITE } from "@/lib/grid/staleSource";
 import { moveSheetRange, sheetRangeIds, sortedSheets, type CellMeta } from "@/lib/model/flow";
@@ -234,15 +235,9 @@ function runNumberArg(from: "own" | "previous" = "own"): void {
     textareaOf(editor)?.setSelectionRange(pos, pos);
 }
 
-function restoreExtensionMeta(grid: Handsontable, targetCol: GridCol, entries: ClassEntry[]): void {
-    for (let row = 0; row < grid.countRows(); row++) {
-        grid.setCellMeta(row, targetCol, "className", "");
-        grid.setCellMeta(row, targetCol, "source", undefined);
-    }
-    for (const [row, col, className, source] of entries) {
-        grid.setCellMeta(row, col, "className", className);
-        grid.setCellMeta(row, col, "source", source);
-    }
+function restoreExtensionMeta(grid: Handsontable, targetCol: GridCol, entries: MarkEntry[]): void {
+    for (let row = 0; row < grid.countRows(); row++) writeMarks(grid, row, targetCol, {});
+    for (const [row, , marks] of entries) writeMarks(grid, row, targetCol, marks);
 }
 
 export function runExtend(grid = getActiveHot()): void {
@@ -308,7 +303,7 @@ export function runExtend(grid = getActiveHot()): void {
     const targetCol = toGridCol(modelCol(target), spacers);
     const height = bottom.row - top.row + 1;
     let redoMeta: { offset: number; meta: CellMeta }[] = [];
-    let before: ClassEntry[] | null = null;
+    let before: MarkEntry[] | null = null;
     try {
         const required = extensionRequiredRows(grid, targetCol, top.row, height);
         if (required > grid.countRows()) {

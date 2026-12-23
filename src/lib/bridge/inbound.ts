@@ -10,9 +10,9 @@
 
 import { recordOp } from "@/lib/collab/replica";
 import { openSpanOps } from "@/lib/collab/spanOps";
+import { writeMarks } from "@/lib/grid/cellMarks";
 import type { CellChange } from "@/lib/grid/cellShift";
 import { shiftSpan } from "@/lib/grid/cellShift";
-import { metaToClassName } from "@/lib/grid/codec";
 import { gridCol, toModelCol } from "@/lib/grid/colSpace";
 import { getActiveHot, getActiveSpacers, notifyGridMutated } from "@/lib/grid/hotInstance";
 import { attachMetaUndo, snapshotClasses } from "@/lib/grid/metaUndo";
@@ -73,12 +73,9 @@ function applyFlow(req: FlowRequest): BridgeReply {
         : [];
     cells.forEach((cell, i) => changes.push([row + i, col, cell.text]));
     hot.setDataAtCell(changes, STRUCTURED_WRITE);
-    // shiftSpan leaves the vacated cells' decorations stale, and every written
-    // cell gets its own anyway, so both keys are set unconditionally.
-    cells.forEach((cell, i) => {
-        hot.setCellMeta(row + i, col, "className", metaToClassName(cell.meta));
-        hot.setCellMeta(row + i, col, "source", cell.meta.source);
-    });
+    // shiftSpan leaves the vacated cells' marks stale, and every written cell
+    // gets its own anyway, so they are written even where a line has none.
+    cells.forEach((cell, i) => writeMarks(hot, row + i, col, cell.meta));
     attachMetaUndo({ cols: [col], before, after: snapshotClasses(hot, [col]) });
 
     // Land the cursor under the send so a second one stacks beneath the first.

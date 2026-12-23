@@ -17,16 +17,14 @@ import {
     type StructuralChange,
     type UndoAction,
 } from "@/lib/collab/undoRebase";
-import type { CellSource } from "@/lib/model/flow";
+import type { CellMeta } from "@/lib/model/flow";
 
+import { readMarks, writeMarks } from "./cellMarks";
 import type { CellGrid } from "./cellShift";
+import { gridCol } from "./colSpace";
 
-/**
- * One cell worth of carried meta: row, column, its full className string, and
- * its provenance when it has any. The fourth slot is left off rather than set
- * undefined, so a plain decoration snapshot stays a 3-tuple.
- */
-export type ClassEntry = [row: number, col: number, className: string, source?: CellSource];
+/** One cell worth of carried meta: where it is, and every mark it holds. */
+export type MarkEntry = [row: number, col: number, marks: CellMeta];
 
 export interface MetaUndoEffects {
     col: number;
@@ -41,8 +39,8 @@ export interface MetaUndoEffects {
 export interface MetaSnapshot {
     /** The columns the snapshots cover; restoring clears these in full first. */
     cols: number[];
-    before: ClassEntry[];
-    after: ClassEntry[];
+    before: MarkEntry[];
+    after: MarkEntry[];
     effects?: MetaUndoEffects;
 }
 
@@ -57,32 +55,23 @@ let lastUndone: object | null = null;
 let lastUndoing: object | null = null;
 let lastRedoing: object | null = null;
 
-/** Records the decorated or sourced cells of `cols`, top to bottom. */
-export function snapshotClasses(grid: CellGrid, cols: number[]): ClassEntry[] {
-    const entries: ClassEntry[] = [];
+/** Records the marked cells of `cols`, top to bottom. */
+export function snapshotClasses(grid: CellGrid, cols: number[]): MarkEntry[] {
+    const entries: MarkEntry[] = [];
     for (let r = 0; r < grid.countRows(); r++) {
         for (const c of cols) {
-            const meta = grid.getCellMeta(r, c);
-            const cls = (meta.className ?? "") as string;
-            const source = meta.source as CellSource | undefined;
-            if (source) entries.push([r, c, cls, source]);
-            else if (cls) entries.push([r, c, cls]);
+            const marks = readMarks(grid, r, gridCol(c));
+            if (Object.keys(marks).length > 0) entries.push([r, c, marks]);
         }
     }
     return entries;
 }
 
-function applyClasses(grid: CellGrid, cols: number[], entries: ClassEntry[]): void {
+function applyClasses(grid: CellGrid, cols: number[], entries: MarkEntry[]): void {
     for (let r = 0; r < grid.countRows(); r++) {
-        for (const c of cols) {
-            grid.setCellMeta(r, c, "className", "");
-            grid.setCellMeta(r, c, "source", undefined);
-        }
+        for (const c of cols) writeMarks(grid, r, gridCol(c), {});
     }
-    for (const [r, c, cls, source] of entries) {
-        grid.setCellMeta(r, c, "className", cls);
-        if (source) grid.setCellMeta(r, c, "source", source);
-    }
+    for (const [r, c, marks] of entries) writeMarks(grid, r, gridCol(c), marks);
 }
 
 /**
@@ -162,13 +151,12 @@ export interface UndoPluginLike {
 }
 
 /** Shifts a decoration snapshot's rows the same way the text stack moved. */
-function rebaseEntries(entries: ClassEntry[], change: StructuralChange): ClassEntry[] | null {
-    const out: ClassEntry[] = [];
-    for (const entry of entries) {
-        const [row, col, className, source] = entry;
+function rebaseEntries(entries: MarkEntry[], change: StructuralChange): MarkEntry[] | null {
+    const out: MarkEntry[] = [];
+    for (const [row, col, marks] of entries) {
         const moved = rebaseRow(row, change, col);
         if (moved === null) return null;
-        out.push(source ? [moved, col, className, source] : [moved, col, className]);
+        out.push([moved, col, marks]);
     }
     return out;
 }
@@ -248,8 +236,8 @@ export function rebaseUndoStacks(
             const meta = rebasedMetas[index];
             const held = snapshots.get(action);
             if (meta && held) {
-                held.before = meta.before as ClassEntry[];
-                held.after = meta.after as ClassEntry[];
+                held.before = meta.before as MarkEntry[];
+                held.after = meta.after as MarkEntry[];
                 const effectRow = effectRows[index];
                 if (held.effects && effectRow !== undefined && effectRow !== null) {
                     held.effects.row = effectRow;

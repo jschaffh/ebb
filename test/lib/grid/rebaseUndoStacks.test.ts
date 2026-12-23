@@ -27,8 +27,8 @@ function withMeta(action: UndoAction, row: number, col = 0) {
     onUndoStackChange([], [action]);
     attachMetaUndo({
         cols: [col],
-        before: [[row, col, ""]],
-        after: [[row, col, "ebb-bold"]],
+        before: [[row, col, {}]],
+        after: [[row, col, { bold: true }]],
     });
     return action;
 }
@@ -111,8 +111,8 @@ describe("rebaseUndoStacks", () => {
         onUndoStackChange([], [action]);
         attachMetaUndo({
             cols: [0],
-            before: [[3, 0, ""]],
-            after: [[3, 0, "ebb-bold"]],
+            before: [[3, 0, {}]],
+            after: [[3, 0, { bold: true }]],
             effects: {
                 col: 0,
                 row: 3,

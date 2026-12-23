@@ -26,16 +26,10 @@ import { getReplica, recordOp } from "@/lib/collab/replica";
 import { rowOfIdentity, type CellRef } from "@/lib/collab/selection";
 import { openSpanOps, replaceSpanOps } from "@/lib/collab/spanOps";
 import { executeCommand } from "@/lib/commands/commands";
+import { readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import { shiftMetaDown, type PasteShift } from "@/lib/grid/cellShift";
 import { applyClip, clipMatches, holdClip, type CopyRange } from "@/lib/grid/clipMeta";
-import {
-    classNameToMeta,
-    EXTENDED_CLASS,
-    gridWidth,
-    metaToClassName,
-    padGrid,
-    trimGrid,
-} from "@/lib/grid/codec";
+import { EXTENDED_CLASS, gridWidth, padGrid, trimGrid } from "@/lib/grid/codec";
 import {
     gridCol,
     modelCol,
@@ -65,7 +59,7 @@ import {
     restoreMetaRedo,
     restoreMetaUndo,
     snapshotClasses,
-    type ClassEntry,
+    type MarkEntry,
     type UndoPluginLike,
 } from "@/lib/grid/metaUndo";
 import {
@@ -96,7 +90,7 @@ import { breakEmptiedLinks, REMOTE_WRITE, type GridChange } from "@/lib/grid/sta
 import { alignHeaderUnderZoom } from "@/lib/grid/zoomedHeader";
 import { effectiveKeymap } from "@/lib/keymap/effective";
 import { resolveCommand } from "@/lib/keymap/resolve";
-import type { CellMeta, CellSource, FlowSheet } from "@/lib/model/flow";
+import type { CellMeta, FlowSheet } from "@/lib/model/flow";
 import { textWordCount } from "@/lib/speechTime";
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { useFlowStore, ZOOM_STEP } from "@/lib/store/useFlowStore";
@@ -230,25 +224,17 @@ export function collectMeta(hot: Handsontable, spacers = 0): Record<string, Cell
     const meta: Record<string, CellMeta> = {};
     for (let r = 0; r < hot.countRows(); r++) {
         for (let c = spacers; c < hot.countCols(); c++) {
-            const cellMeta = hot.getCellMeta(r, c);
-            const m = classNameToMeta((cellMeta.className ?? "") as string);
+            const marks = readMarks(hot, r, gridCol(c));
             // A blank cell's provenance and extension arrow describe text that
             // is gone, so the save drops both. This is what retires a stale
             // claim a sheet carried in from before the emptying rule existed,
             // or one a partner's delete left in the replica.
             const text = hot.getDataAtCell(r, c);
-            const blank = text === null || text === undefined || text === "";
-            const source = blank ? undefined : (cellMeta.source as CellSource | undefined);
-            if (blank && m?.extended) {
-                delete m.extended;
-                if (Object.keys(m).length === 0) {
-                    if (source) meta[`${r},${c - spacers}`] = { source };
-                    continue;
-                }
+            if (text === null || text === undefined || text === "") {
+                delete marks.source;
+                delete marks.extended;
             }
-            const key = `${r},${c - spacers}`;
-            if (source) meta[key] = { ...m, source };
-            else if (m) meta[key] = m;
+            if (Object.keys(marks).length > 0) meta[`${r},${c - spacers}`] = marks;
         }
     }
     return meta;
@@ -283,16 +269,13 @@ export function applyMeta(
             if (prevSpacers === spacers && key in meta) continue;
             const [r, c] = key.split(",").map(Number);
             if (!Number.isFinite(r) || !Number.isFinite(c)) continue;
-            hot.setCellMeta(r, c + prevSpacers, "className", "");
-            hot.setCellMeta(r, c + prevSpacers, "source", undefined);
+            writeMarks(hot, r, gridCol(c + prevSpacers), {});
         }
     } else {
         for (let r = 0; r < hot.countRows(); r++) {
             for (let c = 0; c < hot.countCols(); c++) {
-                const cellMeta = hot.getCellMeta(r, c);
-                const cls = (cellMeta.className ?? "") as string;
-                if (cls && classNameToMeta(cls)) hot.setCellMeta(r, c, "className", "");
-                if (cellMeta.source) hot.setCellMeta(r, c, "source", undefined);
+                const at = gridCol(c);
+                if (Object.keys(readMarks(hot, r, at)).length > 0) writeMarks(hot, r, at, {});
             }
         }
     }
@@ -302,8 +285,7 @@ export function applyMeta(
         // skipped rather than turned into NaN coordinates.
         const [r, c] = key.split(",").map(Number);
         if (!Number.isFinite(r) || !Number.isFinite(c)) continue;
-        hot.setCellMeta(r, c + spacers, "className", metaToClassName(m));
-        hot.setCellMeta(r, c + spacers, "source", m.source);
+        writeMarks(hot, r, gridCol(c + spacers), m);
     }
 }
 
@@ -320,9 +302,7 @@ function writeRemotePatch(hot: Handsontable, patch: GridPatch, spacers: number):
         const short = patch.height - hot.countRows();
         if (short > 0) hot.alter("insert_row_below", hot.countRows() - 1, short, REMOTE_WRITE);
         for (const { row, col, meta } of patch.meta) {
-            const at = toGridCol(col, spacers);
-            hot.setCellMeta(row, at, "className", meta ? metaToClassName(meta) : "");
-            hot.setCellMeta(row, at, "source", meta?.source);
+            writeMarks(hot, row, toGridCol(col, spacers), meta ?? {});
         }
         hot.setDataAtCell(
             patch.writes.map(({ row, col, text }) => [row, toGridCol(col, spacers), text] as const),
@@ -1060,10 +1040,8 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 for (const [row, col] of cleared) {
                     const at = toModelCol(gridCol(col), lead);
                     if (at === null) continue;
-                    const left = classNameToMeta(
-                        (hot!.getCellMeta(row, col).className ?? "") as string,
-                    );
-                    recordOp({ kind: "cellMeta", sheetId: sid, col: at, row, meta: left ?? {} });
+                    const left = readMarks(hot!, row, gridCol(col));
+                    recordOp({ kind: "cellMeta", sheetId: sid, col: at, row, meta: left });
                 }
             }
             // A sourced cell the user rewrote goes back out to the document it
@@ -1155,7 +1133,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     // comes from the selection - the same place Handsontable reads it.
     const insertPaste = useFlowStore((s) => s.insertPaste);
     const pasteAt = useRef<{ shift: PasteShift; insert: boolean; clip: boolean } | null>(null);
-    const pasteClasses = useRef<ClassEntry[]>([]);
+    const pasteMarks = useRef<MarkEntry[]>([]);
 
     const beforeCopy = useCallback((data: unknown[][], coords: CopyRange[]) => {
         const hot = hotRef.current?.hotInstance;
@@ -1180,7 +1158,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 height: Math.max(data.length, br.row - tl.row + 1),
             };
             pasteAt.current = { shift, insert: insertPaste, clip };
-            pasteClasses.current = snapshotClasses(hot, pasteCols(hot, shift));
+            pasteMarks.current = snapshotClasses(hot, pasteCols(hot, shift));
             if (!insertPaste) return;
             // Said before Handsontable moves anything, so the text writes that
             // follow land on rows the replica has already opened. Said as ops,
@@ -1211,7 +1189,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         const cols = pasteCols(hot, shift);
         attachMetaUndo({
             cols,
-            before: pasteClasses.current,
+            before: pasteMarks.current,
             after: snapshotClasses(hot, cols),
         });
         hot.render();
@@ -1223,17 +1201,12 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             for (const [row, col] of laid) {
                 const at = toModelCol(gridCol(col), loadedSpacersRef.current);
                 if (at === null) continue;
-                const meta = hot.getCellMeta(row, col);
-                const source = meta.source as CellSource | undefined;
                 recordOp({
                     kind: "cellMeta",
                     sheetId: sid,
                     col: at,
                     row,
-                    meta: {
-                        ...classNameToMeta((meta.className ?? "") as string),
-                        ...(source && { source }),
-                    },
+                    meta: readMarks(hot, row, gridCol(col)),
                 });
             }
         }

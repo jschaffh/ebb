@@ -12,8 +12,11 @@
  * link. This matches CardMirror, where an edited linked copy stays linked.
  */
 
+import type { CellMeta } from "@/lib/model/flow";
+
+import { readMarks, writeMarks } from "./cellMarks";
 import type { CellGrid } from "./cellShift";
-import { CARD_CLASS, EXTENDED_CLASS } from "./codec";
+import { gridCol, type GridCol } from "./colSpace";
 import { attachMetaUndo, snapshotClasses } from "./metaUndo";
 
 /**
@@ -45,21 +48,10 @@ function isEmpty(value: unknown): boolean {
     return value === null || value === undefined || value === "";
 }
 
-function tokens(className: unknown): string[] {
-    return typeof className === "string" ? className.split(/\s+/).filter(Boolean) : [];
-}
-
-function hasToken(className: unknown, token: string): boolean {
-    return tokens(className).includes(token);
-}
-
-/** The marks that describe a cell's text, so they leave with it. */
-const TEXT_BOUND = [EXTENDED_CLASS, CARD_CLASS];
-
-function withoutTextBound(className: unknown): string {
-    return tokens(className)
-        .filter((t) => !TEXT_BOUND.includes(t))
-        .join(" ");
+/** What is left once the marks that describe a cell's text leave with it. */
+function withoutTextBound(marks: CellMeta): CellMeta {
+    const { source: _source, extended: _extended, card: _card, ...rest } = marks;
+    return rest;
 }
 
 /**
@@ -82,31 +74,22 @@ export function breakEmptiedLinks(
     changes: readonly GridChange[],
     clearDecorations = false,
 ): [row: number, col: number][] {
-    const hits: [row: number, col: number][] = [];
+    const hits: [row: number, col: GridCol, kept: CellMeta][] = [];
     for (const [row, prop, , newValue] of changes) {
         // A flow sheet holds array rows, so Handsontable's prop is the column.
         const col = Number(prop);
         if (!Number.isInteger(col) || !isEmpty(newValue)) continue;
-        const meta = grid.getCellMeta(row, col);
-        const textBound = TEXT_BOUND.some((token) => hasToken(meta.className, token));
-        if (meta.source || textBound || (clearDecorations && meta.className)) {
-            hits.push([row, col]);
+        const marks = readMarks(grid, row, gridCol(col));
+        const kept = clearDecorations ? {} : withoutTextBound(marks);
+        if (Object.keys(kept).length < Object.keys(marks).length) {
+            hits.push([row, gridCol(col), kept]);
         }
     }
-    if (hits.length === 0) return hits;
+    if (hits.length === 0) return [];
 
     const cols = [...new Set(hits.map(([, col]) => col))];
     const before = snapshotClasses(grid, cols);
-    for (const [row, col] of hits) {
-        const className = grid.getCellMeta(row, col).className;
-        grid.setCellMeta(
-            row,
-            col,
-            "className",
-            clearDecorations ? "" : withoutTextBound(className),
-        );
-        grid.setCellMeta(row, col, "source", undefined);
-    }
+    for (const [row, col, kept] of hits) writeMarks(grid, row, col, kept);
     attachMetaUndo({ cols, before, after: snapshotClasses(grid, cols) });
-    return hits;
+    return hits.map(([row, col]) => [row, col]);
 }

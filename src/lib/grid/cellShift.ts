@@ -1,7 +1,6 @@
 /**
  * Column-wise cell shifting: the one place that slides a run of cells up or
- * down a single column, carrying its text, its decoration class and its
- * provenance together.
+ * down a single column, carrying its text and its marks together.
  *
  * Three callers sit on `shiftSpan`: `insertCell` opens a hole, `shiftMetaDown`
  * chases a `shift_down` paste that Handsontable already applied to the text,
@@ -9,8 +8,9 @@
  * neighbors.
  */
 
-import type { CellSource } from "@/lib/model/flow";
+import type { CellMeta, CellSource } from "@/lib/model/flow";
 
+import { readMarks, writeMarks } from "./cellMarks";
 import { gridCol, type GridCol } from "./colSpace";
 
 /** A single `setDataAtCell` change tuple. */
@@ -46,17 +46,11 @@ export interface CellGrid {
 const dataAt = (grid: CellGrid, row: number, col: number) =>
     grid.getDataAtCell(row, col) as string | null;
 
-const classAt = (grid: CellGrid, row: number, col: number) =>
-    (grid.getCellMeta(row, col).className ?? "") as string;
-
-const sourceAt = (grid: CellGrid, row: number, col: number) =>
-    grid.getCellMeta(row, col).source as CellSource | undefined;
-
 /**
- * Slides rows `[start, end)` of `col` by `delta`, carrying decorations and
- * provenance with the text. Content whose target falls outside the grid is
- * dropped. Vacated cells keep their stale value; every caller either blanks
- * them or writes over them.
+ * Slides rows `[start, end)` of `col` by `delta`, carrying each cell's marks
+ * with its text. Content whose target falls outside the grid is dropped.
+ * Vacated cells keep their stale value; every caller either blanks them or
+ * writes over them.
  *
  * The read order follows the shift (descending when moving down, ascending when
  * moving up) so each read sees the pre-shift value even when source and target
@@ -81,8 +75,7 @@ export function shiftSpan(
         const target = r + delta;
         if (target < 0 || target >= rows) continue;
         if (!opts?.metaOnly) changes.push([target, col, dataAt(grid, r, col)]);
-        grid.setCellMeta(target, col, "className", classAt(grid, r, col));
-        grid.setCellMeta(target, col, "source", sourceAt(grid, r, col));
+        writeMarks(grid, target, col, readMarks(grid, r, col));
     }
     return changes;
 }
@@ -90,21 +83,19 @@ export function shiftSpan(
 /**
  * Opens a blank cell at `row`, pushing the rest of `col` down by one. The last
  * row's content falls off the bottom. The opened cell is bare: it inherits
- * neither the decoration nor the provenance of the text it displaced.
+ * none of the marks of the text it displaced.
  */
 export function insertCell(grid: CellGrid, row: number, col: GridCol): CellChange[] {
     const changes = shiftSpan(grid, col, row, grid.countRows() - 1, 1);
-    grid.setCellMeta(row, col, "className", "");
-    grid.setCellMeta(row, col, "source", undefined);
+    writeMarks(grid, row, col, {});
     changes.push([row, col, ""]);
     return changes;
 }
 
 /**
- * Moves each decoration class and provenance record in the pasted columns down
- * by `height`, leaving the pasted block bare. Meta pushed past the last row
- * falls off, as its text does. Columns outside the pasted block keep their
- * rows.
+ * Moves each cell's marks in the pasted columns down by `height`, leaving the
+ * pasted block bare. Marks pushed past the last row fall off, as their text
+ * does. Columns outside the pasted block keep their rows.
  *
  * Call this after the paste, once the grid has grown to hold the displaced rows.
  */
@@ -115,8 +106,7 @@ export function shiftMetaDown(grid: CellGrid, { row, col, width, height }: Paste
         const c = gridCol(col + i);
         shiftSpan(grid, c, row, rows, height, { metaOnly: true });
         for (let r = row; r < Math.min(row + height, rows); r++) {
-            grid.setCellMeta(r, c, "className", "");
-            grid.setCellMeta(r, c, "source", undefined);
+            writeMarks(grid, r, c, {});
         }
     }
 }
@@ -139,12 +129,10 @@ export function moveBlock(
 
     // Read the block before shiftSpan writes over any of it.
     const block: CellChange[] = [];
-    const classes: string[] = [];
-    const sources: (CellSource | undefined)[] = [];
+    const marks: CellMeta[] = [];
     for (let i = 0; i < height; i++) {
         block.push([blockStart + delta + i, col, dataAt(grid, blockStart + i, col)]);
-        classes.push(classAt(grid, blockStart + i, col));
-        sources.push(sourceAt(grid, blockStart + i, col));
+        marks.push(readMarks(grid, blockStart + i, col));
     }
 
     const passed =
@@ -153,8 +141,7 @@ export function moveBlock(
             : shiftSpan(grid, col, blockStart + delta, blockStart, height);
 
     for (let i = 0; i < height; i++) {
-        grid.setCellMeta(blockStart + delta + i, col, "className", classes[i]);
-        grid.setCellMeta(blockStart + delta + i, col, "source", sources[i]);
+        writeMarks(grid, blockStart + delta + i, col, marks[i]);
     }
     return [...passed, ...block];
 }

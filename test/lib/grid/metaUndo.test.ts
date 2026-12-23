@@ -139,7 +139,7 @@ describe("snapshotClasses", () => {
             setCellMeta: () => {},
         };
 
-        expect(snapshotClasses(grid, [0, 1])).toEqual([[1, 0, "flow-bold"]]);
+        expect(snapshotClasses(grid, [0, 1])).toEqual([[1, 0, { bold: true }]]);
     });
 
     it("records a sourced cell even when it carries no decoration", () => {
@@ -151,6 +151,6 @@ describe("snapshotClasses", () => {
             setCellMeta: () => {},
         };
 
-        expect(snapshotClasses(grid, [0])).toEqual([[1, 0, "", SRC]]);
+        expect(snapshotClasses(grid, [0])).toEqual([[1, 0, { source: SRC }]]);
     });
 });

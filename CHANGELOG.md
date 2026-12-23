@@ -17,6 +17,11 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Fixed
 
+- **A flow keeps saving after a cell is sent to CardMirror.** Sending a cell,
+  or pushing a new line into a document, linked it in a way the flow file
+  refused, so nothing in that flow was saved from then on, not even its
+  recovery copy. If a cell's marks ever cannot be saved, the flow is now saved
+  without them instead of not at all.
 - **Deleting a cell's text takes its card marker with it.** Emptying a cell
   marked as a card left the blue rule under a blank cell, which showed most
   after extending a card and then deleting the copy.

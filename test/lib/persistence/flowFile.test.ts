@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { makeFlowRound, type FlowRound } from "@/lib/model/flow";
+import { makeFlowRound, type CellMeta, type FlowRound } from "@/lib/model/flow";
 import {
     FLOW_FILE_VERSION,
     MAX_FLOW_TEXT_CHARS,
@@ -67,6 +67,31 @@ describe("serializeFlow", () => {
         expect(JSON.stringify(round).length).toBeLessThan(MAX_FLOW_TEXT_CHARS);
         expect(() => serializeFlow(round)).toThrow(/longer than/);
     }, 30_000);
+
+    it("leaves out one cell's marks rather than refusing the whole round", () => {
+        const round = makeFlowRound({});
+        round.sheets[1].data = [["no link", "extinction"]];
+        const badMarks = { bold: "yes" } as unknown as CellMeta;
+        round.sheets[1].meta = { "0,0": badMarks, "0,1": { bold: true, card: true } };
+
+        const reopened = parseFlowFile(serializeFlow(round));
+
+        expect(reopened.sheets[1].data).toEqual([["no link", "extinction"]]);
+        expect(reopened.sheets[1].meta).toEqual({ "0,1": { bold: true, card: true } });
+        // The round on screen is the debater's; only the file goes without.
+        expect(round.sheets[1].meta["0,0"]).toBe(badMarks);
+    });
+
+    it("leaves out marks filed under something that is not a cell", () => {
+        const round = makeFlowRound({});
+        round.sheets[1].data = [["no link"]];
+        round.sheets[1].meta = { banana: { bold: true }, "0,0": { card: true } };
+
+        const reopened = parseFlowFile(serializeFlow(round));
+
+        expect(reopened.sheets[1].data).toEqual([["no link"]]);
+        expect(reopened.sheets[1].meta).toEqual({ "0,0": { card: true } });
+    });
 });
 
 describe("parseFlowFile", () => {
@@ -95,6 +120,25 @@ describe("parseFlowFile", () => {
             [null, "turn"],
         ]);
         expect(reopened.sheets[1].meta["0,0"]).toEqual({ bold: true, card: true });
+    });
+
+    it("round-trips a source with no key, which is what a send leaves on a cell", () => {
+        const round = makeFlowRound({});
+        round.sheets[1].data = [["perm solves"]];
+        round.sheets[1].meta = {
+            "0,0": { source: { app: "cardmirror", token: "cmsrc1.a", title: "1AR" } },
+        };
+
+        expect(parseFlowFile(serializeFlow(round))).toEqual(round);
+    });
+
+    it("refuses a source whose key is there and is not text", () => {
+        const round = makeFlowRound({});
+        const source = { app: "cardmirror", token: "cmsrc1.a", key: 7 };
+        const sheets = [{ ...round.sheets[1], meta: { "0,0": { source } } }];
+        expect(() => parseFlowFile(withRound({ sheets }))).toThrow(
+            /meta\["0,0"\]\.source\.key is not a string/,
+        );
     });
 
     it("drops the legacy soft-delete flag rather than carrying it forward", () => {

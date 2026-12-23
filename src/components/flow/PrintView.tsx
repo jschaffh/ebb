@@ -10,10 +10,13 @@
  */
 
 import { useMemo } from "react";
+import { useShallow } from "zustand/react/shallow";
 
+import { sheetNumbers, storedCells } from "@/lib/grid/answerNumbers";
 import { gridWidth, metaToClassName, trimGrid } from "@/lib/grid/codec";
 import { columnsForFlowSheet } from "@/lib/grid/flowColumns";
 import { namedCells } from "@/lib/grid/labels";
+import { numberSettingsOf } from "@/lib/grid/numberRules";
 import { sortedSheets } from "@/lib/model/flow";
 import { renderRfdHtml } from "@/lib/rfd/markdown";
 import { authoredPeerNotes } from "@/lib/rfd/peerNotes";
@@ -51,6 +54,7 @@ function PrintRfd() {
 
 export default function PrintView() {
     const round = useFlowStore((s) => s.round);
+    const numberSettings = useFlowStore(useShallow(numberSettingsOf));
 
     const named = useMemo(() => namedCells(round?.sheets ?? []), [round]);
 
@@ -66,6 +70,7 @@ export default function PrintView() {
                 // headers so overflow text still prints.
                 const width = gridWidth(cols, rows);
                 const columns = Array.from({ length: width }, (_, i) => cols[i]);
+                const numbers = sheetNumbers(round, sheet, storedCells(sheet), numberSettings);
                 return (
                     <section key={sheet.id} className="print-sheet">
                         <h2 data-testid={`print-sheet-title-${sheet.id}`}>{sheet.title}</h2>
@@ -90,6 +95,7 @@ export default function PrintView() {
                                                         marks={m}
                                                         at={{ sheetId: sheet.id, row: r }}
                                                         find={(id) => named.get(id)}
+                                                        number={numbers.get(c)?.[r]}
                                                     />
                                                     {row[c] ?? ""}
                                                 </td>

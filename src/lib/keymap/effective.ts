@@ -7,7 +7,8 @@
  * chord to it instead.
  */
 
-import type { CommandId } from "@/lib/commands/registry";
+import { NUMBER_COMMANDS, type CommandId } from "@/lib/commands/registry";
+import type { ArgNumbering } from "@/lib/grid/numberRules";
 
 import { getPresetKeymap } from "./presets";
 import type { Keymap } from "./types";
@@ -32,4 +33,21 @@ export function effectiveKeymap(
         name: `${preset.name}+overrides`,
         bindings,
     };
+}
+
+/**
+ * The keymap a keystroke is resolved against. While argument numbers are typed
+ * the keys that change a drawn one are nobody's, so on a Mac Option and a digit
+ * still type the characters they always have.
+ */
+export function liveKeymap(settings: {
+    keymapOverrides: Record<string, string>;
+    argNumbering: ArgNumbering;
+}): Keymap {
+    const keymap = effectiveKeymap(settings.keymapOverrides);
+    if (settings.argNumbering === "automatic") return keymap;
+    for (const [chord, id] of Object.entries(keymap.bindings)) {
+        if (NUMBER_COMMANDS.includes(id)) delete keymap.bindings[chord];
+    }
+    return keymap;
 }

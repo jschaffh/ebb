@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import {
     BOLD_CLASS,
     EXTENDED_CLASS,
@@ -90,6 +91,54 @@ describe("extendRun", () => {
         expect(grid.classNames["0,2"]).toBeFalsy();
         expect(grid.classNames["1,2"]).toBe(EXTENDED_CLASS);
         expect(grid.classNames["2,2"]).toBeFalsy();
+    });
+
+    it("names the first argument and points its copy at it, and no other line", () => {
+        const grid = fakeGrid([
+            [null, null, null],
+            ["tag", null, null],
+            ["warrant", null, null],
+            [null, null, null],
+        ]);
+
+        extendRun(grid, { sourceCol: gridCol(0), targetCol: gridCol(2), startRow: 0, height: 3 });
+
+        const { id } = readMarks(grid, 1, gridCol(0));
+        expect(id).toBeTruthy();
+        expect(readMarks(grid, 1, gridCol(2))).toEqual({ extended: true, extendOf: id });
+        for (const row of [0, 2]) {
+            expect(readMarks(grid, row, gridCol(0))).toEqual({});
+            expect(readMarks(grid, row, gridCol(2))).toEqual({});
+        }
+    });
+
+    it("keeps a name the argument already has", () => {
+        const grid = fakeGrid([["tag", null, null]]);
+        writeMarks(grid, 0, gridCol(0), { id: "a1" });
+
+        extendRun(grid, { sourceCol: gridCol(0), targetCol: gridCol(2), startRow: 0, height: 1 });
+
+        expect(readMarks(grid, 0, gridCol(0))).toEqual({ id: "a1" });
+        expect(readMarks(grid, 0, gridCol(2)).extendOf).toBe("a1");
+    });
+
+    it("rewrites the first argument's text alone", () => {
+        const grid = fakeGrid([
+            ["one", null, null],
+            ["two", null, null],
+        ]);
+
+        const changes = extendRun(grid, {
+            sourceCol: gridCol(0),
+            targetCol: gridCol(2),
+            startRow: 0,
+            height: 2,
+            headText: (text) => text.toUpperCase(),
+        });
+        grid.setDataAtCell(changes);
+
+        expect(grid.col(2)).toEqual(["ONE", "two"]);
+        expect(grid.col(0)).toEqual(["one", "two"]);
     });
 
     it("reports capacity that preserves an occupied destination tail", () => {

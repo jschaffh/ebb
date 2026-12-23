@@ -20,6 +20,7 @@ import { getPresetKeymap, RETIRED_DEFAULTS } from "@/lib/keymap/presets";
 import {
     type AppConfig,
     bool,
+    resolveArgNumbering,
     resolveColor,
     resolveDecisionSpeeches,
     resolveSidebarPosition,
@@ -52,6 +53,17 @@ export interface ConfigFileShape {
     append_edit: boolean;
     /** The argument number template; empty follows the built-in default. */
     arg_marker: string;
+    /** "typed", or "automatic" to have ebb draw argument numbers. */
+    arg_numbering: string;
+    /** Where automatic numbers show: the 2AC on case, the block on offcase. */
+    number_2ac_answers: boolean;
+    number_block_answers: boolean;
+    /** Whether an extended argument is labelled by its number: the 1AR on
+     *  offcase, the block on case. */
+    label_1ar_extensions: boolean;
+    label_block_extensions: boolean;
+    /** The extension label's template; empty follows the built-in default. */
+    extension_marker: string;
     /** Enter on the cross-ex sheet alternates between a period's two columns. */
     cx_enter_alternates: boolean;
     scroll_zoom: boolean;
@@ -162,6 +174,12 @@ export function configFromState(s: AppConfig): ConfigFileShape {
         insert_paste: s.insertPaste,
         append_edit: s.appendEdit,
         arg_marker: s.argMarker,
+        arg_numbering: s.argNumbering,
+        number_2ac_answers: s.number2acAnswers,
+        number_block_answers: s.numberBlockAnswers,
+        label_1ar_extensions: s.label1arExtensions,
+        label_block_extensions: s.labelBlockExtensions,
+        extension_marker: s.extensionMarker,
         cx_enter_alternates: s.cxEnterAlternates,
         scroll_zoom: s.scrollZoom,
         align_speeches: s.alignSpeeches,
@@ -231,6 +249,12 @@ export function toAppConfig(raw: unknown): AppConfig {
         insertPaste: bool(o.insert_paste, false),
         appendEdit: bool(o.append_edit, true),
         argMarker: typeof o.arg_marker === "string" ? o.arg_marker : "",
+        argNumbering: resolveArgNumbering(o.arg_numbering),
+        number2acAnswers: bool(o.number_2ac_answers, true),
+        numberBlockAnswers: bool(o.number_block_answers, true),
+        label1arExtensions: bool(o.label_1ar_extensions, false),
+        labelBlockExtensions: bool(o.label_block_extensions, false),
+        extensionMarker: typeof o.extension_marker === "string" ? o.extension_marker : "",
         cxEnterAlternates: bool(o.cx_enter_alternates, false),
         scrollZoom: bool(o.scroll_zoom, true),
         alignSpeeches: bool(o.align_speeches, false),

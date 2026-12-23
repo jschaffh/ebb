@@ -12,8 +12,14 @@ import { toast } from "sonner";
 
 import { runJumpToSource, runSendToDoc } from "@/lib/bridge/commands";
 import { recordOp } from "@/lib/collab/replica";
-import { argMarkerLength, formatArgMarker, nextArgNumber } from "@/lib/grid/argNumber";
-import { writeMarks } from "@/lib/grid/cellMarks";
+import { getEvent } from "@/lib/format/events";
+import {
+    argMarkerLength,
+    formatArgMarker,
+    nextArgNumber,
+    withoutArgMarker,
+} from "@/lib/grid/argNumber";
+import { readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import { insertCell as insertCellChanges } from "@/lib/grid/cellShift";
 import { gridCol, modelCol, toGridCol, toModelCol, type GridCol } from "@/lib/grid/colSpace";
 import { extendRun, extensionRequiredRows, nextSameSideColumn } from "@/lib/grid/extendCells";
@@ -29,6 +35,7 @@ import {
 } from "@/lib/grid/hotInstance";
 import { attachMetaUndo, snapshotClasses, type MarkEntry } from "@/lib/grid/metaUndo";
 import { beginMove } from "@/lib/grid/moveSession";
+import { numberRule } from "@/lib/grid/numberRules";
 import { STRUCTURED_WRITE } from "@/lib/grid/staleSource";
 import { moveSheetRange, sheetRangeIds, sortedSheets, type CellMeta } from "@/lib/model/flow";
 import { askToShare } from "@/lib/store/useCollabConsent";
@@ -54,6 +61,14 @@ import {
 } from "./fileCommands";
 import { navigateToFlow } from "./flowNav";
 import { clearLabels, runAnswer, toggleLabel } from "./markCommands";
+import {
+    runNoNumber,
+    runSameAnswer,
+    runSetNumber,
+    runShiftNumbers,
+    runStretchNumber,
+    sameAnswerMarks,
+} from "./numberCommands";
 import { EDITS_ROUND, type CommandId } from "./registry";
 import { closeCurrentWindow, openNewWindow } from "./windowCommands";
 
@@ -91,9 +106,9 @@ function alterRow(action: "insert_row_above" | "insert_row_below" | "remove_row"
  * Insert a blank cell at or just below the selection, shifting that column's
  * cells (text and decoration meta) below it down by one. Unlike a row insert,
  * adjacent speech columns keep their rows; the last row's value falls off the
- * bottom.
+ * bottom. The new cell wears `marks`, or none.
  */
-function runInsertCell(where: "at" | "below"): void {
+function runInsertCell(where: "at" | "below", marks: CellMeta = {}): void {
     const hot = getActiveHot();
     const sel = hot?.getSelectedLast();
     if (!hot || !sel) return;
@@ -106,7 +121,9 @@ function runInsertCell(where: "at" | "below"): void {
     }
 
     const before = snapshotClasses(hot, [col]);
-    hot.setDataAtCell(insertCellChanges(hot, row, col), STRUCTURED_WRITE);
+    const changes = insertCellChanges(hot, row, col);
+    writeMarks(hot, row, col, marks);
+    hot.setDataAtCell(changes, STRUCTURED_WRITE);
     attachMetaUndo({ cols: [col], before, after: snapshotClasses(hot, [col]) });
     hot.render();
     if (where === "below") hot.selectCell(row, col);
@@ -119,7 +136,23 @@ function runInsertCell(where: "at" | "below"): void {
     // The op names a cell, so the grid column converts; a spacer takes no
     // cursor, so a null here opens nothing.
     const at = toModelCol(col, getActiveSpacers());
-    if (sheetId && at !== null) recordOp({ kind: "insertCell", sheetId, col: at, row });
+    if (!sheetId || at === null) return;
+    recordOp({ kind: "insertCell", sheetId, col: at, row });
+    if (Object.keys(marks).length > 0) {
+        recordOp({ kind: "cellMeta", sheetId, col: at, row, meta: marks });
+    }
+}
+
+/**
+ * Adds a cell below the cursor's that belongs to the same answer. This is what
+ * the argument number key does while numbers are drawn, when there is no number
+ * to type.
+ */
+function runAddToAnswer(): void {
+    const hot = getActiveHot();
+    const sel = hot?.getSelectedLast();
+    if (!hot || !sel || sel[0] < 0 || sel[1] < 0) return;
+    runInsertCell("below", sameAnswerMarks(hot, sel[0], gridCol(sel[1])));
 }
 
 /**
@@ -232,6 +265,22 @@ export function runExtend(grid = getActiveHot()): void {
 
     const targetCol = toGridCol(modelCol(target), spacers);
     const height = bottom.row - top.row + 1;
+    // An extension label says the argument's number, so the copy leaves out a
+    // marker that says it too. The original keeps its own.
+    const settings = useFlowStore.getState();
+    const labelled =
+        numberRule(getEvent(round.event).id, sheet, columns[target].id, settings) === "extensions";
+    const speech = columns[sourceCol].short;
+    const headText = labelled
+        ? (text: string) => withoutArgMarker(text, settings.argMarker, speech)
+        : undefined;
+    const readSource = () =>
+        Array.from({ length: height }, (_, i): MarkEntry => {
+            const row = top.row! + i;
+            return [row, top.col!, readMarks(grid, row, gridCol(top.col!))];
+        });
+    const argument = readSource();
+    let named: MarkEntry[] = [];
     let redoMeta: { offset: number; meta: CellMeta }[] = [];
     let before: MarkEntry[] | null = null;
     try {
@@ -250,12 +299,21 @@ export function runExtend(grid = getActiveHot()): void {
             targetCol,
             startRow: top.row,
             height,
+            headText,
         });
+        const after = readSource();
+        named = after.filter(([, , marks], i) => marks.id !== argument[i][2].id);
         grid.setDataAtCell(changes, STRUCTURED_WRITE);
         attachMetaUndo({
             cols: [targetCol],
             before,
             after: snapshotClasses(grid, [targetCol]),
+            ...(named.length > 0 && {
+                beside: {
+                    before: argument.filter(([row]) => named.some(([at]) => at === row)),
+                    after: named,
+                },
+            }),
             effects: {
                 col: targetCol,
                 requiresContiguousSuffix: true,
@@ -287,6 +345,8 @@ export function runExtend(grid = getActiveHot()): void {
         if (before) {
             try {
                 restoreExtensionMeta(grid, targetCol, before);
+                for (const [row, col, marks] of argument)
+                    writeMarks(grid, row, gridCol(col), marks);
             } catch {
                 // A grid refusing metadata writes cannot be repaired through the same API.
             }
@@ -305,6 +365,10 @@ export function runExtend(grid = getActiveHot()): void {
         .getState()
         .round?.sheets.find((candidate) => candidate.id === sheetId);
     if (updated) {
+        // The name the argument was given, so a partner's copy can find it too.
+        for (const [row, , meta] of named) {
+            recordOp({ kind: "cellMeta", sheetId, col: sourceCol, row, meta });
+        }
         for (let index = 0; index < height; index++) {
             const row = top.row + index;
             recordOp({
@@ -444,10 +508,40 @@ export function executeCommand(id: CommandId): void {
             runAnswer();
             return;
         case "cell.numberArg":
-            runNumberArg();
+            if (state.argNumbering === "automatic") runAddToAnswer();
+            else runNumberArg();
             return;
         case "cell.numberPrevArg":
             runNumberArg("previous");
+            return;
+        case "number.set1":
+        case "number.set2":
+        case "number.set3":
+        case "number.set4":
+        case "number.set5":
+        case "number.set6":
+        case "number.set7":
+        case "number.set8":
+        case "number.set9":
+            runSetNumber(Number(id.slice("number.set".length)));
+            return;
+        case "number.raise":
+            runShiftNumbers(1);
+            return;
+        case "number.lower":
+            runShiftNumbers(-1);
+            return;
+        case "number.widen":
+            runStretchNumber(1);
+            return;
+        case "number.narrow":
+            runStretchNumber(-1);
+            return;
+        case "number.same":
+            runSameAnswer();
+            return;
+        case "number.none":
+            runNoNumber();
             return;
 
         // --- CardMirror -------------------------------------------------------

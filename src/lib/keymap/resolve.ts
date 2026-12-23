@@ -23,6 +23,10 @@ const ALT_CODE_KEYS: Record<string, string> = {
     Backslash: "\\",
     BracketLeft: "[",
     BracketRight: "]",
+    Comma: ",",
+    Period: ".",
+    Slash: "/",
+    ...Object.fromEntries(Array.from({ length: 10 }, (_, n) => [`Digit${n}`, `${n}`])),
 };
 
 /**
@@ -33,7 +37,7 @@ const ALT_CODE_KEYS: Record<string, string> = {
  * unshifted binding. Only the characters the keymap binds: a full shift table
  * would rewrite characters on layouts where the pairing does not hold.
  */
-const SHIFTED_KEYS: Record<string, string> = { "[": "{", "]": "}" };
+const SHIFTED_KEYS: Record<string, string> = { "[": "{", "]": "}", ",": "<", ".": ">" };
 
 /**
  * A printable single character is its own representation; shift is already
@@ -51,8 +55,8 @@ function isSinglePrintable(key: string): boolean {
  *   by `shiftKey` rather than `e.key`'s case. macOS reports letters lowercase
  *   when Meta is held even with Shift down, so trusting the reported case would
  *   collapse Meta+Shift+P onto Meta+P.
- * - Brackets: shift encoded in the character ("{", "}"), driven by `shiftKey`
- *   for the same reason.
+ * - Brackets, comma and period: shift encoded in the character ("{", "<"),
+ *   driven by `shiftKey` for the same reason.
  * - Other single printables (symbols like "?"): key as-is; shift already lives
  *   in the character, never prefixed with Shift+.
  * - Named keys (Tab, Enter, Escape, ArrowUp, etc.): Shift+ added when shiftKey.
@@ -97,10 +101,19 @@ export function isAltGraph(e: { getModifierState?(key: string): boolean }): bool
 }
 
 /**
+ * Whether this keystroke is part of a Windows Alt code: a character typed as
+ * its number on the keypad with Alt held, which is how a dash goes in there.
+ * The digits above the letters are the ones a chord names.
+ */
+function isAltCode(e: KeyEventLike): boolean {
+    return !isMacPlatform() && e.altKey && /^Numpad\d$/.test(e.code ?? "");
+}
+
+/**
  * Returns the CommandId bound to this chord in the flat keymap, or null.
  */
 export function resolveCommand(keymap: Keymap, e: KeyEventLike): CommandId | null {
-    if (isAltGraph(e)) return null;
+    if (isAltGraph(e) || isAltCode(e)) return null;
     const chord = eventToChord(e);
     return keymap.bindings[chord] ?? null;
 }

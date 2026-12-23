@@ -2,7 +2,7 @@
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
-import { COMMANDS, type CommandId } from "@/lib/commands/registry";
+import { commandLabel, type CommandId } from "@/lib/commands/registry";
 import { prettyChord, buildChordMap } from "@/lib/keymap/displayChord";
 import { isMacPlatform } from "@/lib/platform";
 import { useFlowStore } from "@/lib/store/useFlowStore";
@@ -145,6 +145,26 @@ const GROUPS: { label: string; rows: { commandId: CommandId }[] }[] = [
     },
 ];
 
+/** Only live while argument numbers are drawn rather than typed. */
+const NUMBERS_GROUP = {
+    label: "Argument numbers",
+    rows: [
+        { commandId: "number.set1" as CommandId },
+        { commandId: "number.raise" as CommandId },
+        { commandId: "number.lower" as CommandId },
+        { commandId: "number.widen" as CommandId },
+        { commandId: "number.narrow" as CommandId },
+        { commandId: "number.same" as CommandId },
+        { commandId: "number.none" as CommandId },
+    ],
+};
+
+/** Nine commands on nine digits, shown as the one row their first stands for. */
+const DIGIT_ROWS: Partial<Record<CommandId, { label: string; chord: string }>> = {
+    "sheet.jump1": { label: "Jump to sheet 1-9", chord: "Meta+1" },
+    "number.set1": { label: "Set argument number 1-9", chord: "Alt+1" },
+};
+
 /** Only reachable from the desktop app with the integration switched on. */
 const CARDMIRROR_GROUP = {
     label: "CardMirror",
@@ -159,13 +179,18 @@ export default function KeybindingsCheatsheet() {
     const setCheatsheetOpen = useFlowStore((s) => s.setCheatsheetOpen);
     // isDesktop() gates the bridge itself; the setting gates the user's choice.
     const cardmirrorOn = useFlowStore((s) => s.cardmirrorEnabled) && isDesktop();
+    const numbering = useFlowStore((s) => s.argNumbering);
 
     function close() {
         setCheatsheetOpen(false);
     }
 
     const chordFor = buildChordMap();
-    const groups = cardmirrorOn ? [...GROUPS, CARDMIRROR_GROUP] : GROUPS;
+    const groups = [
+        ...GROUPS,
+        ...(numbering === "automatic" ? [NUMBERS_GROUP] : []),
+        ...(cardmirrorOn ? [CARDMIRROR_GROUP] : []),
+    ];
 
     return (
         <Dialog
@@ -223,15 +248,14 @@ export default function KeybindingsCheatsheet() {
                                 <div className="flex flex-col gap-0.5">
                                     {group.rows.map((row) => {
                                         const { commandId } = row;
-                                        const chord = chordFor[commandId];
-                                        const isJumpAnchor = commandId === "sheet.jump1";
-                                        if (!chord && !isJumpAnchor) return null;
-                                        const displayChord = isJumpAnchor
-                                            ? prettyChord(chord ?? "Meta+1").replace("1", "1-9")
-                                            : prettyChord(chord!);
-                                        const label = isJumpAnchor
-                                            ? "Jump to sheet 1-9"
-                                            : COMMANDS[commandId].label;
+                                        const digits = DIGIT_ROWS[commandId];
+                                        const chord = chordFor[commandId] ?? digits?.chord;
+                                        if (!chord) return null;
+                                        const displayChord = digits
+                                            ? prettyChord(chord).replace("1", "1-9")
+                                            : prettyChord(chord);
+                                        const label =
+                                            digits?.label ?? commandLabel(commandId, numbering);
 
                                         return (
                                             <div

@@ -7,6 +7,7 @@ import { isMacPlatform } from "@/lib/platform";
 const mod = isMacPlatform() ? "Meta" : "Ctrl";
 
 type Ev = {
+    code?: string;
     key: string;
     metaKey: boolean;
     ctrlKey: boolean;
@@ -144,6 +145,18 @@ describe("eventToChord under Alt (macOS composes e.key)", () => {
         ).toBe("Alt+]");
     });
 
+    it.each([
+        ["\u00a1", "Digit1", false, "Alt+1"],
+        ["\u00ba", "Digit0", false, "Alt+0"],
+        ["\u2265", "Period", false, "Alt+."],
+        ["\u2264", "Comma", false, "Alt+,"],
+        ["\u00f7", "Slash", false, "Alt+/"],
+        ["\u02d8", "Period", true, "Alt+>"],
+        ["\u00af", "Comma", true, "Alt+<"],
+    ])("reads %s from the %s key, Shift %s, as %s", (key, code, shiftKey, chord) => {
+        expect(eventToChord(ev(key, { code, altKey: true, shiftKey }))).toBe(chord);
+    });
+
     it("leaves non-Alt chords untouched", () => {
         expect(
             eventToChord({
@@ -159,6 +172,16 @@ describe("eventToChord under Alt (macOS composes e.key)", () => {
 });
 
 describe("resolveCommand (flat keymap)", () => {
+    it("leaves a Windows Alt code to the character it types", () => {
+        const three = { altKey: true };
+        expect(resolveCommand(FLAT_KEYMAP, ev("3", { ...three, code: "Digit3" }))).toBe(
+            "number.set3",
+        );
+        expect(resolveCommand(FLAT_KEYMAP, ev("3", { ...three, code: "Numpad3" }))).toBe(
+            isMacPlatform() ? "number.set3" : null,
+        );
+    });
+
     it("the platform modifier and a bracket resolve to the sheet steps", () => {
         const held = isMacPlatform() ? { metaKey: true } : { ctrlKey: true };
         expect(resolveCommand(FLAT_KEYMAP, ev("]", held))).toBe("sheet.next");

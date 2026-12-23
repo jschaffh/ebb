@@ -9,6 +9,8 @@ export interface ExtendRunInput {
     targetCol: GridCol;
     startRow: number;
     height: number;
+    /** What the first argument's text becomes in the copy; absent keeps it whole. */
+    headText?: (text: string) => string;
 }
 
 export function nextSameSideColumn(
@@ -50,8 +52,13 @@ export function extensionRequiredRows(
     return Math.max(grid.countRows(), last + 1 + height);
 }
 
+/**
+ * Copies a run into a later speech, pushing down what was there. The run's
+ * first argument is given a name if it has none, and the copy of it keeps that
+ * name, so the copy can say which argument it extends wherever either goes.
+ */
 export function extendRun(grid: CellGrid, input: ExtendRunInput): CellChange[] {
-    const { sourceCol, targetCol, startRow, height } = input;
+    const { sourceCol, targetCol, startRow, height, headText } = input;
     const copied = Array.from({ length: height }, (_, index) => {
         const row = startRow + index;
         return {
@@ -61,8 +68,16 @@ export function extendRun(grid: CellGrid, input: ExtendRunInput): CellChange[] {
     });
     // The marker goes on the run's first argument, where a debater draws the
     // arrow on paper, so a multi-cell extension carries one marker, not one per line.
-    const head = copied.find(({ text }) => text != null && text !== "");
-    if (head) head.marks.extended = true;
+    const first = copied.findIndex(({ text }) => text != null && text !== "");
+    if (first >= 0) {
+        const head = copied[first];
+        const argument = readMarks(grid, startRow + first, sourceCol);
+        const id = argument.id ?? crypto.randomUUID();
+        if (!argument.id) writeMarks(grid, startRow + first, sourceCol, { ...argument, id });
+        head.marks.extended = true;
+        head.marks.extendOf = id;
+        if (headText) head.text = headText(head.text!);
+    }
 
     const shifted = shiftSpan(grid, targetCol, startRow, grid.countRows(), height);
     const copiedChanges = copied.map(({ text, marks }, index) => {

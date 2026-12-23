@@ -61,7 +61,12 @@ describe("exportOpenFlow", () => {
         saveXlsx.mockReset().mockResolvedValue(undefined);
         await exportOpenFlow();
         const { round } = useFlowStore.getState();
-        expect(saveXlsx).toHaveBeenCalledWith(round, expect.anything(), "/a.ebb");
+        expect(saveXlsx).toHaveBeenCalledWith(
+            round,
+            expect.anything(),
+            "/a.ebb",
+            expect.objectContaining({ argNumbering: "typed" }),
+        );
     });
 
     it("toasts a failure rather than throwing", async () => {

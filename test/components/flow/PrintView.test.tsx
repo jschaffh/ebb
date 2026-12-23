@@ -197,4 +197,18 @@ describe("PrintView", () => {
         expect(container.querySelector(".flow-kind")).toBeNull();
         useFlowStore.setState({ showTypeTags: true });
     });
+
+    it("prints an answer's number in front of its text", () => {
+        const round = setup();
+        const flow = round.sheets.find((s) => s.kind !== "cx")!;
+        flow.data = [[null, "No solvency", "Ev answers this"]];
+        flow.meta = {};
+        useFlowStore.getState().loadRound(round);
+        useFlowStore.setState({ argNumbering: "automatic" });
+        render(<PrintView />);
+
+        const answer = screen.getByText("Ev answers this", { exact: false, selector: "td" });
+        expect(answer).toHaveTextContent("1NC #1 Ev answers this");
+        useFlowStore.setState({ argNumbering: "typed" });
+    });
 });

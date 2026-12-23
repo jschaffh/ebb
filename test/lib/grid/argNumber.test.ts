@@ -4,7 +4,9 @@ import {
     argMarkerLength,
     DEFAULT_ARG_MARKER,
     formatArgMarker,
+    markerReader,
     nextArgNumber,
+    withoutArgMarker,
 } from "@/lib/grid/argNumber";
 
 describe("formatArgMarker", () => {
@@ -67,5 +69,40 @@ describe("nextArgNumber", () => {
 
     it("takes the nearest marker over a higher one further up", () => {
         expect(nextArgNumber(["2AC #9", "2AC #1"], 2, DEFAULT_ARG_MARKER, "2AC")).toBe(2);
+    });
+});
+
+describe("markerReader", () => {
+    const read = (text: string, template = "") => markerReader(template, "2AC")(text)?.number;
+
+    it("reads the template's marker, and the default one whatever the template", () => {
+        expect(read("2AC #3 no link")).toBe(3);
+        expect(read("2AC 3) no link", "%Speech% %Number%)")).toBe(3);
+        expect(read("2ac#3 no link", "%Speech% %Number%)")).toBe(3);
+        expect(read("3. no link", "%Number%.")).toBe(3);
+    });
+
+    it("reads no other speech's marker, and none from the middle of the text", () => {
+        expect(read("1NC #3 no link")).toBeUndefined();
+        expect(read("no link 2AC #3")).toBeUndefined();
+        expect(read("")).toBeUndefined();
+    });
+
+    it("does not take a line that starts with a number for a marker", () => {
+        expect(read("50 states", "%Number%")).toBeUndefined();
+        expect(read("1.5 degrees", "%Number%.")).toBeUndefined();
+        expect(read("2AC #3 no link", "%Number%")).toBe(3);
+    });
+});
+
+describe("withoutArgMarker", () => {
+    it.each([
+        ["2AC #3 No link", "", "No link"],
+        ["2AC #3. No link", "", "No link"],
+        ["2AC #3---No link", "%Speech% #%Number%---", "No link"],
+        ["No link", "", "No link"],
+        ["2AC #3", "", "2AC #3"],
+    ])("makes %s, with the template '%s', %s", (text, template, left) => {
+        expect(withoutArgMarker(text, template, "2AC")).toBe(left);
     });
 });

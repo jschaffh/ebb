@@ -32,12 +32,19 @@ import { machineName, myEndpointId } from "@/lib/collab/machineName";
 import {
     CARDMIRROR_COMMANDS,
     COLLAB_COMMANDS,
+    commandLabel,
     COMMANDS,
+    NUMBER_COMMANDS,
     type CommandId,
 } from "@/lib/commands/registry";
 import { errorMessage } from "@/lib/errorMessage";
 import { FONTS, DEFAULT_FONT_ID, type FontId } from "@/lib/fonts/registry";
-import { DEFAULT_ARG_MARKER, formatArgMarker } from "@/lib/grid/argNumber";
+import {
+    DEFAULT_ARG_MARKER,
+    DEFAULT_EXTENSION_MARKER,
+    formatArgMarker,
+} from "@/lib/grid/argNumber";
+import type { ArgNumbering } from "@/lib/grid/numberRules";
 import { buildChordMap } from "@/lib/keymap/displayChord";
 import { eventToChord } from "@/lib/keymap/resolve";
 import { restoreMenuAccelerators, suspendMenuAccelerators } from "@/lib/keymap/useDesktopMenu";
@@ -141,6 +148,7 @@ export default function SettingsPanel() {
     const appendEdit = useFlowStore((s) => s.appendEdit);
     const setAppendEdit = useFlowStore((s) => s.setAppendEdit);
     const showTypeTags = useFlowStore((s) => s.showTypeTags);
+    const argNumbering = useFlowStore((s) => s.argNumbering);
     const setShowTypeTags = useFlowStore((s) => s.setShowTypeTags);
     const cxEnterAlternates = useFlowStore((s) => s.cxEnterAlternates);
     const setCxEnterAlternates = useFlowStore((s) => s.setCxEnterAlternates);
@@ -230,12 +238,13 @@ export default function SettingsPanel() {
         const list = COMMAND_LIST.filter(
             (c) =>
                 !COLLAB_COMMANDS.includes(c.id) &&
-                (cardmirrorOn || !CARDMIRROR_COMMANDS.includes(c.id)),
-        );
+                (cardmirrorOn || !CARDMIRROR_COMMANDS.includes(c.id)) &&
+                (argNumbering === "automatic" || !NUMBER_COMMANDS.includes(c.id)),
+        ).map((c) => ({ ...c, label: commandLabel(c.id, argNumbering) }));
         const q = query.trim().toLowerCase();
         if (!q) return list;
         return list.filter((c) => c.label.toLowerCase().includes(q));
-    }, [query, cardmirrorOn]);
+    }, [query, cardmirrorOn, argNumbering]);
 
     function close() {
         setSettingsOpen(false);
@@ -988,15 +997,31 @@ export function FlowsFolderControl() {
     );
 }
 
+const NUMBERING_OPTIONS: { value: ArgNumbering; label: string }[] = [
+    { value: "typed", label: "Typed" },
+    { value: "automatic", label: "Automatic" },
+];
+
 /**
- * What Insert argument number writes. The marker is written exactly as typed,
- * so the preview sets each one against sample text: a trailing space or
- * separator is invisible in the field and only shows where the argument
- * starts. It uses a 2AC column because Settings has no round to ask.
+ * How argument numbers get onto the flow and what they look like. A marker is
+ * written exactly as typed, so the preview sets each one against sample text: a
+ * trailing space or separator is invisible in the field and only shows where
+ * the argument starts. The preview uses the 2AC because Settings has no round
+ * to ask, and it is a speech both kinds of number name.
  */
 export function ArgMarkerSection() {
     const argMarker = useFlowStore((s) => s.argMarker);
     const setArgMarker = useFlowStore((s) => s.setArgMarker);
+    const argNumbering = useFlowStore((s) => s.argNumbering);
+    const setArgNumbering = useFlowStore((s) => s.setArgNumbering);
+    const extensionMarker = useFlowStore((s) => s.extensionMarker);
+    const setExtensionMarker = useFlowStore((s) => s.setExtensionMarker);
+    const automatic = argNumbering === "automatic";
+    // A drawn number is set off from the text by a space of its own.
+    const preview = (n: number) => {
+        const marker = formatArgMarker(argMarker, "2AC", n);
+        return automatic ? `${marker.trim()} ` : marker;
+    };
 
     return (
         <section className="mt-4 flex flex-col" data-testid="arg-marker-section">
@@ -1007,8 +1032,40 @@ export function ArgMarkerSection() {
                 <span className="bg-border/60 h-px flex-1" />
             </div>
             <SettingRow
+                title="Numbering"
+                description="Typed numbers are part of a cell's text. Automatic ones are drawn in front of it, on the answers in a policy round: the 2AC's on case and the block's on offcase."
+                control={
+                    <Select
+                        value={argNumbering}
+                        items={NUMBERING_OPTIONS}
+                        onValueChange={(value) => setArgNumbering(value as ArgNumbering)}
+                    >
+                        <SelectTrigger
+                            aria-label="Argument numbers"
+                            data-testid="arg-numbering-select"
+                            className="w-44"
+                        >
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {NUMBERING_OPTIONS.map((o) => (
+                                <SelectItem
+                                    key={o.value}
+                                    value={o.value}
+                                    data-testid={`arg-numbering-${o.value}`}
+                                >
+                                    {o.label}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                }
+            />
+            <SettingRow
                 title="Marker text"
-                description="The format for argument markers; %Speech% denotes where the speech name goes and %Number% denotes where the count goes. Without %Number%, the count goes on the end. Leave empty for the default."
+                description={`The format for argument markers; %Speech% denotes where the ${
+                    automatic ? "name of the speech being answered" : "speech name"
+                } goes and %Number% denotes where the count goes. Without %Number%, the count goes on the end. Leave empty for the default.`}
                 control={
                     <Input
                         value={argMarker}
@@ -1026,16 +1083,100 @@ export function ArgMarkerSection() {
                 >
                     {[1, 2].map((n) => (
                         <span key={n}>
-                            <span className="text-foreground">
-                                {formatArgMarker(argMarker, "2AC", n)}
-                            </span>
+                            <span className="text-foreground">{preview(n)}</span>
                             argument
                         </span>
                     ))}
                 </div>
             </SettingRow>
+            {automatic && (
+                <>
+                    <NumberSwitches />
+                    <SettingRow
+                        title="Text for extensions"
+                        description="The format for a labeled extension, with the same two markers. Leave empty for the default."
+                        control={
+                            <Input
+                                value={extensionMarker}
+                                onChange={(e) => setExtensionMarker(e.target.value)}
+                                placeholder={DEFAULT_EXTENSION_MARKER}
+                                aria-label="Text for extensions"
+                                data-testid="extension-marker"
+                                className="h-8 w-64"
+                            />
+                        }
+                    >
+                        <div
+                            className="text-muted-foreground text-[12px] whitespace-pre"
+                            data-testid="extension-marker-preview"
+                        >
+                            <span className="text-foreground">
+                                {formatArgMarker(
+                                    extensionMarker,
+                                    "2AC",
+                                    1,
+                                    DEFAULT_EXTENSION_MARKER,
+                                ).trim()}
+                            </span>
+                            {" argument"}
+                        </div>
+                    </SettingRow>
+                </>
+            )}
         </section>
     );
+}
+
+/** Where automatic numbers show, one switch for each column that can have them. */
+function NumberSwitches() {
+    const number2acAnswers = useFlowStore((s) => s.number2acAnswers);
+    const setNumber2acAnswers = useFlowStore((s) => s.setNumber2acAnswers);
+    const numberBlockAnswers = useFlowStore((s) => s.numberBlockAnswers);
+    const setNumberBlockAnswers = useFlowStore((s) => s.setNumberBlockAnswers);
+    const label1arExtensions = useFlowStore((s) => s.label1arExtensions);
+    const setLabel1arExtensions = useFlowStore((s) => s.setLabel1arExtensions);
+    const labelBlockExtensions = useFlowStore((s) => s.labelBlockExtensions);
+    const setLabelBlockExtensions = useFlowStore((s) => s.setLabelBlockExtensions);
+    const rows = [
+        {
+            id: "number-2ac-answers",
+            title: "Number the 2AC's answers on case",
+            on: number2acAnswers,
+            set: setNumber2acAnswers,
+        },
+        {
+            id: "number-block-answers",
+            title: "Number the block's answers on offcase",
+            on: numberBlockAnswers,
+            set: setNumberBlockAnswers,
+        },
+        {
+            id: "label-1ar-extensions",
+            title: "Label the 1AR's extensions on offcase",
+            on: label1arExtensions,
+            set: setLabel1arExtensions,
+        },
+        {
+            id: "label-block-extensions",
+            title: "Label the block's extensions on case",
+            on: labelBlockExtensions,
+            set: setLabelBlockExtensions,
+        },
+    ];
+    return rows.map(({ id, title, on, set }) => (
+        <SettingRow
+            key={id}
+            title={title}
+            control={
+                <Switch
+                    checked={on}
+                    onCheckedChange={set}
+                    data-testid={`${id}-toggle`}
+                    aria-label={title}
+                />
+            }
+        />
+    ));
 }
 
 /** Rust's `std::env::consts` names, spelled the way people say them. */

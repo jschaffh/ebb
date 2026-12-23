@@ -9,6 +9,27 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Added
 
+- **Automatic argument numbers.** Under Settings > Editor > Argument numbers,
+  choose Automatic and ebb numbers your answers for you in a policy round: the
+  2AC's on case as "1NC #1", and the block's on offcase as "2AC #1". A number
+  is the argument the answer sits beside, counted down their column or read
+  from the markers typed in it. It is drawn in front of the text, never typed,
+  so it moves with the flow and prints and exports with it. Typed stays the
+  default and works as it always has.
+    - Alt+1 to Alt+9 set the number, and make several selected cells one
+      answer. Alt+. and Alt+, move it and every answer after it up or down.
+      Alt+> and Alt+< cover one more argument or one fewer. Alt+/ joins the
+      answer above, and Alt+0 takes the number off, for an overview. Pressing
+      Alt+/ or Alt+0 again undoes it.
+    - Insert argument number (Meta+Enter, Ctrl+Enter off Mac) adds a cell to
+      the same answer instead, since there is no number to type.
+    - A block sent from CardMirror is one answer, however many cells it takes,
+      and so are cells under one group bar. An answer says its number once, on
+      its first cell.
+- **Labels for extensions.** With automatic numbers on, an argument extended
+  into the 1AR on offcase or the block on case can say which one it is, as
+  "Extend 2AC #3:" in place of the arrow. Both are off until you turn them on,
+  and the text is yours to change.
 - **Labels for arguments.** Star (Alt+S), impact (Alt+I) and dropped (Alt+D)
   put a small mark in front of a cell's text, and pressing the key again takes
   it off. Alt+X clears every label on the selection. Labels are drawn rather

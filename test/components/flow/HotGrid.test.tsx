@@ -330,7 +330,12 @@ describe("argument extension", () => {
         const projected = projectDoc(getReplica()!, useFlowStore.getState().round!).sheets.find(
             (candidate) => candidate.id === sheet.id,
         )!;
-        expect(projected.meta["2,2"]).toEqual({ bold: true, extended: true, source: SRC });
+        expect(projected.meta["2,2"]).toEqual({
+            bold: true,
+            extended: true,
+            extendOf: projected.meta["1,0"].id,
+            source: SRC,
+        });
         expectReplicaMatchesGrid(sheet.id);
     });
 });

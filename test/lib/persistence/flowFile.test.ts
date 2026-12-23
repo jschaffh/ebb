@@ -292,3 +292,25 @@ describe("parseLegacyExport", () => {
         expect(() => parseLegacyExport(text)).toThrow(/rounds\[1\]/);
     });
 });
+
+describe("argument number marks", () => {
+    it("come back from a save as they were", () => {
+        const round = makeFlowRound({});
+        round.sheets[1].data = [["a", "b"]];
+        round.sheets[1].meta = {
+            "0,0": { id: "a1", num: "2-3", block: "b1" },
+            "0,1": { extended: true, extendOf: "a1" },
+        };
+        expect(parseFlowFile(serializeFlow(round)).sheets[1].meta).toEqual(round.sheets[1].meta);
+    });
+
+    it.each(["num", "extendOf", "block"])("refuses a %s that is not text", (key) => {
+        const raw = JSON.parse(serializeFlow(makeFlowRound({}))) as {
+            round: { sheets: { meta: unknown }[] };
+        };
+        raw.round.sheets[1].meta = { "0,0": { [key]: 3 } };
+        expect(() => parseFlowFile(JSON.stringify(raw))).toThrow(
+            new RegExp(`${key} is not a string`),
+        );
+    });
+});

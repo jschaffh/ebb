@@ -421,12 +421,20 @@ html[data-flow-bold] .print-flow td {
 .decision-flow td.flow-extended::before {
     color: var(--muted-foreground);
 }
+/* An extension label takes the arrow's place. */
+.print-flow td.flow-extended:has(.flow-label-extension)::before,
+.decision-flow td.flow-extended:has(.flow-label-extension)::before {
+    content: none;
+}
 
 /* Labels: small text in front of a cell's own, drawn like the arrow above and
    after it. Fixed inks on the grid's light-locked paper, dark enough to read
    over the yellow highlight; the decision view re-inks them for its surface. */
 .flow-labels {
     font-weight: normal;
+}
+.flow-label-dropped,
+.flow-label-reply {
     color: #6b7280;
 }
 .flow-label-starred,
@@ -434,7 +442,14 @@ html[data-flow-bold] .print-flow td {
     font-weight: 700;
     color: #b45309;
 }
-.decision-flow .flow-labels {
+/* An argument number reads as the start of its line, so it keeps the cell's own
+   ink where a remark about the argument is gray. */
+.flow-label-number,
+.flow-label-extension {
+    font-weight: 600;
+}
+.decision-flow .flow-label-dropped,
+.decision-flow .flow-label-reply {
     color: var(--muted-foreground);
 }
 

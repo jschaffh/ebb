@@ -39,6 +39,21 @@ export type CommandId =
     | "cell.answer"
     | "cell.numberArg"
     | "cell.numberPrevArg"
+    | "number.set1"
+    | "number.set2"
+    | "number.set3"
+    | "number.set4"
+    | "number.set5"
+    | "number.set6"
+    | "number.set7"
+    | "number.set8"
+    | "number.set9"
+    | "number.raise"
+    | "number.lower"
+    | "number.widen"
+    | "number.narrow"
+    | "number.same"
+    | "number.none"
     | "cell.jumpToSource"
     | "cell.sendToDoc"
     | "sheet.next"
@@ -161,12 +176,51 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
     "cell.numberArg": {
         id: "cell.numberArg",
         label: "Insert argument number",
-        keywords: "marker count numbering line up",
+        keywords: "marker count numbering line up add cell same answer",
     },
     "cell.numberPrevArg": {
         id: "cell.numberPrevArg",
         label: "Insert previous speech's argument number",
         keywords: "marker count numbering line up answer",
+    },
+    "number.set1": { id: "number.set1", label: "Set argument number 1" },
+    "number.set2": { id: "number.set2", label: "Set argument number 2" },
+    "number.set3": { id: "number.set3", label: "Set argument number 3" },
+    "number.set4": { id: "number.set4", label: "Set argument number 4" },
+    "number.set5": { id: "number.set5", label: "Set argument number 5" },
+    "number.set6": { id: "number.set6", label: "Set argument number 6" },
+    "number.set7": { id: "number.set7", label: "Set argument number 7" },
+    "number.set8": { id: "number.set8", label: "Set argument number 8" },
+    "number.set9": { id: "number.set9", label: "Set argument number 9" },
+    "number.raise": {
+        id: "number.raise",
+        label: "Raise argument number",
+        keywords: "next up count shift",
+    },
+    "number.lower": {
+        id: "number.lower",
+        label: "Lower argument number",
+        keywords: "previous down count shift",
+    },
+    "number.widen": {
+        id: "number.widen",
+        label: "Answer one more argument",
+        keywords: "range span group cover number",
+    },
+    "number.narrow": {
+        id: "number.narrow",
+        label: "Answer one fewer argument",
+        keywords: "range span group cover number",
+    },
+    "number.same": {
+        id: "number.same",
+        label: "Join the answer above",
+        keywords: "same number part group",
+    },
+    "number.none": {
+        id: "number.none",
+        label: "No argument number",
+        keywords: "overview remove clear off",
     },
     "cell.jumpToSource": {
         id: "cell.jumpToSource",
@@ -234,6 +288,21 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
 /** The commands the CardMirror integration owns; dead when it is switched off. */
 export const CARDMIRROR_COMMANDS: readonly CommandId[] = ["cell.jumpToSource", "cell.sendToDoc"];
 
+/** The commands that change a drawn argument number; dead while numbers are typed. */
+export const NUMBER_COMMANDS: readonly CommandId[] = Object.values(COMMANDS)
+    .map(({ id }) => id)
+    .filter((id) => id.startsWith("number."));
+
+/**
+ * What a command is called right now. With numbers drawn there is none to
+ * insert, and that command adds to an answer instead.
+ */
+export function commandLabel(id: CommandId, numbering: "typed" | "automatic"): string {
+    return id === "cell.numberArg" && numbering === "automatic"
+        ? "Add cell to this answer"
+        : COMMANDS[id].label;
+}
+
 /** The commands shared editing owns; dead while the master switch is off. */
 export const COLLAB_COMMANDS: readonly CommandId[] = [
     "collab.share",
@@ -285,6 +354,21 @@ export const EDITS_ROUND: Record<CommandId, boolean> = {
     "cell.answer": true,
     "cell.numberArg": true,
     "cell.numberPrevArg": true,
+    "number.set1": true,
+    "number.set2": true,
+    "number.set3": true,
+    "number.set4": true,
+    "number.set5": true,
+    "number.set6": true,
+    "number.set7": true,
+    "number.set8": true,
+    "number.set9": true,
+    "number.raise": true,
+    "number.lower": true,
+    "number.widen": true,
+    "number.narrow": true,
+    "number.same": true,
+    "number.none": true,
     "cell.jumpToSource": false,
     "cell.sendToDoc": false,
     "sheet.next": false,
@@ -379,6 +463,21 @@ export const GRID_SCOPED: Record<CommandId, boolean> = {
     "cell.answer": true,
     "cell.numberArg": true,
     "cell.numberPrevArg": true,
+    "number.set1": true,
+    "number.set2": true,
+    "number.set3": true,
+    "number.set4": true,
+    "number.set5": true,
+    "number.set6": true,
+    "number.set7": true,
+    "number.set8": true,
+    "number.set9": true,
+    "number.raise": true,
+    "number.lower": true,
+    "number.widen": true,
+    "number.narrow": true,
+    "number.same": true,
+    "number.none": true,
     "cell.jumpToSource": true,
     "cell.sendToDoc": true,
     "sheet.next": false,

@@ -30,6 +30,8 @@ import {
 } from "@/lib/model/flow";
 import type { Scouting, Side } from "@/lib/model/types";
 import { DECISION_SPEECHES_DEFAULT } from "@/lib/rfd/decisionView";
+import type { HeadingStyle } from "@/lib/speech/speechLines";
+import type { BlockName } from "@/lib/speech/whichSpeech";
 import { resolveThemeMode, type ThemeMode } from "@/lib/theme/mode";
 import { loadUpdateConfig, saveUpdateConfig } from "@/lib/update/settings";
 import type { UpdateConfig } from "@/lib/update/types";
@@ -195,6 +197,17 @@ export interface FlowState {
      * document nobody is looking at. Off by default for that reason.
      */
     cardmirrorPushEdits: boolean;
+    /**
+     * When the speech doc is synced with: once a key is pressed, or as soon as a
+     * flow is open and CardMirror has one. Either way it takes the master switch.
+     */
+    speechSync: SpeechSyncStart;
+    /** What goes over an answer that was typed, in the speech doc. */
+    speechHeadings: HeadingStyle;
+    /** What goes after an answer's number there. Empty puts nothing. */
+    speechAfterNumber: string;
+    /** What headings there call the negative block. */
+    speechBlockName: BlockName;
     /** Master switch for shared editing; off leaves every route dead. */
     collabEnabled: boolean;
     /** Whether a session may fall back to a relay when a direct link fails. */
@@ -313,6 +326,10 @@ export interface FlowActions {
     setCardmirrorSpaceArguments(on: boolean): void;
     setCardmirrorTextType(type: CardMirrorTextType): void;
     setCardmirrorPushEdits(on: boolean): void;
+    setSpeechSync(start: SpeechSyncStart): void;
+    setSpeechHeadings(style: HeadingStyle): void;
+    setSpeechAfterNumber(text: string): void;
+    setSpeechBlockName(name: BlockName): void;
     setCollabEnabled(on: boolean): void;
     setCollabRelayEnabled(on: boolean): void;
     setCollabListenEnabled(on: boolean): void;
@@ -455,6 +472,10 @@ interface DisplaySettings {
     cardmirrorSpaceArguments: boolean;
     cardmirrorTextType: CardMirrorTextType;
     cardmirrorPushEdits: boolean;
+    speechSync: SpeechSyncStart;
+    speechHeadings: HeadingStyle;
+    speechAfterNumber: string;
+    speechBlockName: BlockName;
     collabEnabled: boolean;
     collabRelayEnabled: boolean;
     collabListenEnabled: boolean;
@@ -499,6 +520,25 @@ export function resolveArgNumbering(value: unknown): ArgNumbering {
     return value === "automatic" ? "automatic" : "typed";
 }
 
+/** When a sync with the speech doc starts. */
+export type SpeechSyncStart = "key" | "automatic";
+
+/** Anything but the other choice waits for the key, which is what nobody can miss. */
+export function resolveSpeechSync(value: unknown): SpeechSyncStart {
+    return value === "automatic" ? "automatic" : "key";
+}
+
+export function resolveSpeechHeadings(value: unknown): HeadingStyle {
+    return value === "argument" || value === "none" ? value : "number";
+}
+
+export function resolveSpeechBlockName(value: unknown): BlockName {
+    return value === "2nc" || value === "1nr" || value === "none" ? value : "doc";
+}
+
+/** What goes after an answer's number in the speech doc until it is changed. */
+export const DEFAULT_AFTER_NUMBER = "[xxx]";
+
 function loadDisplaySettings(): DisplaySettings {
     const fallback: DisplaySettings = {
         flowFont: DEFAULT_FONT_ID,
@@ -530,6 +570,10 @@ function loadDisplaySettings(): DisplaySettings {
         cardmirrorSpaceArguments: false,
         cardmirrorTextType: "analytic",
         cardmirrorPushEdits: false,
+        speechSync: "key",
+        speechHeadings: "number",
+        speechAfterNumber: DEFAULT_AFTER_NUMBER,
+        speechBlockName: "doc",
         theme: "system",
         collabEnabled: false,
         collabRelayEnabled: true,
@@ -576,6 +620,13 @@ function loadDisplaySettings(): DisplaySettings {
             cardmirrorSpaceArguments: bool(p.cardmirrorSpaceArguments, false),
             cardmirrorTextType: resolveCardMirrorTextType(p.cardmirrorTextType),
             cardmirrorPushEdits: bool(p.cardmirrorPushEdits, false),
+            speechSync: resolveSpeechSync(p.speechSync),
+            speechHeadings: resolveSpeechHeadings(p.speechHeadings),
+            speechAfterNumber:
+                typeof p.speechAfterNumber === "string"
+                    ? p.speechAfterNumber
+                    : DEFAULT_AFTER_NUMBER,
+            speechBlockName: resolveSpeechBlockName(p.speechBlockName),
             theme: resolveThemeMode(p.theme),
             collabEnabled: bool(p.collabEnabled, false),
             collabRelayEnabled: bool(p.collabRelayEnabled, true),
@@ -633,6 +684,10 @@ function displaySettingsOf(s: FlowState): DisplaySettings {
         cardmirrorSpaceArguments: s.cardmirrorSpaceArguments,
         cardmirrorTextType: s.cardmirrorTextType,
         cardmirrorPushEdits: s.cardmirrorPushEdits,
+        speechSync: s.speechSync,
+        speechHeadings: s.speechHeadings,
+        speechAfterNumber: s.speechAfterNumber,
+        speechBlockName: s.speechBlockName,
         theme: s.theme,
         collabEnabled: s.collabEnabled,
         collabRelayEnabled: s.collabRelayEnabled,
@@ -753,6 +808,10 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
     cardmirrorSpaceArguments: initialDisplaySettings.cardmirrorSpaceArguments,
     cardmirrorTextType: initialDisplaySettings.cardmirrorTextType,
     cardmirrorPushEdits: initialDisplaySettings.cardmirrorPushEdits,
+    speechSync: initialDisplaySettings.speechSync,
+    speechHeadings: initialDisplaySettings.speechHeadings,
+    speechAfterNumber: initialDisplaySettings.speechAfterNumber,
+    speechBlockName: initialDisplaySettings.speechBlockName,
     collabEnabled: initialDisplaySettings.collabEnabled,
     collabRelayEnabled: initialDisplaySettings.collabRelayEnabled,
     collabListenEnabled: initialDisplaySettings.collabListenEnabled,
@@ -1128,6 +1187,14 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
     setCardmirrorTextType: (type) => persistDisplay(set, get, { cardmirrorTextType: type }),
 
     setCardmirrorPushEdits: (on) => persistDisplay(set, get, { cardmirrorPushEdits: on }),
+
+    setSpeechSync: (start) => persistDisplay(set, get, { speechSync: start }),
+
+    setSpeechHeadings: (style) => persistDisplay(set, get, { speechHeadings: style }),
+
+    setSpeechAfterNumber: (text) => persistDisplay(set, get, { speechAfterNumber: text }),
+
+    setSpeechBlockName: (name) => persistDisplay(set, get, { speechBlockName: name }),
 
     setCollabEnabled: (on) => persistDisplay(set, get, { collabEnabled: on }),
 

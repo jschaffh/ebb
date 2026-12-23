@@ -42,6 +42,7 @@ import { numberRule } from "@/lib/grid/numberRules";
 import { pickUp } from "@/lib/grid/pieceInHand";
 import { STRUCTURED_WRITE } from "@/lib/grid/staleSource";
 import { moveSheetRange, sheetRangeIds, sortedSheets, type CellMeta } from "@/lib/model/flow";
+import { runSpeechSync } from "@/lib/speech/speechSession";
 import { askToShare } from "@/lib/store/useCollabConsent";
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { chooseContact } from "@/lib/store/useContactPicker";
@@ -75,6 +76,7 @@ import {
     sameAnswerMarks,
 } from "./numberCommands";
 import { EDITS_ROUND, type CommandId } from "./registry";
+import { runNumberMark, runToggleSpeechPage } from "./speechCommands";
 import { refusedToViewer } from "./viewer";
 import { closeCurrentWindow, openNewWindow } from "./windowCommands";
 
@@ -589,6 +591,15 @@ export function executeCommand(id: CommandId): void {
             return;
         case "cell.sendToDoc":
             void runSendToDoc();
+            return;
+        case "number.mark":
+            void runNumberMark();
+            return;
+        case "speech.sync":
+            runSpeechSync();
+            return;
+        case "speech.page":
+            runToggleSpeechPage();
             return;
 
         // --- Sheets ----------------------------------------------------------

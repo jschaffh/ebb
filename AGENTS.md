@@ -409,6 +409,25 @@ edge case; otherwise leave the code bare.
   sheet that is not in the round (`OFF_FLOW` in `dropPiece.ts`) and put down by
   the code that moves any other piece, so making room, undo and what a partner
   hears stay one implementation. Undo carries them back there.
+- **A line that could be lost or doubled is the only bug that matters in the speech
+  sync.** `src/lib/speech/syncSpeech.ts` runs it, and three rules carry it. What both
+  apps agreed on is what tells a new line from a deleted one, so it is written down
+  only once both have it, later than the flow is saved, and a start that cannot be
+  sure trusts only the lines it finds in all three. A cell's saved `id` is its line's
+  id in the doc and is never used again for another. A list that was on its way while
+  something was sent is thrown away. Change any of it with
+  `test/lib/speech/syncRandom.test.ts` and `test/components/flow/HotGridSync.test.tsx`
+  run over a few thousand seeds (`FROM` and `SEEDS`), not the handful they run by
+  default.
+- **ebb's own lines in the doc are known by their ids.** Hats, headings and number
+  lines have ids hashed from the page or the answer (`lineIds.ts`), in a UUID version
+  CardMirror never makes, so ebb knows one for its own even after a crash. None of
+  them is ever a cell.
+- **What comes from the speech doc arrives as a partner's change.** `writeFromDoc`
+  records ops and goes through `applyRemote`, so it is on no undo stack, a partner
+  hears of it, and an open editor is left alone. Never write it on the grid directly.
+- **A synced column has one way out.** While a speech is synced, `pushEdits.ts` and
+  Send to CardMirror pass it over, because a line that goes two ways is a line twice.
 - Prefer `git rebase` over `git merge` when integrating changes to maintain a
   linear history.
 

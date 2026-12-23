@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { flushPushEdits } from "@/lib/bridge/pushEdits";
 import { shutdownCollab } from "@/lib/collab/runtime";
 import { resolveUnsaved, saveBeforeLeaving } from "@/lib/commands/fileCommands";
+import { flushSpeechSync, stopSync } from "@/lib/speech/speechSession";
 import { isDesktop } from "@/lib/update/adapter";
 import { listenHere } from "@/lib/windowEvents";
 
@@ -53,6 +54,12 @@ export default function QuitGuard() {
                     } catch {
                         // The push layer reports its own failures.
                     }
+                    try {
+                        await flushSpeechSync();
+                    } catch {
+                        // What did not get there is still on the flow, and the next
+                        // sync of the two finds it.
+                    }
                     let leave = await saveBeforeLeaving().catch(() => false);
                     if (!leave) {
                         // The shell closes a window that does not answer in
@@ -61,6 +68,7 @@ export default function QuitGuard() {
                         leave = await resolveUnsaved().catch(() => false);
                     }
                     if (leave) {
+                        stopSync();
                         try {
                             await shutdownCollab();
                         } catch {

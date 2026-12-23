@@ -17,12 +17,14 @@ import { cn } from "@/lib/utils";
 
 import DecisionView from "./DecisionView";
 import InfoPanel from "./InfoPanel";
+import NumberMarkDialog from "./NumberMarkDialog";
 import PrintView from "./PrintView";
 import RfdDrawer from "./RfdDrawer";
 import RoundHeader from "./RoundHeader";
 import SheetRibbon from "./SheetRibbon";
 import SheetTitleBar from "./SheetTitleBar";
 import Sidebar from "./Sidebar";
+import SpeechSyncDialog from "./SpeechSyncDialog";
 
 // Handsontable touches window at import time; keep it out of prerendering.
 const HotGrid = dynamic(() => import("./HotGrid"), { ssr: false });
@@ -207,6 +209,8 @@ export default function Workspace() {
             <SearchPalette />
             <InfoPanel />
             <KeybindingsCheatsheet />
+            <SpeechSyncDialog />
+            <NumberMarkDialog />
             <PrintView />
         </div>
     );

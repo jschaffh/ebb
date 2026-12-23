@@ -26,9 +26,9 @@ export interface DocLine {
 export interface DocReading {
     /** Every line that is on the flow or goes on it, top to bottom, in its answer. */
     lines: SpeechLine[];
-    /** The ones ebb had not heard of. */
+    /** The ones that are neither on the flow nor agreed on. */
     fresh: string[];
-    /** Lines that are under no page, and so have nowhere to go on the flow. */
+    /** Lines with no page over them or under them, so with nowhere to go on the flow. */
     stray: string[];
     /**
      * Lines with no words in them right now, which is a tag being retyped. Each
@@ -68,16 +68,21 @@ interface Place {
 
 /**
  * `agreed` is what both apps had last and `flow` what the flow has now. A line
- * in either is known, and `left` names ones to pass over.
+ * in either is known, and so is one in `retired`, which was in both at some time.
+ * `left` names lines to pass over.
  */
 export function readDoc(
     doc: readonly DocLine[],
     agreed: readonly SpeechLine[],
     flow: readonly SpeechLine[],
     left: ReadonlySet<string> = new Set(),
+    retired: readonly SpeechLine[] = [],
 ): DocReading {
-    const known = new Map([...flow, ...agreed].map((line) => [line.id, line]));
-    const numbers = new Map([...agreed, ...flow].map(({ parent, num }) => [parent, num]));
+    const known = new Map([...retired, ...flow, ...agreed].map((line) => [line.id, line]));
+    const numbers = new Map(
+        [...retired, ...agreed, ...flow].map(({ parent, num }) => [parent, num]),
+    );
+    const both = new Set([...agreed, ...flow].map(({ id }) => id));
     const opens = new Map<string, string>();
     openers(flow, opens);
     openers(agreed, opens);
@@ -109,7 +114,9 @@ export function readDoc(
         stray: [] as string[],
         blank: new Set<string>(),
     };
-    let here: Place | null = null;
+    // What is above everything goes with the page that starts under it.
+    const next = doc.map(({ id }) => known.get(id)).find((line) => line !== undefined);
+    let here: Place | null = next ? { parent: next.page, page: next.page, soft: true } : null;
     doc.forEach((line, at) => {
         if (left.has(line.id)) return;
         const was = known.get(line.id);
@@ -130,6 +137,7 @@ export function readDoc(
             return;
         }
         const home = { parent: was.parent, page: was.page };
+        if (!was.role && !both.has(line.id)) reading.fresh.push(line.id);
         if (was.role || (opens.get(line.id) === was.parent && isOpener(at, was.parent))) {
             here = { ...home, soft: false };
         } else if (!marked.has(was.parent) || !here || here.soft) {

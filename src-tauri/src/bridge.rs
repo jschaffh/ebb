@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::time::Duration;
@@ -55,6 +56,9 @@ const OUTBOUND_TIMEOUT: Duration = Duration::from_millis(3000);
 /// Reading a long Word file takes CardMirror a while the first time, and it
 /// gives up on one a second before this.
 const OUTLINE_TIMEOUT: Duration = Duration::from_secs(15);
+/// CardMirror holds a watch for up to twenty seconds, until the speech doc
+/// changes, and answers a moment after that at the latest.
+const WATCH_TIMEOUT: Duration = Duration::from_secs(25);
 /// How often ebb looks for a running CardMirror, which bounds how long a
 /// CardMirror launch waits before it can reach ebb.
 const PEER_POLL: Duration = Duration::from_secs(5);
@@ -584,6 +588,11 @@ struct Greeting {
     answer: Json,
 }
 
+/// How many runs of CardMirror have been greeted. The answer to a greeting has
+/// it as `run`, so the webview can tell that the CardMirror it was talking to
+/// was closed and opened again, without being shown the token that says so.
+static RUNS: AtomicU64 = AtomicU64::new(0);
+
 /// The last CardMirror greeted. One that does not have the live routes is asked
 /// once and then left alone, however often the file panel is opened. Held while
 /// asking, so two windows opening at once ask once between them.
@@ -605,7 +614,14 @@ fn greet(peer: &Peer) -> Result<Json, String> {
         OUTBOUND_TIMEOUT,
     )?;
     let answer = match status {
-        200 => parsed(&text)?,
+        200 => {
+            let mut answer = parsed(&text)?;
+            if let Some(fields) = answer.as_object_mut() {
+                let run = RUNS.fetch_add(1, Ordering::Relaxed) + 1;
+                fields.insert("run".into(), json!(run));
+            }
+            answer
+        }
         404 => fail("no-route"),
         // Anything else is about this moment and not about this CardMirror.
         _ => return Ok(parsed(&text).unwrap_or_else(|_| fail("internal"))),
@@ -625,13 +641,16 @@ fn live(route: &str, body: &Json) -> Result<Json, String> {
         "hello" => greet(&running_peer()?),
         "files" => post_within("/live/v1/files", body, OUTBOUND_TIMEOUT),
         "outline" => post_within("/live/v1/outline", body, OUTLINE_TIMEOUT),
+        "watch" => post_within("/live/v1/watch", body, WATCH_TIMEOUT),
+        "apply" => post_within("/live/v1/apply", body, OUTBOUND_TIMEOUT),
         _ => Err("unsupported".into()),
     }
 }
 
 /// The routes only a CardMirror fork has: what it can do, the debater's files,
-/// and the headings in one. On a blocking thread for the reason the pushes are,
-/// and an outline can hold it for fifteen seconds.
+/// the headings in one, and hearing about and changing the speech doc. On a
+/// blocking thread for the reason the pushes are, one to a call: a watch holds
+/// its own for as long as nothing changes, and what is sent meanwhile goes past.
 #[tauri::command]
 pub async fn cardmirror_live(route: String, body: Json) -> Result<Json, String> {
     tauri::async_runtime::spawn_blocking(move || live(&route, &body))
@@ -1466,9 +1485,23 @@ mod tests {
         assert_eq!(ask_live("hello", json!({})), Ok(fail("internal")));
         let fork = json!({ "ok": true, "live": 1, "features": ["sync", "files"] });
         *reply.lock() = (200, fork.clone());
-        assert_eq!(ask_live("hello", json!({})), Ok(fork.clone()));
-        assert_eq!(ask_live("hello", json!({})), Ok(fork));
+        let greeted = |run: u64| {
+            let mut answer = fork.clone();
+            answer["run"] = json!(run);
+            Ok(answer)
+        };
+        let first = ask_live("hello", json!({})).unwrap()["run"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(ask_live("hello", json!({})), greeted(first));
         assert_eq!(calls().len(), 2);
+        run("third");
+        assert_eq!(
+            ask_live("hello", json!({})),
+            greeted(first + 1),
+            "opened again since"
+        );
+        calls();
 
         let files = json!({ "ok": true, "files": [] });
         *reply.lock() = (200, files.clone());
@@ -1483,7 +1516,18 @@ mod tests {
             ]
         );
 
-        for route in ["apply", "../replace", "/jump", ""] {
+        let watch = json!({ "rev": 4, "wait": 20000 });
+        assert!(ask_live("watch", watch.clone()).is_ok());
+        assert!(ask_live("apply", json!({ "call": "c" })).is_ok());
+        assert_eq!(
+            calls(),
+            [
+                format!("POST /live/v1/watch {watch}"),
+                r#"POST /live/v1/apply {"call":"c"}"#.into(),
+            ]
+        );
+
+        for route in ["Apply", "../replace", "/jump", ""] {
             assert_eq!(ask_live(route, json!({})), Err("unsupported".into()));
         }
         assert!(calls().is_empty());

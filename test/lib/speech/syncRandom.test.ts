@@ -1,0 +1,143 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("sonner", () => ({
+    toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
+}));
+
+import { useFlowStore } from "@/lib/store/useFlowStore";
+import { useSpeechSync } from "@/lib/store/useSpeechSync";
+
+import { FakeCardMirror, type FakeLine, type Trouble } from "../../support/fakeCardMirror";
+import { randomFrom } from "../../support/speechDoc";
+import { diceFrom } from "../../support/speechFlow";
+import { Chaos, expectSame } from "../../support/syncChaos";
+import { loadPages, round, settle, startSync } from "../../support/syncing";
+
+vi.setConfig({ testTimeout: 60_000 });
+
+// A longer run can be split over several at once.
+const FROM = Number(process.env.FROM ?? 0);
+const SEEDS = Number(process.env.SEEDS ?? 80);
+
+const page = (title: string) => ({
+    title,
+    group: "neg" as const,
+    rows: `| No link   | first #${title}0
+           | No impact |
+           |           | second #${title}1 {card}
+           | Turn      | third #${title}2`,
+});
+
+beforeEach(() => {
+    vi.useFakeTimers();
+    window.localStorage.clear();
+});
+afterEach(() => {
+    vi.useRealTimers();
+    useFlowStore.setState({ round: null });
+});
+
+function begin(seed: number) {
+    const dice = diceFrom(randomFrom(seed));
+    window.localStorage.clear();
+    loadPages(page("A"), page("B"));
+    const fake = new FakeCardMirror();
+    const chaos = new Chaos(dice, fake);
+    fake.trouble = () =>
+        dice.chance(0.3) ? dice.pick<Trouble>(["refuse", "timeout", "silent", "busy"]) : null;
+    return { dice, fake, chaos, sync: startSync(fake).sync };
+}
+
+/** Lets everything arrive with nothing going wrong, and answers what is asked. */
+async function finish(
+    sync: ReturnType<typeof begin>["sync"],
+    { fake, chaos }: { fake: FakeCardMirror; chaos: Chaos },
+) {
+    fake.trouble = () => null;
+    for (let i = 0; i < 12; i++) {
+        await settle(5_000);
+        if (!useSpeechSync.getState().question) break;
+        chaos.answer(sync);
+    }
+    await settle(10_000);
+}
+
+describe("both sides edited at once", () => {
+    it("end up the same, with no line lost or doubled", async () => {
+        for (let seed = FROM; seed < FROM + SEEDS; seed++) {
+            const { dice, fake, chaos, sync } = begin(seed);
+            await settle(dice.upTo(2_000));
+            for (let step = 0; step < 14; step++) {
+                if (dice.chance(0.5)) chaos.onFlow();
+                else chaos.inDoc();
+                if (dice.chance(0.7)) await settle(dice.upTo(900));
+                chaos.answer(sync);
+            }
+            await finish(sync, { fake, chaos });
+            expect(useSpeechSync.getState().status.state, `seed ${seed}`).toBe("synced");
+            expect(
+                fake.refused.filter((why) => why.startsWith("bad")),
+                `seed ${seed}`,
+            ).toEqual([]);
+            expectSame(chaos, fake, `seed ${seed}`);
+            // And stays so, with nothing more to say.
+            const sent = fake.applied.length;
+            await settle(30_000);
+            const more = JSON.stringify(fake.applied.slice(sent), null, 1);
+            expect(fake.applied.length, `seed ${seed} ${more} ${chaos.log.join("\n")}`).toBe(sent);
+            sync.stop();
+        }
+    });
+});
+
+describe("either app quitting in the middle", () => {
+    it("loses nothing that was saved and doubles nothing", async () => {
+        for (let seed = FROM; seed < FROM + SEEDS; seed++) {
+            const { dice, fake, chaos, sync: first } = begin(seed);
+            let sync = first;
+            await settle(dice.upTo(4_000));
+            /** What was typed after the last save goes with the app. */
+            const forget = (before: Set<string>) => {
+                for (const token of before) chaos.deleted.add(token);
+            };
+            const tokens = () =>
+                new Set(
+                    JSON.stringify([round().sheets, fake.lines]).match(/#\w+/g) as string[] | null,
+                );
+            for (let step = 0; step < 12; step++) {
+                const saved = structuredClone(round());
+                const lines: FakeLine[] = structuredClone(fake.lines);
+                const before = tokens();
+                if (dice.chance(0.5)) chaos.onFlow();
+                else chaos.inDoc();
+                await settle(dice.upTo(900));
+                chaos.answer(sync);
+                const what = dice.upTo(12);
+                if (what > 1) continue;
+                const since = new Set([...tokens()].filter((token) => !before.has(token)));
+                if (what === 0) {
+                    chaos.log.push("ebb crashes");
+                    const stored = { ...window.localStorage };
+                    sync.stop();
+                    window.localStorage.clear();
+                    for (const [key, value] of Object.entries(stored)) {
+                        window.localStorage.setItem(key, value);
+                    }
+                    forget(since);
+                    useFlowStore.getState().loadRound(saved);
+                    ({ sync } = startSync(fake));
+                } else {
+                    chaos.log.push("CardMirror crashes");
+                    fake.quit();
+                    await settle(dice.upTo(5_000));
+                    forget(since);
+                    fake.restart(lines);
+                }
+            }
+            await finish(sync, { fake, chaos });
+            expect(useSpeechSync.getState().status.state, `seed ${seed}`).toBe("synced");
+            expectSame(chaos, fake, `seed ${seed}`);
+            sync.stop();
+        }
+    });
+});

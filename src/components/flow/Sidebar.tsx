@@ -23,6 +23,8 @@ import {
 } from "@/lib/store/useFlowStore";
 import { cn } from "@/lib/utils";
 
+import SheetMenu from "./SheetMenu";
+
 const EMPTY_SHEETS: FlowSheet[] = [];
 
 /** Pointer travel, in px, past which a press was a drag rather than a click. */
@@ -288,7 +290,7 @@ export default function Sidebar() {
                 </Tip>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-2">
+            <SheetMenu className="flex-1 overflow-y-auto p-2">
                 {cxSheet && (
                     <div className="mb-3">
                         <div
@@ -303,6 +305,7 @@ export default function Sidebar() {
                             aria-current={cxSheet.id === focusedId ? "true" : undefined}
                             data-testid="cx-sheet-row"
                             data-sheet-id={cxSheet.id}
+                            data-sheet-kind={cxSheet.kind}
                             className={cn(
                                 "flex w-full items-center rounded-md border px-2 py-1.5 text-left text-[13px] text-foreground transition-colors",
                                 cxSheet.id === focusedId
@@ -356,7 +359,7 @@ export default function Sidebar() {
                         </Reorder.Group>
                     </LazyMotion>
                 )}
-            </div>
+            </SheetMenu>
             {/* Footer, below the scrolling list, so a live session never covers
                 a sheet name. Each chip carries its own rule and draws nothing
                 when it has nothing, so an idle round shows no footer at all. */}

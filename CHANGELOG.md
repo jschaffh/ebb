@@ -9,6 +9,27 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Added
 
+- **Sync your speech with the speech doc.** Meta+L (Ctrl+L off Mac) keeps a speech
+  on your flow and the doc CardMirror marks as the speech doc the same, both ways.
+  Each page is a hat, each answer gets a heading and a number line, and your cells
+  go under them, with the whole card for a line from a file. Reword, move or delete
+  a line on either side and the other follows. This needs a CardMirror that can
+  sync, and nothing is sent until you press the key.
+    - The top bar says "Synced with Speech 2NC". Press it, or the key again, to
+      stop, change the speech, or bring the doc to the front. If CardMirror closes
+      it says "Sync paused" and goes on when CardMirror is back.
+    - A change to a card's text, highlighting or underlining stays in the doc. A
+      new tag, analytic or card you write there becomes a cell, and headings and
+      number lines you reword there stay reworded.
+    - ebb asks before it adds lines the doc already has, and before it takes most of
+      a speech off your flow because the doc was emptied. A card you deleted on the
+      flow stays in the doc if you worked on it there, and ebb says so once.
+    - A page is in the speech once you write on it. Right-click its name to add it or
+      take it out.
+    - Under Settings > Editor > CardMirror, choose whether it starts by itself, what
+      headings say, what goes after a number, and what the neg block is called.
+      "Change the text after this number", in the command palette and the right-click
+      menu, sets that for one answer.
 - **Your files beside the flow.** Meta+F (Ctrl+F off Mac) or Files in the top bar
   opens your CardMirror files in a panel next to the flow: pinned ones first, then
   the one that goes with the sheet you are on, then recent ones. Open one for its
@@ -96,6 +117,10 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Changed
 
+- **Undo leaves a partner's changes alone in a column you shifted.** Undoing an
+  inserted or moved cell used to put the whole column back as it was, and with it
+  took back anything a partner had written there since. It now takes back only what
+  you did.
 - **Bold pressed while typing belongs to the edit.** It goes on the cell when
   you leave it, in the same undo step as the text, and Esc drops it along with
   what was typed.

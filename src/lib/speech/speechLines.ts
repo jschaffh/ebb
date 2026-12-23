@@ -15,7 +15,7 @@ import type { TextRun } from "@/lib/grid/textRuns";
 import { sortedSheets, type CellMeta, type FlowRound, type FlowSheet } from "@/lib/model/flow";
 
 import { labelled, kindOf, oneLine, runsInDoc, textInDoc, type LineKind } from "./cellLine";
-import { headingKey, uuidFrom, type HeadingRole } from "./lineIds";
+import { cellId, headingKey, uuidFrom, type HeadingRole } from "./lineIds";
 import { movedIds } from "./mergeLines";
 import { columnOf, numbersIn, type SpeechNumbers } from "./speechNumbers";
 import { reworded } from "./wording";
@@ -63,6 +63,8 @@ export interface SpeechSettings {
     afterNumber: string;
     /** What a heading calls the speech, or nothing for "". */
     speechName: string;
+    /** Leaves out a cell that has not been given an id yet. */
+    namedOnly?: boolean;
     /** Headings and number lines that were deleted in the doc, and stay deleted. */
     gone?: ReadonlySet<string>;
     /** Lines the doc already had that stand for one of ebb's, by its key. */
@@ -89,11 +91,11 @@ export interface CellLine {
 
 /** The name a cell with no id goes by until it is given one. */
 const unnamed = (sheetId: string, row: number, col: number) =>
-    uuidFrom(`cell:${sheetId}:${row},${col}`);
+    cellId(`cell:${sheetId}:${row},${col}`);
 
 /**
  * Every cell of the speech on one sheet that has a line, top to bottom. A kicked
- * one has none, and neither does a blank one or a number with nothing after it.
+ * one has none, and neither does a blank one.
  */
 export function cellsOn(
     round: FlowRound,
@@ -111,7 +113,7 @@ export function cellsOn(
         const text = cells.text(row, col);
         if (!text) continue;
         const marks = cells.marks(row, col);
-        const head = numbers?.headOf(text) ?? 0;
+        const head = numbers?.headOf(text, marks) ?? 0;
         if (marks.kicked || !textInDoc(text, marks, head)) continue;
         const label = labels?.[row]?.mark === "extension" ? labels[row]!.text : undefined;
         found.push({
@@ -296,7 +298,9 @@ function heading(
 /** An answer's number line: what is answered, by its number and its words. */
 function numberLine(group: Group, numbers: SpeechNumbers, settings: SpeechSettings): string {
     const [head] = group.cells;
-    const after = oneLine(head.marks.mark ?? settings.afterNumber);
+    // It was set on the first cell there was, which another can have gone over since.
+    const own = group.cells.find(({ marks }) => marks.mark !== undefined)?.marks.mark;
+    const after = oneLine(own ?? settings.afterNumber);
     return [numbers.speech, group.num, after, numbers.argument(group.num, head.marks.replyTo)]
         .filter((part) => part !== "")
         .join(" ");
@@ -406,7 +410,7 @@ export function speechLines(
         const byNumber = new Map<string, Group>();
         for (const cell of cells) {
             // Two cells with one id cannot both be its line.
-            if (seen.has(cell.id)) continue;
+            if (seen.has(cell.id) || (settings.namedOnly && !cell.marks.id)) continue;
             seen.add(cell.id);
             const group = byNumber.get(cell.num) ?? {
                 page: sheet.id,

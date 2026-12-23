@@ -175,6 +175,9 @@ const CARDMIRROR_GROUP = {
         { commandId: "cell.jumpToSource" as CommandId },
         { commandId: "cell.sendToDoc" as CommandId },
         { commandId: "panel.files" as CommandId },
+        { commandId: "speech.sync" as CommandId },
+        { commandId: "speech.page" as CommandId },
+        { commandId: "number.mark" as CommandId },
     ],
 };
 

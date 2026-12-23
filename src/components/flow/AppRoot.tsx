@@ -15,6 +15,12 @@ import { applyFlowFont } from "@/lib/fonts/applyFlowFont";
 import { serializeFlow } from "@/lib/persistence/flowFile";
 import { basename } from "@/lib/persistence/flowPaths";
 import { attachFlowAutosave, noteOpened, readFlowAt } from "@/lib/persistence/flowSession";
+import {
+    followSettings,
+    speechFlowClosed,
+    speechFlowOpened,
+    speechFlowReading,
+} from "@/lib/speech/speechSession";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 import { useSaveStatus } from "@/lib/store/useSaveStatus";
 import { applySideColors } from "@/lib/theme/applySideColors";
@@ -53,6 +59,13 @@ export default function AppRoot() {
         applySideColors({ aff: affColor, neg: negColor });
     }, [affColor, negColor]);
 
+    // The settings that say whether the speech doc is synced, and whether by itself.
+    const cardmirrorEnabled = useFlowStore((s) => s.cardmirrorEnabled);
+    const speechSync = useFlowStore((s) => s.speechSync);
+    useEffect(() => followSettings(), [cardmirrorEnabled, speechSync]);
+    // Leaving the editor ends a sync, and saving the flow as another file does not.
+    useEffect(() => speechFlowClosed, []);
+
     useEffect(() => {
         let mounted = true;
         const autosave = attachFlowAutosave(useFlowStore, useSaveStatus.getState().report);
@@ -74,8 +87,10 @@ export default function AppRoot() {
         // flash the loading frame for no reason. Priming is what makes the
         // shortcut safe: this subscriber never witnesses a load, so without it
         // the next edit looks like one and is skipped.
-        if (useFlowStore.getState().docPath === path) {
+        const open = useFlowStore.getState();
+        if (open.docPath === path) {
             autosave.prime();
+            if (open.round) speechFlowOpened(open.round.id);
             void reportOpenPath(path);
             setLoaded(true);
             return leave;
@@ -91,6 +106,7 @@ export default function AppRoot() {
                 }
                 const r = opened.round;
                 const newFlow = params.get("new") != null;
+                speechFlowReading();
                 useFlowStore.getState().loadRound(r, { docPath: path, newFlow });
                 // loadRound already seeded the replica from the file, which is
                 // the fallback; this upgrades it to the sidecar when one still
@@ -105,6 +121,8 @@ export default function AppRoot() {
                 // and why this call is made for every flow regardless: it is
                 // also where the session for the round being left ends.
                 void recoverReplica(r, serializeFlow(r))
+                    // A sync writes to the replica, so it waits for the one the flow keeps.
+                    .finally(() => mounted && speechFlowOpened(r.id))
                     .then(() => (collabLive() ? resumeSession(r) : null))
                     .catch((err: unknown) => {
                         // A round nobody can be reached about is still a round

@@ -3,9 +3,16 @@ import Handsontable from "handsontable/base";
 import { registerAllModules } from "handsontable/registry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { runExtend } = vi.hoisted(() => ({ runExtend: vi.fn() }));
+const { runExtend, executeCommand, hasNumber, syncedSource } = vi.hoisted(() => ({
+    runExtend: vi.fn(),
+    executeCommand: vi.fn(),
+    hasNumber: vi.fn(() => false),
+    syncedSource: vi.fn((): string | null => null),
+}));
 
-vi.mock("@/lib/commands/commands", () => ({ runExtend }));
+vi.mock("@/lib/commands/commands", () => ({ runExtend, executeCommand }));
+vi.mock("@/lib/commands/speechCommands", () => ({ hasNumber }));
+vi.mock("@/lib/speech/speechSession", () => ({ syncedSource, isSynced: () => false }));
 
 import { FLOW_CONTEXT_MENU } from "@/lib/grid/contextMenu";
 import type { CellSource } from "@/lib/model/flow";
@@ -34,6 +41,9 @@ describe("flow context menu", () => {
 
     beforeEach(() => {
         runExtend.mockReset();
+        executeCommand.mockReset();
+        hasNumber.mockReturnValue(false);
+        syncedSource.mockReturnValue(null);
 
         invoked.mockReset();
         invoked.mockResolvedValue({ ok: true });
@@ -86,6 +96,38 @@ describe("flow context menu", () => {
     it("drops the jump while the integration is switched off", () => {
         useFlowStore.setState({ cardmirrorEnabled: false });
         expect(openOver(0, 0)).not.toContain("Jump to source");
+    });
+
+    it("jumps to a cell's line in a synced doc before where it first came from", async () => {
+        syncedSource.mockReturnValue("cmsrc1.synced");
+        expect(openOver(1, 1)).toContain("Jump to source");
+        hot.selectCell(0, 0);
+        hot.getPlugin("contextMenu").executeCommand("jump_to_source");
+        await vi.waitFor(() =>
+            expect(invoked).toHaveBeenCalledWith("cardmirror_jump", { source: "cmsrc1.synced" }),
+        );
+        expect(invoked).toHaveBeenCalledTimes(1);
+    });
+
+    it("offers the text after a number where there is one", () => {
+        hasNumber.mockReturnValue(true);
+        expect(openOver(0, 0)).toContain("Change the text after this number");
+        hot.getPlugin("contextMenu").executeCommand("number_mark");
+        expect(executeCommand).toHaveBeenCalledWith("number.mark");
+    });
+
+    it.each([
+        ["where there is none", () => {}],
+        [
+            "with the integration off",
+            () => {
+                hasNumber.mockReturnValue(true);
+                useFlowStore.setState({ cardmirrorEnabled: false });
+            },
+        ],
+    ])("leaves the text after a number out %s", (_, set) => {
+        set();
+        expect(openOver(0, 0)).not.toContain("Change the text after this number");
     });
 
     it("offers Extend for the selected flow cell", () => {

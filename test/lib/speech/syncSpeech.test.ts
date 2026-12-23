@@ -1,0 +1,722 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { toast } = vi.hoisted(() => ({
+    toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
+}));
+vi.mock("sonner", () => ({ toast }));
+
+import { recall } from "@/lib/speech/syncMemory";
+import type { SpeechSync } from "@/lib/speech/syncSpeech";
+import { useFlowStore } from "@/lib/store/useFlowStore";
+import { useSpeechSync } from "@/lib/store/useSpeechSync";
+
+import { FakeCardMirror, type FakeLine } from "../../support/fakeCardMirror";
+import {
+    column,
+    doOps,
+    line,
+    loadPages,
+    marksAt,
+    round,
+    rowOf,
+    settle,
+    sheetOf,
+    startSync,
+    write,
+} from "../../support/syncing";
+
+const off = (rows: string, title = "DA") => ({ title, group: "neg" as const, rows });
+
+let running: SpeechSync[] = [];
+const start = (...args: Parameters<typeof startSync>) => {
+    const syncing = startSync(...args);
+    running.push(syncing.sync);
+    return syncing;
+};
+const status = () => useSpeechSync.getState().status;
+const question = () => useSpeechSync.getState().question;
+
+beforeEach(() => {
+    vi.useFakeTimers();
+    toast.mockClear();
+    window.localStorage.clear();
+});
+afterEach(() => {
+    for (const sync of running) sync.stop();
+    running = [];
+    vi.useRealTimers();
+    useFlowStore.setState({ round: null, speechHeadings: "number", speechAfterNumber: "[xxx]" });
+});
+
+const PAGE = off(`| No link   | Signal, not intent
+                  | No impact | Link---Signaling {block} {block=k}
+                  |           | Arms sales / Smith 24 {card} {block=k} {ref=r1}`);
+const FILE = { kind: "tag", text: "Arms sales", cite: "Smith 24", body: "evidence" } as const;
+
+/** A synced speech, with a card from a file in it. */
+async function synced(...pages: ReturnType<typeof off>[]) {
+    loadPages(...(pages.length > 0 ? pages : [PAGE]));
+    const fake = new FakeCardMirror();
+    fake.files.set("r1", FILE);
+    const syncing = start(fake);
+    await settle();
+    expect(status().state).toBe("synced");
+    const idOf = (text: string) => fake.lines.find((l) => l.text === text)!.id;
+    return { ...syncing, idOf };
+}
+
+describe("connecting", () => {
+    it("puts the speech in an empty doc, with the whole card from its file", async () => {
+        const { fake } = await synced();
+        expect(fake.texts()).toEqual([
+            "hat: DA",
+            "block: AT: 2AC 1---2NC",
+            "analytic: 2AC 1 [xxx] No link",
+            "analytic: Signal, not intent",
+            "block: Link---Signaling",
+            "analytic: 2AC 2 [xxx] No impact",
+            "tag: Arms sales",
+        ]);
+        expect(fake.lines.at(-1)!.body).toBe("evidence");
+        expect(status()).toEqual({ state: "synced", title: "Speech 2NC" });
+        expect(fake.refused).toEqual([]);
+    });
+
+    it("saves each cell's id with it, so the link outlives a restart", async () => {
+        const { fake } = await synced();
+        const ids = [0, 1, 2].map((row) => marksAt("DA", row).id);
+        expect(new Set(ids).size).toBe(3);
+        for (const id of ids) expect(fake.lines.some((l) => l.id === id)).toBe(true);
+    });
+
+    it("asks which speech a doc is for when its name does not say, and once", async () => {
+        loadPages(PAGE);
+        const fake = new FakeCardMirror();
+        fake.doc.title = "Round 3.cmir";
+        const { sync } = start(fake);
+        await settle();
+        expect(question()).toMatchObject({ ask: "speech", title: "Round 3" });
+        expect(fake.calls.apply).toBe(0);
+        sync.answer({ ask: "speech", speech: "block" });
+        await settle();
+        expect(fake.texts()).toContain("analytic: Signal, not intent");
+        sync.stop();
+        start(fake);
+        await settle();
+        expect(question()).toBeNull();
+        expect(status().state).toBe("synced");
+    });
+
+    it("moves to another doc when that one is marked", async () => {
+        const { fake } = await synced();
+        const first = fake.lines;
+        fake.mark({ id: "d2", title: "Speech 1NR 12-23 2-05PM.cmir" });
+        await settle();
+        expect(status()).toEqual({ state: "synced", title: "Speech 1NR" });
+        expect(fake.texts()).toContain("block: AT: 2AC 1---1NR");
+        expect(fake.lines.map(({ id }) => id)).toEqual(first.map(({ id }) => id));
+    });
+
+    it("says why when CardMirror cannot sync, after one hello", async () => {
+        loadPages(PAGE);
+        const fake = new FakeCardMirror();
+        fake.fork = false;
+        start(fake);
+        await settle();
+        expect(fake.calls).toEqual({ hello: 1, watch: 0, apply: 0 });
+        expect(toast).toHaveBeenCalledWith("This CardMirror can't sync with ebb.");
+        expect(status().state).toBe("off");
+    });
+
+    it("pauses while CardMirror is closed and goes on when it is back", async () => {
+        const { fake } = await synced();
+        fake.quit();
+        await settle();
+        expect(status()).toMatchObject({ state: "paused", why: "closed" });
+        write("DA", 0, "Signal, reworded", marksAt("DA", 0));
+        await settle();
+        fake.restart();
+        await settle();
+        expect(status().state).toBe("synced");
+        expect(fake.texts()).toContain("analytic: Signal, reworded");
+    });
+
+    it("waits for a doc that is in read mode", async () => {
+        const { fake } = await synced();
+        fake.doc = { ...fake.doc, locked: true };
+        fake.stir();
+        write("DA", 0, "Signal, reworded", marksAt("DA", 0));
+        await settle();
+        expect(status()).toMatchObject({ state: "paused", why: "locked" });
+        fake.doc = { ...fake.doc, locked: false };
+        fake.stir();
+        await settle();
+        expect(fake.texts()).toContain("analytic: Signal, reworded");
+    });
+});
+
+describe("a doc that already has lines", () => {
+    const open = async () => {
+        loadPages(PAGE);
+        const fake = new FakeCardMirror();
+        fake.files.set("r1", FILE);
+        fake.lines = [
+            line("00000000-0000-4000-8000-00000000000a", "Overview"),
+            line("00000000-0000-4000-8000-00000000000b", "da", { kind: "hat" }),
+            line("00000000-0000-4000-8000-00000000000c", "Turns case", { kind: "tag", body: "x" }),
+        ];
+        const syncing = start(fake);
+        await settle();
+        return syncing;
+    };
+
+    it("asks before adding them, and changes nothing until it is told", async () => {
+        const { fake } = await open();
+        expect(question()).toEqual({ ask: "lines", title: "Speech 2NC", count: 2 });
+        expect(fake.calls.apply).toBe(0);
+        expect(column("DA")).toHaveLength(3);
+    });
+
+    it("adds them to the page they are under, whose hat it takes for its own", async () => {
+        const { fake, sync } = await open();
+        sync.answer({ ask: "lines", add: true });
+        await settle();
+        expect(column("DA")).toEqual(expect.arrayContaining(["Overview", "Turns case"]));
+        expect(fake.texts().filter((text) => text.startsWith("hat"))).toEqual(["hat: da"]);
+        expect(new Set(fake.lines.map(({ id }) => id)).size).toBe(fake.lines.length);
+    });
+
+    it("leaves them out of the flow and in the doc, for good", async () => {
+        const { fake, sync } = await open();
+        sync.answer({ ask: "lines", add: false });
+        await settle();
+        expect(column("DA")).toHaveLength(3);
+        expect(fake.texts()).toEqual(
+            expect.arrayContaining(["analytic: Overview", "tag: Turns case", "tag: Arms sales"]),
+        );
+        sync.stop();
+        start(fake);
+        await settle();
+        expect(question()).toBeNull();
+        expect(column("DA")).toHaveLength(3);
+    });
+
+    it("takes a line that says what a cell says for that cell", async () => {
+        loadPages(PAGE);
+        const fake = new FakeCardMirror();
+        fake.files.set("r1", FILE);
+        fake.lines = [line("sent-before", "Signal, not intent")];
+        start(fake);
+        await settle();
+        expect(question()).toBeNull();
+        expect(fake.texts().filter((text) => text.includes("Signal,"))).toHaveLength(1);
+        expect(marksAt("DA", 0).id).toBe("sent-before");
+    });
+});
+
+describe("a change to the flow", () => {
+    it("puts a new answer in its place, half a second after the last one", async () => {
+        const { fake } = await synced();
+        write("DA", 3, "And no solvency", { num: "3" });
+        await vi.advanceTimersByTimeAsync(450);
+        expect(fake.texts()).not.toContain("analytic: And no solvency");
+        await vi.advanceTimersByTimeAsync(150);
+        expect(fake.texts().slice(-3)).toEqual([
+            "block: AT: 2AC 3---2NC",
+            "analytic: 2AC 3 [xxx]",
+            "analytic: And no solvency",
+        ]);
+    });
+
+    it("is never put off for longer than two seconds", async () => {
+        const { fake } = await synced();
+        for (let i = 0; i < 12; i++) {
+            write("DA", 0, `typing ${i}`, marksAt("DA", 0));
+            await vi.advanceTimersByTimeAsync(200);
+        }
+        expect(fake.lines[3].text).toMatch(/^typing/);
+    });
+
+    it("replaces only the words that changed", async () => {
+        const { fake, idOf } = await synced();
+        const id = idOf("Signal, not intent");
+        write("DA", 0, "Signal, not motive", marksAt("DA", 0));
+        await settle();
+        expect(fake.applied.at(-1)!.changes).toEqual([
+            { do: "text", id, was: "Signal, not intent", text: "Signal, not motive" },
+        ]);
+    });
+
+    it("moves a card with its evidence and its highlighting", async () => {
+        const { fake, idOf } = await synced();
+        const id = idOf("Arms sales");
+        fake.edit((lines) => void (lines.find((l) => l.id === id)!.highlighted = true));
+        await settle();
+        const marks = marksAt("DA", 2);
+        doOps([
+            { kind: "insertRow", sheetId: "DA", row: 1 },
+            { kind: "cellText", sheetId: "DA", col: 2, row: 1, text: "Arms sales\nSmith 24" },
+            {
+                kind: "cellMeta",
+                sheetId: "DA",
+                col: 2,
+                row: 1,
+                meta: { ...marks, block: undefined },
+            },
+            { kind: "cellText", sheetId: "DA", col: 2, row: 3, text: null },
+            { kind: "cellMeta", sheetId: "DA", col: 2, row: 3, meta: {} },
+        ]);
+        await settle();
+        expect(fake.texts().slice(3, 5)).toEqual([
+            "analytic: Signal, not intent",
+            "tag: Arms sales",
+        ]);
+        expect(fake.lines[4]).toMatchObject({ body: "evidence", highlighted: true });
+    });
+
+    it("takes a kicked cell out, and puts it back when it is not", async () => {
+        const { fake } = await synced();
+        write("DA", 0, "Signal, not intent", { ...marksAt("DA", 0), kicked: true });
+        await settle();
+        expect(fake.texts().slice(0, 2)).toEqual(["hat: DA", "block: Link---Signaling"]);
+        const { kicked: _kicked, ...marks } = marksAt("DA", 0);
+        write("DA", 0, "Signal, not intent", marks);
+        await settle();
+        expect(fake.texts()).toContain("analytic: Signal, not intent");
+    });
+
+    it("changes the heading and the number line with the number, and moves the answer", async () => {
+        const { fake } = await synced();
+        write("DA", 0, "Signal, not intent", { ...marksAt("DA", 0), num: "4" });
+        write("DA", 1, "Link---Signaling", { ...marksAt("DA", 1), num: "2" });
+        await settle();
+        expect(fake.texts()).toEqual([
+            "hat: DA",
+            "block: Link---Signaling",
+            "analytic: 2AC 2 [xxx] No impact",
+            "tag: Arms sales",
+            "block: AT: 2AC 4---2NC",
+            "analytic: 2AC 4 [xxx]",
+            "analytic: Signal, not intent",
+        ]);
+    });
+
+    it("sends formatting with the text, and again when only it changed", async () => {
+        const { fake } = await synced();
+        const { hashText } = await import("@/lib/collab/hash");
+        const text = "Signal, not intent";
+        const runs = { of: hashText(text), at: [[0, 6, "u"] as [number, number, "u"]] };
+        write("DA", 0, text, { ...marksAt("DA", 0), runs });
+        await settle();
+        expect(fake.applied.at(-1)!.changes).toMatchObject([{ do: "text", runs: [[0, 6, "u"]] }]);
+        const sent = fake.applied.length;
+        await settle();
+        expect(fake.applied).toHaveLength(sent);
+    });
+
+    it("makes a card of an analytic that is marked as one, while nothing is under it", async () => {
+        const { fake } = await synced();
+        const { id } = marksAt("DA", 0);
+        write("DA", 0, "Signal, not intent", { ...marksAt("DA", 0), card: true });
+        await settle();
+        expect(fake.at(id!).kind).toBe("tag");
+        // Something has been put under it since, so it is left as it is.
+        fake.edit((lines) => void (lines.find((l) => l.id === id)!.body = "pasted"));
+        await settle();
+        const { card: _card, ...marks } = marksAt("DA", 0);
+        write("DA", 0, "Signal, not intent", marks);
+        await settle();
+        expect(fake.at(id!)).toMatchObject({ kind: "tag", body: "pasted" });
+    });
+});
+
+describe("a change to the doc", () => {
+    const put = (fake: FakeCardMirror, after: string, ...lines: FakeLine[]) =>
+        fake.edit((all) => all.toSpliced(all.findIndex(({ id }) => id === after) + 1, 0, ...lines));
+
+    it("rewords the cell, and the block's name", async () => {
+        const { fake, idOf } = await synced();
+        const [tag, block] = [idOf("Arms sales"), idOf("Link---Signaling")];
+        fake.edit((lines) => {
+            lines.find(({ id }) => id === tag)!.text = "Arms sales resolve";
+            lines.find(({ id }) => id === block)!.text = "Link---Resolve";
+        });
+        await settle();
+        expect(column("DA")).toEqual([
+            "Signal, not intent",
+            "Link---Resolve",
+            "Arms sales resolve\nSmith 24",
+        ]);
+    });
+
+    it("adds a cell under the line above it, in the same answer", async () => {
+        const { fake, idOf } = await synced();
+        put(
+            fake,
+            idOf("Signal, not intent"),
+            line("n1", "New card", { kind: "tag", cite: "Lee 25" }),
+        );
+        await settle();
+        expect(column("DA").slice(0, 2)).toEqual(["Signal, not intent", "New card\nLee 25"]);
+        expect(column("DA", 1)).toEqual(["No link", "No impact"]);
+        expect(rowOf("DA", "Link---Signaling")).toBe(rowOf("DA", "No impact", 1));
+    });
+
+    it("moves the cell beside the argument its line went to", async () => {
+        const { fake, idOf } = await synced();
+        const [card, signal] = [idOf("Arms sales"), idOf("Signal, not intent")];
+        fake.edit((lines) => {
+            const [moved] = lines.splice(
+                lines.findIndex(({ id }) => id === card),
+                1,
+            );
+            lines.splice(lines.findIndex(({ id }) => id === signal) + 1, 0, moved);
+        });
+        await settle();
+        expect(column("DA")).toEqual([
+            "Signal, not intent",
+            "Arms sales\nSmith 24",
+            "Link---Signaling",
+        ]);
+    });
+
+    it("takes the cell off, and an undo there brings it back with its labels", async () => {
+        const { fake, idOf } = await synced();
+        const row = rowOf("DA", "Signal, not intent");
+        write("DA", row, "Signal, not intent", { ...marksAt("DA", row), starred: true });
+        await settle();
+        const id = idOf("Signal, not intent");
+        fake.edit((lines) => lines.filter((l) => l.id !== id));
+        await settle();
+        expect(column("DA")).not.toContain("Signal, not intent");
+        fake.undo();
+        await settle();
+        expect(marksAt("DA", rowOf("DA", "Signal, not intent"))).toMatchObject({
+            starred: true,
+            id,
+        });
+    });
+
+    it("changes the second line with the cite", async () => {
+        const { fake, idOf } = await synced();
+        const id = idOf("Arms sales");
+        fake.edit((lines) => void (lines.find((l) => l.id === id)!.cite = "Smith 25"));
+        await settle();
+        expect(column("DA")[2]).toBe("Arms sales\nSmith 25");
+    });
+
+    it("of highlighting or a heading's words changes nothing on the flow", async () => {
+        const { fake, idOf } = await synced();
+        const before = structuredClone(round().sheets);
+        const [num, card] = [idOf("2AC 1 [xxx] No link"), idOf("Arms sales")];
+        fake.edit((lines) => {
+            lines.find(({ id }) => id === num)!.text = "2AC 1 [start here] No link";
+            lines.find(({ id }) => id === card)!.highlighted = true;
+        });
+        await settle();
+        expect(round().sheets).toEqual(before);
+        expect(fake.texts()).toContain("analytic: 2AC 1 [start here] No link");
+        // And the words stay when the number changes.
+        write("DA", 0, "Signal, not intent", { ...marksAt("DA", 0), num: "3" });
+        await settle();
+        expect(fake.texts()).toContain("analytic: 2AC 3 [start here]");
+    });
+
+    it("that deletes a heading is not undone, and its lines stay in their answer", async () => {
+        const { fake, idOf } = await synced();
+        const gone = [idOf("AT: 2AC 1---2NC"), idOf("2AC 1 [xxx] No link")];
+        fake.edit((lines) => lines.filter(({ id }) => !gone.includes(id)));
+        await settle();
+        write("DA", 0, "Signal, reworded", marksAt("DA", 0));
+        await settle();
+        expect(fake.texts().slice(0, 2)).toEqual(["hat: DA", "analytic: Signal, reworded"]);
+        expect(column("DA")).toHaveLength(3);
+    });
+
+    it("leaves a tag alone while it is being retyped", async () => {
+        const { fake, idOf } = await synced();
+        const id = idOf("Arms sales");
+        fake.edit((lines) => void (lines.find((l) => l.id === id)!.text = ""));
+        await settle();
+        expect(column("DA")[2]).toBe("Arms sales\nSmith 24");
+        expect(fake.at(id)).toMatchObject({ text: "", body: "evidence" });
+        fake.edit((lines) => void (lines.find((l) => l.id === id)!.text = "Sales resolve"));
+        await settle();
+        expect(column("DA")[2]).toBe("Sales resolve\nSmith 24");
+    });
+});
+
+describe("when both sides change", () => {
+    it("keeps both changes to different words, and the doc's to the same ones", async () => {
+        const { fake } = await synced();
+        const { id } = marksAt("DA", 0);
+        fake.edit(
+            (lines) => void (lines.find((l) => l.id === id)!.text = "Signal, not real intent"),
+        );
+        write("DA", 0, "Signals, not intent", marksAt("DA", 0));
+        await settle();
+        expect(column("DA")[0]).toBe("Signals, not real intent");
+        fake.edit((lines) => void (lines.find((l) => l.id === id)!.text = "Doc's words"));
+        write("DA", 0, "Flow's words", marksAt("DA", 0));
+        await settle();
+        expect(column("DA")[0]).toBe("Doc's words");
+        expect(fake.at(id!).text).toBe("Doc's words");
+    });
+
+    it("keeps a line one side deletes and the other has just reworded", async () => {
+        const { fake } = await synced();
+        const { id } = marksAt("DA", 0);
+        fake.edit((lines) => void (lines.find((l) => l.id === id)!.text = "Reworded there"));
+        write("DA", 0, null);
+        await settle();
+        expect(column("DA")).toContain("Reworded there");
+        expect(fake.at(id!).text).toBe("Reworded there");
+    });
+
+    it("keeps a card that was highlighted, and says so once with a way to delete it", async () => {
+        const { fake, idOf } = await synced();
+        const id = idOf("Arms sales");
+        fake.edit((lines) => void (lines.find((l) => l.id === id)!.highlighted = true));
+        await settle();
+        toast.mockClear();
+        write("DA", 2, null);
+        await settle();
+        expect(fake.at(id).highlighted).toBe(true);
+        expect(column("DA")).toHaveLength(2);
+        expect(toast).toHaveBeenCalledTimes(1);
+        const [message, { action }] = toast.mock.calls[0];
+        expect(message).toBe('"Arms sales" is still in the speech doc.');
+        expect(action.label).toBe("Delete it there too");
+        action.onClick();
+        await settle();
+        expect(fake.lines.some((l) => l.id === id)).toBe(false);
+        expect(toast).toHaveBeenCalledTimes(1);
+    });
+
+    it("says where a card's text is when an undo here can bring back only its tag", async () => {
+        const { fake, idOf } = await synced();
+        const card = line("00000000-0000-4000-8000-0000000000aa", "Made there", {
+            kind: "tag",
+            body: "only copy",
+        });
+        fake.edit((lines) => [...lines, card]);
+        await settle();
+        const row = rowOf("DA", "Made there");
+        const marks = marksAt("DA", row);
+        write("DA", row, null);
+        await settle();
+        expect(() => idOf("Made there")).toThrow();
+        write("DA", row, "Made there", marks);
+        await settle();
+        expect(fake.at(card.id).body).toBeUndefined();
+        expect(toast).toHaveBeenCalledWith(expect.stringContaining("Undo in CardMirror"));
+        fake.undo();
+        fake.undo();
+        await settle();
+        expect(fake.at(card.id).body).toBe("only copy");
+        expect(column("DA")).toContain("Made there");
+    });
+});
+
+describe("most of a speech going from the doc at once", () => {
+    it("takes nothing off the flow until the debater says so", async () => {
+        const { fake, sync } = await synced();
+        const before = column("DA");
+        fake.edit(() => []);
+        await settle(60_000);
+        expect(question()).toEqual({ ask: "gone", title: "Speech 2NC", count: 3 });
+        expect(column("DA")).toEqual(before);
+        sync.answer({ ask: "gone", remove: true });
+        await settle();
+        expect(column("DA")).toEqual([]);
+    });
+
+    it("can be put back instead, with the card from its file", async () => {
+        const { fake, sync } = await synced();
+        const before = fake.texts();
+        fake.edit(() => []);
+        await settle();
+        sync.answer({ ask: "gone", remove: false });
+        await settle();
+        expect(fake.texts()).toEqual(before);
+        expect(fake.lines.at(-1)!.body).toBe("evidence");
+        expect(column("DA")).toHaveLength(3);
+    });
+
+    it("is no longer asked about once an undo there has put it back", async () => {
+        const { fake } = await synced();
+        fake.edit(() => []);
+        await settle();
+        fake.undo();
+        await settle();
+        expect(question()).toBeNull();
+        expect(status().state).toBe("synced");
+        expect(column("DA")).toHaveLength(3);
+    });
+
+    it("is not one card being deleted", async () => {
+        const { fake, idOf } = await synced();
+        const id = idOf("Arms sales");
+        fake.edit((lines) => lines.filter((l) => l.id !== id));
+        await settle();
+        expect(question()).toBeNull();
+        expect(column("DA")).toHaveLength(2);
+    });
+});
+
+describe("which pages go in", () => {
+    const SECOND = off("| Will pass |", "Politics");
+
+    it("a page joins when something is put on it, and not before", async () => {
+        const { fake } = await synced(PAGE, SECOND);
+        expect(fake.texts()).not.toContain("hat: Politics");
+        write("Politics", 0, "It passes");
+        await settle();
+        expect(fake.texts().slice(-4)).toEqual([
+            "hat: Politics",
+            "block: AT: 2AC 1---2NC",
+            "analytic: 2AC 1 [xxx] Will pass",
+            "analytic: It passes",
+        ]);
+    });
+
+    it("one taken out by hand stays out until it is put back", async () => {
+        const { fake, sync } = await synced(PAGE, off("| Will pass | It passes", "Politics"));
+        sync.setPage("Politics", false);
+        await settle();
+        expect(fake.texts()).not.toContain("hat: Politics");
+        write("Politics", 1, "Another");
+        await settle();
+        expect(fake.texts()).not.toContain("hat: Politics");
+        sync.setPage("Politics", true);
+        await settle();
+        expect(fake.texts()).toContain("analytic: Another");
+    });
+});
+
+describe("calls that are refused or not answered", () => {
+    it.each(["refuse", "timeout", "silent", "busy"] as const)(
+        "a %s is got over with every line in the doc once",
+        async (trouble) => {
+            const { fake } = await synced();
+            let times = 3;
+            fake.trouble = () => (times-- > 0 ? trouble : null);
+            write("DA", 3, "And no solvency", { num: "3" });
+            await settle(30_000);
+            const texts = fake.texts();
+            expect(texts.filter((text) => text.includes("no solvency"))).toHaveLength(1);
+            expect(new Set(fake.lines.map(({ id }) => id)).size).toBe(texts.length);
+            expect(column("DA")).toHaveLength(4);
+        },
+    );
+
+    it("a card no longer in its file goes in by its tag, and ebb says so", async () => {
+        loadPages(PAGE);
+        const { fake } = start(new FakeCardMirror());
+        await settle();
+        expect(fake.texts()).toContain("tag: Arms sales");
+        expect(fake.lines.at(-1)!.body).toBeUndefined();
+        expect(toast).toHaveBeenCalledWith(
+            expect.stringContaining("no longer in its file"),
+            expect.anything(),
+        );
+    });
+
+    it("a tag reworded on the flow before it went in keeps its new words", async () => {
+        loadPages(off("| No link | Arms sales, reworded / Smith 24 {card} {ref=r1}"));
+        const fake = new FakeCardMirror();
+        fake.files.set("r1", FILE);
+        start(fake);
+        await settle();
+        expect(fake.lines.at(-1)).toMatchObject({ text: "Arms sales, reworded", body: "evidence" });
+        expect(column("DA")).toEqual(["Arms sales, reworded\nSmith 24"]);
+    });
+});
+
+/** Ends a sync the way a crash does, with nothing written down on the way out. */
+function crash(sync: SpeechSync): void {
+    const stored = { ...window.localStorage };
+    sync.stop();
+    window.localStorage.clear();
+    for (const [key, value] of Object.entries(stored)) window.localStorage.setItem(key, value);
+}
+
+describe("quitting in the middle of a change", () => {
+    it("loses and doubles nothing when ebb had not saved the flow", async () => {
+        const { fake, sync, idOf } = await synced();
+        const saved = structuredClone(round());
+        const added = line("00000000-0000-4000-8000-0000000000bb", "From the doc");
+        fake.edit((lines) => [...lines, added]);
+        write("DA", 0, "Signal, reworded", marksAt("DA", 0));
+        await settle(1_500);
+        const id = idOf("Signal, reworded");
+        expect(column("DA")).toContain("From the doc");
+        crash(sync);
+        useFlowStore.getState().loadRound(saved);
+        const again = start(fake);
+        await settle();
+        // The line may be one that was deleted here, so it is asked about.
+        expect(question()).toMatchObject({ ask: "lines", count: 1 });
+        again.sync.answer({ ask: "lines", add: true });
+        await settle();
+        expect(column("DA")).toContain("From the doc");
+        expect(fake.texts()).toContain("analytic: From the doc");
+        expect(fake.at(id).text).toBe("Signal, reworded");
+        expect(new Set(fake.lines.map((l) => l.id)).size).toBe(fake.lines.length);
+    });
+
+    it("loses and doubles nothing when the cells' ids were not saved", async () => {
+        loadPages(PAGE);
+        const saved = structuredClone(round());
+        const fake = new FakeCardMirror();
+        fake.files.set("r1", FILE);
+        const { sync } = start(fake);
+        await settle();
+        const texts = fake.texts();
+        sync.stop();
+        window.localStorage.clear();
+        useFlowStore.getState().loadRound(saved);
+        start(fake);
+        await settle();
+        expect(question()).toBeNull();
+        expect(fake.texts()).toEqual(texts);
+        expect(column("DA")).toHaveLength(3);
+    });
+
+    it("loses nothing when CardMirror had not saved the doc", async () => {
+        const { fake } = await synced();
+        const saved = fake.lines;
+        write("DA", 3, "And no solvency", { num: "3" });
+        await settle();
+        fake.quit();
+        await settle();
+        fake.restart(saved);
+        await settle();
+        expect(question()).toBeNull();
+        expect(column("DA")).toContain("And no solvency");
+        expect(fake.texts()).toContain("analytic: And no solvency");
+    });
+});
+
+describe("stopping", () => {
+    it("ends every call and every timer", async () => {
+        const { fake, sync } = await synced();
+        write("DA", 0, "Unsent", marksAt("DA", 0));
+        sync.stop();
+        const calls = { ...fake.calls };
+        write("DA", 0, "Later", marksAt("DA", 0));
+        fake.edit((lines) => void (lines[3].text = "Theirs"));
+        await settle(120_000);
+        expect(fake.calls).toEqual(calls);
+        expect(column("DA")[0]).toBe("Later");
+        expect(status()).toEqual({ state: "off" });
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("keeps what was agreed on under the round's own key, and out of the flow file", async () => {
+        const { fake } = await synced();
+        expect(window.localStorage.getItem(`ebb:sync:${round().id}`)).toBeTruthy();
+        expect(recall(round().id, fake.doc.id)!.lines).toHaveLength(7);
+        expect(JSON.stringify(sheetOf("DA"))).not.toContain("stamp");
+    });
+});

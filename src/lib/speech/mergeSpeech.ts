@@ -9,7 +9,7 @@
  */
 
 import { labelled, unlabelled } from "./cellLine";
-import { mergeLines, type Line } from "./mergeLines";
+import { mergeLines, movedIds, type Line } from "./mergeLines";
 import type { SpeechLine } from "./speechLines";
 
 const byId = (lines: readonly SpeechLine[]) => new Map(lines.map((line) => [line.id, line]));
@@ -56,11 +56,45 @@ export function mergeSpeech(
     }
 
     const over = new Map([...base, ...doc, ...flow].map((line) => [line.parent, line]));
-    return order.flatMap((parent) => {
+    const lines = order.flatMap((parent) => {
         const { page, num } = over.get(parent)!;
         return merged
             .filter((line) => line.parent === parent)
             .map((line) => settled(line, onFlow.get(line.id), inDoc.get(line.id), page, num));
+    });
+    return oneToANumber(lines, inDoc);
+}
+
+/**
+ * Cells that share a number are one answer. Two can come to have the same one
+ * when a line is put under a heading in the doc just as its number is answered on
+ * the flow, and then the one the doc has headings for takes in the other.
+ */
+function oneToANumber(
+    lines: readonly SpeechLine[],
+    inDoc: ReadonlyMap<string, SpeechLine>,
+): SpeechLine[] {
+    const answers = new Map<string, string[]>();
+    for (const { parent, page, num } of lines) {
+        if (!num || parent === page) continue;
+        const same = answers.get(`${page} ${num}`) ?? [];
+        if (!same.includes(parent)) answers.set(`${page} ${num}`, [...same, parent]);
+    }
+    const into = new Map<string, string>();
+    for (const same of answers.values()) {
+        const headed = (parent: string) =>
+            lines.some((l) => l.role && l.parent === parent && inDoc.has(l.id));
+        const first = same.find(headed) ?? same[0];
+        for (const other of same) if (other !== first) into.set(other, first);
+    }
+    if (into.size === 0) return [...lines];
+    const joining = lines.filter(({ parent, role }) => into.has(parent) && !role);
+    const rest = lines.filter(({ parent }) => !into.has(parent));
+    return rest.flatMap((line, i) => {
+        if (rest[i + 1]?.parent === line.parent) return [line];
+        const { parent } = line;
+        const more = joining.filter((l) => into.get(l.parent) === parent);
+        return [line, ...more.map((l) => ({ ...l, parent }))];
     });
 }
 
@@ -81,4 +115,51 @@ function settled(
             ? unlabelled(label, rest.text.slice(labelled(label, "").length), text).label
             : undefined;
     return { ...line, ...(num && { num }), ...(now && { label: now }) };
+}
+
+/**
+ * What both have by now, for when only some of what differs has been settled. A
+ * line the two have alike is agreed on, and one they do not is left as it was
+ * last agreed on, so that whoever settles it later can tell who changed it.
+ */
+export function agreedOn(
+    base: readonly SpeechLine[],
+    flow: readonly SpeechLine[],
+    doc: readonly SpeechLine[],
+): SpeechLine[] {
+    const was = byId(base);
+    const onFlow = byId(flow);
+    const inDoc = byId(doc);
+    const alike = doc.filter(({ id, parent, text }) => {
+        const mine = onFlow.get(id);
+        return mine?.parent === parent && mine.text === text;
+    });
+    const same = new Set(alike.map(({ id }) => id));
+    const moved = movedIds(
+        flow.filter(({ id }) => same.has(id)),
+        alike,
+    );
+    const agreed: SpeechLine[] = alike
+        .filter(({ id }) => !moved.has(id) || !was.has(id))
+        .map(({ id, kind }) => {
+            const { runs: _runs, ...line } = onFlow.get(id)!;
+            // What the doc does for formatting is not in its list of lines.
+            const runs = was.get(id)?.runs;
+            return { ...line, kind, ...(runs && { runs }) };
+        });
+    const settledIds = new Set(agreed.map(({ id }) => id));
+    base.forEach((line, i) => {
+        if (settledIds.has(line.id) || !(onFlow.has(line.id) || inDoc.has(line.id))) return;
+        const beside = ({ parent }: SpeechLine) => parent === line.parent;
+        const above = base.slice(0, i).findLast((l) => beside(l) && settledIds.has(l.id));
+        const top = agreed.findIndex(beside);
+        const at = above
+            ? agreed.findIndex(({ id }) => id === above.id) + 1
+            : top === -1
+              ? agreed.length
+              : top;
+        agreed.splice(at, 0, line);
+        settledIds.add(line.id);
+    });
+    return agreed;
 }

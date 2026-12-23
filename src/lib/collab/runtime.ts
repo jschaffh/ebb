@@ -19,6 +19,7 @@ import { rebaseHiddenSteps } from "@/lib/grid/undoHome";
 import type { FlowRound } from "@/lib/model/flow";
 import { serializeFlow } from "@/lib/persistence/flowFile";
 import { basename } from "@/lib/persistence/flowPaths";
+import { writtenBy } from "@/lib/speech/flowPort";
 import {
     useCollabStore,
     type CollabPendingView,
@@ -235,7 +236,7 @@ export function applyRemoteDoc(round: FlowRound, incoming: CollabDoc): DroppedCe
     const base = store.round?.id === result.doc.roundId ? store.round : round;
     // `before` is what `base` was projected from, so every sheet the merge
     // left alone is handed straight back rather than derived again.
-    store.applyRemoteRound(projectDoc(result.doc, base, before));
+    writtenBy("partner", () => store.applyRemoteRound(projectDoc(result.doc, base, before)));
     applyRemote(before, result.doc);
     // A sheet nobody is looking at reloads from the store when it is next shown,
     // and what undo would do to it has to have moved with its rows by then.
@@ -338,7 +339,9 @@ export async function startForRound(
     const clean = held && dropSelfNote(held, session.endpointId);
     if (clean && clean !== held) {
         replaceReplicaDoc(clean);
-        useFlowStore.getState().applyRemoteRound(projectDoc(clean, round));
+        writtenBy("partner", () =>
+            useFlowStore.getState().applyRemoteRound(projectDoc(clean, round)),
+        );
     }
     // Push, not poll: every op the grid and the store record is offered to the
     // peers the moment it lands, coalesced a frame later by the sync.

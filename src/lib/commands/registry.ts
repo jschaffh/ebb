@@ -56,8 +56,11 @@ export type CommandId =
     | "number.narrow"
     | "number.same"
     | "number.none"
+    | "number.mark"
     | "cell.jumpToSource"
     | "cell.sendToDoc"
+    | "speech.sync"
+    | "speech.page"
     | "sheet.next"
     | "sheet.prev"
     | "sheet.moveUp"
@@ -227,11 +230,26 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
         label: "No argument number",
         keywords: "overview remove clear off",
     },
+    "number.mark": {
+        id: "number.mark",
+        label: "Change the text after this number",
+        keywords: "xxx mark word limit stop speech doc cardmirror",
+    },
     "cell.jumpToSource": {
         id: "cell.jumpToSource",
         label: "Jump to source in CardMirror",
     },
     "cell.sendToDoc": { id: "cell.sendToDoc", label: "Send to CardMirror" },
+    "speech.sync": {
+        id: "speech.sync",
+        label: "Sync with the speech doc",
+        keywords: "cardmirror connect link live 2nc 1nr stop",
+    },
+    "speech.page": {
+        id: "speech.page",
+        label: "Add or take out this sheet from the speech doc",
+        keywords: "page hat include exclude remove sync cardmirror",
+    },
     "sheet.next": { id: "sheet.next", label: "Next sheet" },
     "sheet.prev": { id: "sheet.prev", label: "Previous sheet" },
     "sheet.moveUp": { id: "sheet.moveUp", label: "Move sheet up" },
@@ -300,12 +318,18 @@ export const CARDMIRROR_COMMANDS: readonly CommandId[] = [
     "cell.jumpToSource",
     "cell.sendToDoc",
     "panel.files",
+    "speech.sync",
+    "speech.page",
+    "number.mark",
 ];
 
-/** The commands that change a drawn argument number; dead while numbers are typed. */
+/**
+ * The commands that change a drawn argument number; dead while numbers are typed.
+ * What goes after a number is not one, since a typed number has that too.
+ */
 export const NUMBER_COMMANDS: readonly CommandId[] = Object.values(COMMANDS)
     .map(({ id }) => id)
-    .filter((id) => id.startsWith("number."));
+    .filter((id) => id.startsWith("number.") && id !== "number.mark");
 
 /**
  * What a command is called right now. With numbers drawn there is none to
@@ -385,8 +409,12 @@ export const EDITS_ROUND: Record<CommandId, boolean> = {
     "number.narrow": true,
     "number.same": true,
     "number.none": true,
+    "number.mark": true,
     "cell.jumpToSource": false,
     "cell.sendToDoc": false,
+    // What is changed in the doc is written on the round.
+    "speech.sync": true,
+    "speech.page": false,
     "sheet.next": false,
     "sheet.prev": false,
     // Reordering is the host's round to change; painting a selection is one
@@ -497,8 +525,11 @@ export const GRID_SCOPED: Record<CommandId, boolean> = {
     "number.narrow": true,
     "number.same": true,
     "number.none": true,
+    "number.mark": true,
     "cell.jumpToSource": true,
     "cell.sendToDoc": true,
+    "speech.sync": false,
+    "speech.page": false,
     "sheet.next": false,
     "sheet.prev": false,
     "sheet.moveUp": false,

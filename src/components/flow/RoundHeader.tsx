@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import ExportButton from "./ExportButton";
 import SaveStatus from "./SaveStatus";
 import SpeechSwitcher from "./SpeechSwitcher";
+import SpeechSyncStatus from "./SpeechSyncStatus";
 import ZoomControl from "./ZoomControl";
 
 const VIEWS: { view: WorkspaceView; label: string }[] = [
@@ -129,6 +130,7 @@ export default function RoundHeader() {
                     </span>
                 )}
                 <SaveStatus />
+                <SpeechSyncStatus />
             </div>
 
             <div className="no-print ribbon:gap-2 flex flex-none items-center gap-1">

@@ -44,6 +44,7 @@ import {
     notifyGridMutated,
 } from "@/lib/grid/hotInstance";
 import type { CellSource } from "@/lib/model/flow";
+import { isSynced } from "@/lib/speech/speechSession";
 
 import type { BridgeCall, CardMirrorReply } from "./cardmirror";
 import { cardmirrorInsertAfter, cardmirrorReplace } from "./cardmirror";
@@ -237,6 +238,8 @@ function pushable(sheetId: string, row: number, col: number): Push | null {
     // is a cell that could have come from a document.
     const at = toModelCol(gridCol(col), getActiveSpacers());
     if (at === null) return null;
+    // The sync carries this column's edits, and two ways to one line would double it.
+    if (isSynced(sheetId, at)) return null;
     const text = firstLine(hot.getDataAtCell(row, col));
     if (!text) return null;
     const source = linkOf(hot, sheetId, at, row, col);

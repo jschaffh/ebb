@@ -63,6 +63,7 @@ import { cn } from "@/lib/utils";
 
 import { useUpdate } from "../update/UpdateProvider";
 import SettingRow from "./SettingRow";
+import SpeechSyncSettings from "./SpeechSyncSettings";
 
 const THEME_OPTIONS: { id: ThemeMode; label: string }[] = [
     { id: "light", label: "Light" },
@@ -784,6 +785,7 @@ export default function SettingsPanel() {
                                                         />
                                                     }
                                                 />
+                                                <SpeechSyncSettings />
                                             </>
                                         )}
                                     </section>

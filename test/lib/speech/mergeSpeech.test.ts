@@ -57,16 +57,18 @@ describe("reading the doc", () => {
         expect(onFlow(merge(doc))).toEqual([{ do: "insert", id: "n", parent: "a", after: null }]);
     });
 
-    it("leaves alone what is above every page or under a hat that is none", () => {
-        const doc = [
-            typed("t", "My speech"),
-            ...asDoc(BASE),
-            typed("h", "Notes", "hat"),
-            typed("u", "Under it"),
-        ];
+    it("leaves alone what is under a hat that is no page", () => {
+        const doc = [...asDoc(BASE), typed("h", "Notes", "hat"), typed("u", "Under it")];
         const reading = readDoc(doc, BASE, BASE);
         expect(reading.lines).toEqual(BASE);
-        expect(reading.stray).toEqual(["t", "u"]);
+        expect(reading.stray).toEqual(["u"]);
+    });
+
+    it("takes a line above the first hat for one of that page, and leaves it there", () => {
+        const doc = [typed("t", "Before we start"), ...asDoc(BASE)];
+        const merged = merge(doc);
+        expect(merged.map(({ id }) => id)).toEqual(doc.map(({ id }) => id));
+        expect(onFlow(merged)).toEqual([{ do: "insert", id: "t", parent: "DA", after: null }]);
     });
 
     it("keeps a line it knows in its answer when a hat is put over it", () => {

@@ -17,7 +17,7 @@ import {
 import { markerReader, withoutArgMarker } from "@/lib/grid/argNumber";
 import { columnsForFlowSheet } from "@/lib/grid/flowColumns";
 import { NUMBERED_BY, numberRule, type NumberSettings } from "@/lib/grid/numberRules";
-import type { FlowRound, FlowSheet } from "@/lib/model/flow";
+import type { CellMeta, FlowRound, FlowSheet } from "@/lib/model/flow";
 
 import { oneLine } from "./cellLine";
 
@@ -30,8 +30,13 @@ export interface SpeechNumbers {
     theirs: (number | null)[];
     /** Per row, "3" or "2-3", or "" where the cell has no number. */
     of: string[];
-    /** How much of a cell's text is a number typed at the start of it. */
-    headOf(text: string): number;
+    /** Per row, the cell a number set by hand is read from: the first of its block. */
+    kept: number[];
+    /**
+     * How much of a cell's text is a number typed at the start of it, which is
+     * none where the number is set some other way, or where it is all there is.
+     */
+    headOf(text: string, marks: CellMeta): number;
     /** What the arguments with this number say, or the one a cell is linked to. */
     argument(num: string, linked?: string): string;
 }
@@ -85,6 +90,7 @@ export function numbersIn(
     const theirs = argumentStarts(cells, from, theirMarker);
 
     let of: string[];
+    let kept = Array.from({ length: cells.rows }, (_, row) => row);
     if (typed) {
         let current = "";
         of = Array.from({ length: cells.rows }, (_, row) => {
@@ -98,6 +104,7 @@ export function numbersIn(
     } else {
         const answers = answerColumn(round, sheet, cells, settings);
         of = (answers?.numbers ?? []).map((n) => (n && n !== "none" ? spanText(n) : ""));
+        kept = answers?.heads ?? kept;
     }
 
     const beside = argumentsBeside(theirs);
@@ -112,11 +119,11 @@ export function numbersIn(
         from,
         theirs,
         of,
-        headOf(text) {
-            const marker = markerIn(text);
-            if (!marker) return 0;
-            const rest = text.slice(marker.length);
-            return text.length - rest.replace(/^[\s.:)]+/, "").length;
+        kept,
+        headOf(text, { num }) {
+            const marker = typed || !num ? markerIn(text) : null;
+            const rest = marker && text.slice(marker.length).replace(/^[\s.:)]+/, "");
+            return rest ? text.length - rest.length : 0;
         },
         argument(num, linked) {
             const [low, high = low] = num.split("-").map(Number);

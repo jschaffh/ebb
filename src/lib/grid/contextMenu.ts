@@ -12,15 +12,24 @@
 
 import type Handsontable from "handsontable";
 
-import { jumpToSource } from "@/lib/bridge/commands";
+import { jumpToSource, jumpToSynced } from "@/lib/bridge/commands";
 import { cardmirrorLive } from "@/lib/bridge/enabled";
-import { runExtend } from "@/lib/commands/commands";
+import { executeCommand, runExtend } from "@/lib/commands/commands";
+import { hasNumber } from "@/lib/commands/speechCommands";
 import { isInDocument, type CellSource } from "@/lib/model/flow";
+import { syncedSource } from "@/lib/speech/speechSession";
 
 /** The slice of Handsontable a menu item reads. Bound as `this` on both hooks. */
 export interface MenuGrid {
     getSelectedLast(): [number, number, number, number] | undefined;
-    getCellMeta(row: number, col: number): { source?: unknown };
+    getCellMeta(row: number, col: number): { source?: unknown; id?: unknown };
+}
+
+/** The saved id of the cell the menu was opened over, which its line in a synced doc has too. */
+function menuId(grid: MenuGrid): string | undefined {
+    const selection = grid.getSelectedLast();
+    if (!selection) return undefined;
+    return grid.getCellMeta(selection[0], selection[1]).id as string | undefined;
 }
 
 /** The provenance on the cell the menu was opened over, or null when typed here. */
@@ -40,11 +49,21 @@ export const JUMP_TO_SOURCE_ITEM = {
     key: "jump_to_source",
     name: "Jump to source",
     hidden(this: MenuGrid): boolean {
-        return !cardmirrorLive() || !isInDocument(menuSource(this));
+        if (!cardmirrorLive()) return true;
+        return !isInDocument(menuSource(this)) && !syncedSource(menuId(this));
     },
     callback(this: MenuGrid): void {
-        void jumpToSource(menuSource(this));
+        const source = menuSource(this);
+        void jumpToSynced(menuId(this)).then((found) => (found ? null : jumpToSource(source)));
     },
+};
+
+/** Offered on a cell of a numbered answer, which has a number line in the speech doc. */
+export const NUMBER_MARK_ITEM = {
+    key: "number_mark",
+    name: "Change the text after this number",
+    hidden: (): boolean => !cardmirrorLive() || !hasNumber(),
+    callback: (): void => executeCommand("number.mark"),
 };
 
 export const EXTEND_ITEM = {
@@ -61,5 +80,6 @@ export const FLOW_CONTEXT_MENU = [
     "remove_row",
     EXTEND_ITEM,
     "---------",
+    NUMBER_MARK_ITEM,
     JUMP_TO_SOURCE_ITEM,
 ];

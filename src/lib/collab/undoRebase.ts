@@ -21,6 +21,10 @@ export interface UndoAction {
     actionType: string;
     index?: number;
     amount?: number;
+    /** What was in the rows a step deleted, one entry to a row. */
+    data?: readonly unknown[];
+    /** How tall the grid was. An undo takes any more rows than that off the bottom. */
+    countRows?: number;
     changes?: [row: number, prop: number | string, oldValue: unknown, newValue: unknown][];
     /** What the cells of a deleted row held besides text, each at its own row. */
     removedCellMetas?: [row: number, col: number, meta: unknown][];

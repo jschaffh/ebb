@@ -14,6 +14,7 @@
 
 import type Handsontable from "handsontable";
 
+import { cellEdits, type CellEdit } from "@/lib/collab/gridPatch";
 import { structuralForSheet } from "@/lib/collab/remoteApply";
 import type { CollabDoc } from "@/lib/collab/types";
 import type { StructuralChange, UndoAction } from "@/lib/collab/undoRebase";
@@ -22,7 +23,7 @@ import { useFlowStore } from "@/lib/store/useFlowStore";
 import { modelCol, toGridCol } from "./colSpace";
 import { spacerCount } from "./flowColumns";
 import { getHotContext } from "./hotInstance";
-import { rebaseUndoStacks, steppingAction, type StepWay } from "./metaUndo";
+import { amendUndoStacks, rebaseUndoStacks, steppingAction, type StepWay } from "./metaUndo";
 
 interface Home {
     sheetId: string;
@@ -236,6 +237,37 @@ export function rebaseSteps(
 }
 
 /**
+ * Tells a sheet's steps that the grid is taller than it was when they were made,
+ * by rows somebody else needed. Undone as recorded, one would cut them off again
+ * with whatever is on them.
+ */
+export function growSteps(hot: Handsontable, sheetId: string, by: number): void {
+    if (by <= 0) return;
+    const { doneActions, undoneActions } = historyOf(hot);
+    for (const step of [...doneActions, ...undoneActions].filter(isOn(sheetId))) {
+        if (typeof step.countRows === "number") step.countRows += by;
+    }
+}
+
+/**
+ * Puts what somebody else has done to a sheet's cells into the steps that would
+ * write over it, so undoing one takes back only what this side did.
+ */
+export function amendSteps(hot: Handsontable, sheetId: string, edits: readonly CellEdit[]): void {
+    if (edits.length === 0) return;
+    const history = historyOf(hot);
+    const pad = padOf(sheetId) ?? 0;
+    const here = isOn(sheetId);
+    amendUndoStacks(
+        {
+            doneActions: history.doneActions.filter(here),
+            undoneActions: history.undoneActions.filter(here),
+        },
+        edits.map(({ row, col, was, now }) => ({ row, col: toGridCol(col, pad), was, now })),
+    );
+}
+
+/**
  * Corrects the steps of a sheet for a row a piece's step opened or closed on it,
  * whether it was moving there, coming back, or going again. The ones in `pane`'s
  * history wait on the piece's and are left, unless another pane had them once.
@@ -268,6 +300,10 @@ export function rebaseHiddenSteps(before: CollabDoc, after: CollabDoc): void {
         const was = before.sheets[sheetId];
         if (!was || was === sheet || shown.has(sheetId)) continue;
         const changes = structuralForSheet(was, sheet);
-        for (const hot of panes) rebaseSteps(hot, sheetId, changes);
+        const edits = cellEdits(was, sheet);
+        for (const hot of panes) {
+            rebaseSteps(hot, sheetId, changes);
+            amendSteps(hot, sheetId, edits);
+        }
     }
 }

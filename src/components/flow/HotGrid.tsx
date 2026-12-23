@@ -21,7 +21,7 @@ import {
     textOpsFromChanges,
     type ModelChange,
 } from "@/lib/collab/gridOps";
-import { gridPatchFor, type CellWrite, type GridPatch } from "@/lib/collab/gridPatch";
+import { cellEdits, gridPatchFor, type CellWrite, type GridPatch } from "@/lib/collab/gridPatch";
 import { planRemoteApply } from "@/lib/collab/remoteApply";
 import { getReplica, recordOp } from "@/lib/collab/replica";
 import { rowOfIdentity, type CellRef } from "@/lib/collab/selection";
@@ -121,10 +121,12 @@ import { onRemoteApply, type RemoteApplyHandler } from "@/lib/grid/remoteBridge"
 import { fitMarks, PIECE_WRITE, REMOTE_WRITE, type GridChange } from "@/lib/grid/staleSource";
 import { textPieces, trimRuns, type TextRun } from "@/lib/grid/textRuns";
 import {
+    amendSteps,
     atHome,
     changeSheet,
     closePane,
     finishTurn,
+    growSteps,
     noteStep,
     rebaseSteps,
 } from "@/lib/grid/undoHome";
@@ -643,6 +645,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             // be simpler and would reset the scroll position and destroy the
             // open editor, which is exactly what a remote apply may not do.
             const target = after.sheets[sid];
+            const rows = hot.countRows();
             if (plan.writeCells && target && !plan.leftSheet) {
                 writeRemotePatch(
                     hot,
@@ -651,9 +654,13 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 );
             }
 
+            growSteps(hot, sid, hot.countRows() - rows);
+
             // A stale index would make an undo write into a row the debater
             // never touched, so correct the two stacks together or drop both.
             rebaseSteps(hot, sid, plan.structural);
+            const known = before.sheets[sid];
+            if (known && target) amendSteps(hot, sid, cellEdits(known, target));
 
             if (select) {
                 const { row } = select;

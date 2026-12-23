@@ -12,9 +12,12 @@ export const CARD_CLASS = "flow-card";
 export const GROUP_CLASS = "flow-group";
 export const KICKED_CLASS = "flow-kicked";
 export const EXTENDED_CLASS = "flow-extended";
+export const STARRED_CLASS = "flow-starred";
+export const DROPPED_CLASS = "flow-dropped";
+export const IMPACT_CLASS = "flow-impact";
 
 /** The boolean decoration keys of CellMeta, excluding its structured fields. */
-type FlagKey = {
+export type FlagKey = {
     [K in keyof CellMeta]-?: CellMeta[K] extends boolean | undefined ? K : never;
 }[keyof CellMeta];
 
@@ -31,6 +34,9 @@ const FLAGS: readonly (readonly [FlagKey, string])[] = [
     ["group", GROUP_CLASS],
     ["kicked", KICKED_CLASS],
     ["extended", EXTENDED_CLASS],
+    ["starred", STARRED_CLASS],
+    ["dropped", DROPPED_CLASS],
+    ["impact", IMPACT_CLASS],
 ];
 
 export function metaToClassName(m: CellMeta | undefined): string {
@@ -47,13 +53,6 @@ export function classNameToMeta(cls: string): CellMeta | undefined {
         if (tokens.includes(token)) meta[flag] = true;
     }
     return Object.keys(meta).length === 0 ? undefined : meta;
-}
-
-export function toggleClassToken(cls: string, token: string): string {
-    const tokens = cls.split(/\s+/).filter(Boolean);
-    return (tokens.includes(token) ? tokens.filter((t) => t !== token) : [...tokens, token]).join(
-        " ",
-    );
 }
 
 const rowEmpty = (row: (string | null)[]) => row.every((c) => c == null || c === "");

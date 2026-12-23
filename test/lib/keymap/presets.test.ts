@@ -77,3 +77,14 @@ it("binds range extension to the Alt brackets", () => {
     expect(FLAT_KEYMAP.bindings["Alt+["]).toBe("sheet.extendUp");
     expect(FLAT_KEYMAP.bindings["Alt+]"]).toBe("sheet.extendDown");
 });
+
+it("binds the labels to Alt", () => {
+    expect(FLAT_KEYMAP.bindings).toMatchObject({
+        "Alt+s": "format.toggleStarred",
+        "Alt+i": "format.toggleImpact",
+        "Alt+d": "format.toggleDropped",
+        "Alt+a": "format.toggleAnalytic",
+        "Alt+r": "cell.answer",
+        "Alt+x": "format.clearLabels",
+    });
+});

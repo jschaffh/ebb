@@ -12,7 +12,6 @@ import {
     MAX_GRID_WIDTH,
     metaToClassName,
     padGrid,
-    toggleClassToken,
     trimGrid,
 } from "@/lib/grid/codec";
 
@@ -67,14 +66,6 @@ describe("meta <-> className", () => {
             `${BOLD_CLASS} ${EXTENDED_CLASS}`,
         );
         expect(classNameToMeta(EXTENDED_CLASS)).toEqual({ extended: true });
-    });
-
-    it("toggleClassToken adds and removes without disturbing other tokens", () => {
-        expect(toggleClassToken("", BOLD_CLASS)).toBe(BOLD_CLASS);
-        expect(toggleClassToken(`current ${BOLD_CLASS}`, BOLD_CLASS)).toBe("current");
-        expect(toggleClassToken(BOLD_CLASS, HIGHLIGHT_CLASS)).toBe(
-            `${BOLD_CLASS} ${HIGHLIGHT_CLASS}`,
-        );
     });
 });
 

@@ -24,6 +24,14 @@ export interface PlannedCell {
 /** Document headings read as structure on a flow, so they land bold. */
 const HEADING_KINDS: Record<string, true> = { pocket: true, hat: true, block: true };
 
+/** The kinds a cell can say it is. A tag is a card, which has a mark of its own. */
+const CELL_KINDS: Record<string, CellMeta["kind"]> = {
+    pocket: "pocket",
+    hat: "hat",
+    block: "block",
+    analytic: "analytic",
+};
+
 function sourceOf(item: FlowItem, docTitle: string): CellMeta["source"] {
     if (!item.token) return undefined;
     return {
@@ -38,6 +46,8 @@ function metaFor(item: FlowItem, docTitle: string): CellMeta {
     const meta: CellMeta = {};
     if (HEADING_KINDS[item.kind]) meta.bold = true;
     else if (item.kind === "tag") meta.card = true;
+    // The kind came from another app, so only the table's own keys name one.
+    if (Object.hasOwn(CELL_KINDS, item.kind)) meta.kind = CELL_KINDS[item.kind];
     const source = sourceOf(item, docTitle);
     if (source) meta.source = source;
     return meta;

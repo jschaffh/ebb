@@ -27,6 +27,7 @@ const sample: AppConfig = {
     alignSpeeches: true,
     tooltips: false,
     boldCells: true,
+    showTypeTags: false,
     cardmirrorEnabled: false,
     cardmirrorSpaceArguments: true,
     cardmirrorTextType: "tag",
@@ -66,6 +67,11 @@ describe("configFromState -> toAppConfig round-trip", () => {
 
     it("defaults speech alignment off when the file does not name it", () => {
         expect(toAppConfig({}).alignSpeeches).toBe(false);
+    });
+
+    it("defaults the type tags on when the file does not name them", () => {
+        expect(toAppConfig({}).showTypeTags).toBe(true);
+        expect(configFromState(sample).show_type_tags).toBe(false);
     });
 
     it("defaults append mode on when the file does not name it", () => {

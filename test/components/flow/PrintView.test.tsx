@@ -171,4 +171,30 @@ describe("PrintView", () => {
             expect(view.lastElementChild).toBe(block);
         });
     });
+
+    it("prints the labels in front of the text and the type tag in its corner", () => {
+        const round = setup();
+        const flow = round.sheets.find((s) => s.kind !== "cx")!;
+        flow.meta = {
+            "0,0": { id: "a1" },
+            "5,0": { starred: true, impact: true, dropped: true, kind: "analytic", replyTo: "a1" },
+        };
+        useFlowStore.getState().loadRound(round);
+        const { container } = render(<PrintView />);
+
+        const cell = container.querySelector("td.flow-starred")!;
+        expect(cell.querySelector(".flow-labels")).toHaveTextContent("* ! dropped re: arg 0");
+        expect(cell.querySelector(".flow-kind")).toHaveTextContent("ANL");
+        expect(cell.lastChild).toHaveTextContent("arg 5");
+        expect(screen.getByText("arg 0", { selector: "td" }).children).toHaveLength(0);
+    });
+
+    it("prints no type tag while the setting is off", () => {
+        setup();
+        useFlowStore.setState({ showTypeTags: false });
+        const { container } = render(<PrintView />);
+
+        expect(container.querySelector(".flow-kind")).toBeNull();
+        useFlowStore.setState({ showTypeTags: true });
+    });
 });

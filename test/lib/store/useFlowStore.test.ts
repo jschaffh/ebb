@@ -111,6 +111,15 @@ describe("loadRound", () => {
         expect(window.localStorage.getItem("ebb-display-settings")).toContain('"appendEdit":false');
     });
 
+    it("persists showTypeTags through setShowTypeTags, defaulting on", () => {
+        expect(useFlowStore.getState().showTypeTags).toBe(true);
+        useFlowStore.getState().setShowTypeTags(false);
+        expect(useFlowStore.getState().showTypeTags).toBe(false);
+        expect(window.localStorage.getItem("ebb-display-settings")).toContain(
+            '"showTypeTags":false',
+        );
+    });
+
     it("persists scrollZoom through setScrollZoom, defaulting on", () => {
         expect(useFlowStore.getState().scrollZoom).toBe(true);
         useFlowStore.getState().setScrollZoom(false);

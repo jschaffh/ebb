@@ -140,6 +140,8 @@ export default function SettingsPanel() {
     const setInsertPaste = useFlowStore((s) => s.setInsertPaste);
     const appendEdit = useFlowStore((s) => s.appendEdit);
     const setAppendEdit = useFlowStore((s) => s.setAppendEdit);
+    const showTypeTags = useFlowStore((s) => s.showTypeTags);
+    const setShowTypeTags = useFlowStore((s) => s.setShowTypeTags);
     const cxEnterAlternates = useFlowStore((s) => s.cxEnterAlternates);
     const setCxEnterAlternates = useFlowStore((s) => s.setCxEnterAlternates);
     const cardmirrorTextType = useFlowStore((s) => s.cardmirrorTextType);
@@ -652,6 +654,18 @@ export default function SettingsPanel() {
                                             onCheckedChange={setCxEnterAlternates}
                                             data-testid="cx-enter-toggle"
                                             aria-label="Cross-ex Enter"
+                                        />
+                                    }
+                                />
+                                <SettingRow
+                                    title="Show type tags"
+                                    description="Cards, blocks and analytics say what they are in the top right corner of the cell."
+                                    control={
+                                        <Switch
+                                            checked={showTypeTags}
+                                            onCheckedChange={setShowTypeTags}
+                                            data-testid="type-tags-toggle"
+                                            aria-label="Show type tags"
                                         />
                                     }
                                 />

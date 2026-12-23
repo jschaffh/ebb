@@ -9,11 +9,31 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Added
 
+- **Labels for arguments.** Star (Alt+S), impact (Alt+I) and dropped (Alt+D)
+  put a small mark in front of a cell's text, and pressing the key again takes
+  it off. Alt+X clears every label on the selection. Labels are drawn rather
+  than typed, so they never have to be deleted, and they print.
+- **Answer in next speech (Alt+R).** On an argument, moves to the same row of
+  the other side's next speech and links the two. When the answer is on a
+  different row it says what it answers, such as "re: No impact", and it keeps
+  pointing at the argument as rows are added, moved or cut. Pressing Alt+R
+  again while the answer is still empty takes the link off and goes back.
+- **Type tags.** Cards, analytics (Alt+A), and the pockets, hats and blocks
+  CardMirror sends say what they are in the top right corner of the cell. Turn
+  them off under Settings > Editor > Show type tags.
+- **Search by label.** In the search box, `*` lists the starred arguments and
+  `!` the impacts. Words after either one narrow the list.
 - **Insert previous speech's argument number (Meta+Shift+Enter,
   Ctrl+Shift+Enter off Mac).** Writes the next marker for the speech being
   answered, such as "1AR #1" from the 2NR column, counting on from the
   nearest such marker above it in the same column. It follows the same
   template in Settings > Editor as Insert argument number.
+
+### Changed
+
+- **Undo takes back a mark.** Bold, highlight, card, group and kicked are now
+  undo steps like the new labels are. Undo used to skip past them to the last
+  change of text.
 
 ### Fixed
 
@@ -21,6 +41,9 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
   Alt+L and Alt+\ each opened the selected cell for editing as well as doing
   their own job. With append mode off that editor was empty, so moving to
   another cell erased the text of the one before it.
+- **Undo keeps marks in step for a partner.** In a shared round, undoing a
+  delete, a cut or a paste brought a cell's marks back on your screen and not
+  on your partner's.
 - **A flow keeps saving after a cell is sent to CardMirror.** Sending a cell,
   or pushing a new line into a document, linked it in a way the flow file
   refused, so nothing in that flow was saved from then on, not even its

@@ -29,7 +29,12 @@ export interface CellHit {
     text: string;
     /** Cell is tagged as a card (a piece of evidence). */
     card: boolean;
+    starred: boolean;
+    impact: boolean;
 }
+
+/** The first character that turns a search into a list of one label. */
+const LABEL_PREFIX: Record<string, "starred" | "impact"> = { "*": "starred", "!": "impact" };
 
 /** Every non-empty cell in the round, in sheet-order then row-major. */
 export function collectCells(round: FlowRound): CellHit[] {
@@ -40,6 +45,7 @@ export function collectCells(round: FlowRound): CellHit[] {
             rowData.forEach((value, col) => {
                 const text = value?.trim();
                 if (!text) return;
+                const marks = sheet.meta[`${row},${col}`];
                 cells.push({
                     sheetId: sheet.id,
                     sheetTitle: sheet.title,
@@ -49,7 +55,9 @@ export function collectCells(round: FlowRound): CellHit[] {
                     colTerms: cols[col] ? speechTerms(cols[col]) : "",
                     side: cols[col]?.side ?? "aff",
                     text,
-                    card: sheet.meta[`${row},${col}`]?.card ?? false,
+                    card: marks?.card ?? false,
+                    starred: marks?.starred ?? false,
+                    impact: marks?.impact ?? false,
                 });
             });
         });
@@ -61,14 +69,19 @@ export function collectCells(round: FlowRound): CellHit[] {
  * Rank the round's cells against `query`; an empty query lists every filled
  * cell in flow order. The palette paginates, so no cap here.
  *
+ * A query that starts with "*" searches the starred cells alone, and one that
+ * starts with "!" the impacts, so either on its own lists them all.
+ *
  * ponytail: recollects cells and searches every call. A flow is a few hundred
  * short cells, so this is trivial; memoize on round identity if flows ever get
  * huge.
  */
 export function searchCells(round: FlowRound, query: string): CellHit[] {
+    const label = LABEL_PREFIX[query[0]];
+    const cells = collectCells(round);
     return rank(
-        collectCells(round),
-        query,
+        label ? cells.filter((c) => c[label]) : cells,
+        label ? query.slice(1) : query,
         (c) => c.text,
         (c) => `${c.sheetTitle} ${c.colTerms}`,
         () => 0,

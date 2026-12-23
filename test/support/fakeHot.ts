@@ -10,12 +10,15 @@ import { vi } from "vitest";
 
 import type { CellChange } from "@/lib/grid/cellShift";
 import type { MoveGrid } from "@/lib/grid/moveSession";
-import type { CellSource } from "@/lib/model/flow";
+import type { CellMeta, CellSource } from "@/lib/model/flow";
 
-/** The two meta keys a flow cell carries. */
+/** The meta keys a flow cell carries: its class string and its structured marks. */
 export interface FakeCellMeta {
     className?: string;
     source?: CellSource;
+    flowKind?: CellMeta["kind"];
+    flowId?: string;
+    flowReplyTo?: string;
 }
 
 export interface MetaStore {
@@ -25,7 +28,7 @@ export interface MetaStore {
     setCellMeta(row: number, col: number, key: string, value: unknown): void;
 }
 
-/** A className/source store keyed "row,col", optionally seeded per cell. */
+/** A cell meta store keyed "row,col", optionally seeded per cell. */
 export function metaStore(seed: Iterable<readonly [string, FakeCellMeta]> = []): MetaStore {
     const meta = new Map<string, FakeCellMeta>(seed);
     const at = (row: number, col: number) => {
@@ -37,8 +40,7 @@ export function metaStore(seed: Iterable<readonly [string, FakeCellMeta]> = []):
         at,
         getCellMeta: at,
         setCellMeta: (row, col, key, value) => {
-            if (key === "source") at(row, col).source = value as CellSource | undefined;
-            else at(row, col).className = value as string;
+            Object.assign(at(row, col), { [key]: value });
         },
     };
 }

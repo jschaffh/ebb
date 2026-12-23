@@ -422,6 +422,56 @@ html[data-flow-bold] .print-flow td {
     color: var(--muted-foreground);
 }
 
+/* Labels: small text in front of a cell's own, drawn like the arrow above and
+   after it. Fixed inks on the grid's light-locked paper, dark enough to read
+   over the yellow highlight; the decision view re-inks them for its surface. */
+.flow-labels {
+    font-weight: normal;
+    color: #6b7280;
+}
+.flow-label-starred,
+.flow-label-impact {
+    font-weight: 700;
+    color: #b45309;
+}
+.decision-flow .flow-labels {
+    color: var(--muted-foreground);
+}
+
+/* Type tag: what a cell is, in its top right corner. Floated rather than
+   positioned, so the text wraps around it and is never under it. The partner's
+   badge is pinned to the same corner, so a cell that wears one gives it room. */
+.flow-kind {
+    float: right;
+    margin: 0 -4px 0 6px;
+    padding: 0 3px;
+    border-radius: 2px;
+    color: #fff;
+    font-family: var(--font-sans, sans-serif);
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 13px;
+    letter-spacing: 0.02em;
+}
+.handsontable tbody tr td.ebb-peer .flow-kind {
+    margin-right: 8px;
+}
+.flow-kind-pocket {
+    background: #6b52d1;
+}
+.flow-kind-hat {
+    background: #7a52c7;
+}
+.flow-kind-block {
+    background: #c0392b;
+}
+.flow-kind-card {
+    background: #27774b;
+}
+.flow-kind-analytic {
+    background: #8a6508;
+}
+
 /* The decision view's read-only tables wear the same decorations on the
    app's own surface rather than on paper, so each one is drawn from a token
    or a translucent wash that holds up under both themes. */
@@ -561,6 +611,21 @@ html[data-flow-bold] .print-flow td {
     .print-flow td.flow-kicked {
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
+    }
+
+    /* Labels and tags print as ink alone, so they read the same in black and
+       white and from a printer that drops backgrounds. */
+    .print-flow .flow-labels,
+    .print-flow .flow-labels span {
+        color: #000;
+    }
+    .print-flow .flow-kind {
+        margin-right: 0;
+        border: 1px solid #000;
+        background: none;
+        color: #000;
+        font-size: 7px;
+        line-height: 9px;
     }
 
     /* The RFD trails the sheets on its own page, one block per author. */

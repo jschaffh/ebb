@@ -24,6 +24,11 @@ export type CommandId =
     | "format.toggleCard"
     | "format.toggleGroup"
     | "format.toggleKicked"
+    | "format.toggleStarred"
+    | "format.toggleImpact"
+    | "format.toggleDropped"
+    | "format.toggleAnalytic"
+    | "format.clearLabels"
     | "row.insertAbove"
     | "row.insertBelow"
     | "row.delete"
@@ -31,6 +36,7 @@ export type CommandId =
     | "cell.insertBelow"
     | "cell.move"
     | "cell.extend"
+    | "cell.answer"
     | "cell.numberArg"
     | "cell.numberPrevArg"
     | "cell.jumpToSource"
@@ -115,6 +121,31 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
         label: "Toggle kicked",
         keywords: "strikethrough cross out dead slash",
     },
+    "format.toggleStarred": {
+        id: "format.toggleStarred",
+        label: "Toggle star",
+        keywords: "label important favorite flag *",
+    },
+    "format.toggleImpact": {
+        id: "format.toggleImpact",
+        label: "Toggle impact",
+        keywords: "label !",
+    },
+    "format.toggleDropped": {
+        id: "format.toggleDropped",
+        label: "Toggle dropped",
+        keywords: "label conceded unanswered",
+    },
+    "format.toggleAnalytic": {
+        id: "format.toggleAnalytic",
+        label: "Toggle analytic",
+        keywords: "label anl",
+    },
+    "format.clearLabels": {
+        id: "format.clearLabels",
+        label: "Clear all labels",
+        keywords: "remove star impact dropped analytic answer card kicked extend",
+    },
     "row.insertAbove": { id: "row.insertAbove", label: "Insert row above" },
     "row.insertBelow": { id: "row.insertBelow", label: "Insert row below" },
     "row.delete": { id: "row.delete", label: "Delete row" },
@@ -122,6 +153,11 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
     "cell.insertBelow": { id: "cell.insertBelow", label: "Insert cell below" },
     "cell.move": { id: "cell.move", label: "Move cells" },
     "cell.extend": { id: "cell.extend", label: "Extend to next speech" },
+    "cell.answer": {
+        id: "cell.answer",
+        label: "Answer in next speech",
+        keywords: "label reply respond link re:",
+    },
     "cell.numberArg": {
         id: "cell.numberArg",
         label: "Insert argument number",
@@ -234,6 +270,11 @@ export const EDITS_ROUND: Record<CommandId, boolean> = {
     "format.toggleCard": true,
     "format.toggleGroup": true,
     "format.toggleKicked": true,
+    "format.toggleStarred": true,
+    "format.toggleImpact": true,
+    "format.toggleDropped": true,
+    "format.toggleAnalytic": true,
+    "format.clearLabels": true,
     "row.insertAbove": true,
     "row.insertBelow": true,
     "row.delete": true,
@@ -241,6 +282,7 @@ export const EDITS_ROUND: Record<CommandId, boolean> = {
     "cell.insertBelow": true,
     "cell.move": true,
     "cell.extend": true,
+    "cell.answer": true,
     "cell.numberArg": true,
     "cell.numberPrevArg": true,
     "cell.jumpToSource": false,
@@ -322,6 +364,11 @@ export const GRID_SCOPED: Record<CommandId, boolean> = {
     "format.toggleCard": true,
     "format.toggleGroup": true,
     "format.toggleKicked": true,
+    "format.toggleStarred": true,
+    "format.toggleImpact": true,
+    "format.toggleDropped": true,
+    "format.toggleAnalytic": true,
+    "format.clearLabels": true,
     "row.insertAbove": true,
     "row.insertBelow": true,
     "row.delete": true,
@@ -329,6 +376,7 @@ export const GRID_SCOPED: Record<CommandId, boolean> = {
     "cell.insertBelow": true,
     "cell.move": true,
     "cell.extend": true,
+    "cell.answer": true,
     "cell.numberArg": true,
     "cell.numberPrevArg": true,
     "cell.jumpToSource": true,

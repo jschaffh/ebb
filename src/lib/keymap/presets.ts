@@ -105,6 +105,20 @@ const SELECTION_BINDINGS: Record<Chord, CommandId> = {
     "Alt+]": "sheet.extendDown",
 };
 
+/**
+ * Labels for the selected argument, each on the letter of its own name but for
+ * X, which clears them. On Alt because the platform modifier has given most of
+ * these letters to the sheets and the file.
+ */
+const LABEL_BINDINGS: Record<Chord, CommandId> = {
+    "Alt+s": "format.toggleStarred",
+    "Alt+i": "format.toggleImpact",
+    "Alt+d": "format.toggleDropped",
+    "Alt+a": "format.toggleAnalytic",
+    "Alt+r": "cell.answer",
+    "Alt+x": "format.clearLabels",
+};
+
 /** The single flat keymap: sheet switching, formatting, and utility chords. */
 export const FLAT_KEYMAP: Keymap = {
     name: "default",
@@ -114,6 +128,7 @@ export const FLAT_KEYMAP: Keymap = {
         ...SHEET_NAV,
         ...SPLIT_BINDINGS,
         ...SELECTION_BINDINGS,
+        ...LABEL_BINDINGS,
     },
 };
 

@@ -397,6 +397,18 @@ describe("SettingsPanel", () => {
         expect(toggle).not.toBeChecked();
     });
 
+    it("toggles the type tags from the Editor category, on by default", async () => {
+        const user = userEvent.setup();
+        renderSettingsPanel();
+        await user.click(screen.getByTestId("settings-nav-editor"));
+
+        const toggle = screen.getByTestId("type-tags-toggle");
+        expect(toggle).toBeChecked();
+        await user.click(toggle);
+        expect(useFlowStore.getState().showTypeTags).toBe(false);
+        expect(toggle).not.toBeChecked();
+    });
+
     describe("CardMirror section", () => {
         it("toggles spacing between pasted arguments", async () => {
             const user = userEvent.setup();

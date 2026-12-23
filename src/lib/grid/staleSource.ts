@@ -15,9 +15,14 @@
 import type { CellMeta } from "@/lib/model/flow";
 
 import { readMarks, writeMarks } from "./cellMarks";
-import type { CellGrid } from "./cellShift";
 import { gridCol, type GridCol } from "./colSpace";
-import { attachMetaUndo, snapshotClasses } from "./metaUndo";
+import {
+    attachMetaUndo,
+    pushMarksUndo,
+    snapshotClasses,
+    type MarkChange,
+    type UndoGrid,
+} from "./metaUndo";
 
 /**
  * The `setDataAtCell` change source every structured write names itself with.
@@ -50,7 +55,18 @@ function isEmpty(value: unknown): boolean {
 
 /** What is left once the marks that describe a cell's text leave with it. */
 function withoutTextBound(marks: CellMeta): CellMeta {
-    const { source: _source, extended: _extended, card: _card, ...rest } = marks;
+    const {
+        source: _source,
+        extended: _extended,
+        card: _card,
+        starred: _starred,
+        impact: _impact,
+        dropped: _dropped,
+        kind: _kind,
+        id: _id,
+        replyTo: _replyTo,
+        ...rest
+    } = marks;
     return rest;
 }
 
@@ -60,21 +76,25 @@ function withoutTextBound(marks: CellMeta): CellMeta {
  * that style a cell; a cut moves only text, so its source decorations must be
  * removed explicitly.
  *
- * The extension arrow and the card marker go with the text on either path.
- * Like a source, each says what the text is rather than how the cell looks: an
- * emptied cell holds no extension and no evidence, and a card rule left under
- * a blank cell reads as a card that is not there. An extension copies its
- * argument's card marker, so deleting the copy is where the leftover shows.
+ * The extension arrow, the card marker and the labels go with the text on
+ * either path. Like a source, each says what the text is rather than how the
+ * cell looks: an emptied cell holds no extension and no evidence, and a card
+ * rule left under a blank cell reads as a card that is not there. An extension
+ * copies its argument's card marker, so deleting the copy is where the
+ * leftover shows. The cell's name goes too, so an answer to the argument that
+ * was here does not end up answering whatever is typed in its place.
  *
  * Call it from `afterChange`: Handsontable records the undo action on
  * `beforeChange`, so the action this snapshot binds to is already on the stack.
+ * It records none when every cell was blank already, and clearing a label off
+ * one of those is then a step of its own.
  */
 export function breakEmptiedLinks(
-    grid: CellGrid,
+    grid: UndoGrid,
     changes: readonly GridChange[],
     clearDecorations = false,
 ): [row: number, col: number][] {
-    const hits: [row: number, col: GridCol, kept: CellMeta][] = [];
+    const hits: (MarkChange & { col: GridCol })[] = [];
     for (const [row, prop, , newValue] of changes) {
         // A flow sheet holds array rows, so Handsontable's prop is the column.
         const col = Number(prop);
@@ -82,14 +102,15 @@ export function breakEmptiedLinks(
         const marks = readMarks(grid, row, gridCol(col));
         const kept = clearDecorations ? {} : withoutTextBound(marks);
         if (Object.keys(kept).length < Object.keys(marks).length) {
-            hits.push([row, gridCol(col), kept]);
+            hits.push({ row, col: gridCol(col), before: marks, after: kept });
         }
     }
     if (hits.length === 0) return [];
 
-    const cols = [...new Set(hits.map(([, col]) => col))];
+    const cols = [...new Set(hits.map(({ col }) => col))];
     const before = snapshotClasses(grid, cols);
-    for (const [row, col, kept] of hits) writeMarks(grid, row, col, kept);
-    attachMetaUndo({ cols, before, after: snapshotClasses(grid, cols) });
-    return hits.map(([row, col]) => [row, col]);
+    for (const { row, col, after } of hits) writeMarks(grid, row, col, after);
+    if (changes.every(([, , was, now]) => was === now)) pushMarksUndo(grid, hits);
+    else attachMetaUndo({ cols, before, after: snapshotClasses(grid, cols) });
+    return hits.map(({ row, col }) => [row, col]);
 }

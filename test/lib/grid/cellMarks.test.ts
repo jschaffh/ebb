@@ -41,6 +41,12 @@ const EVERY: Required<Omit<CellMeta, "answers">> = {
     group: true,
     kicked: true,
     extended: true,
+    starred: true,
+    impact: true,
+    dropped: true,
+    kind: "analytic",
+    id: "argument-1",
+    replyTo: "argument-0",
     source: SRC,
 };
 
@@ -87,6 +93,13 @@ describe("readMarks", () => {
         expect(readMarks(hot, 0, COL)).toEqual({ bold: true, highlight: true, source: SRC });
     });
 
+    it("takes no mark from a setting of the whole table", () => {
+        // What the React wrapper passes down, and every cell's meta inherits.
+        hot.updateSettings({ id: "table-1", kind: "block" } as Handsontable.GridSettings);
+
+        expect(readMarks(hot, 0, COL)).toEqual({});
+    });
+
     it("hands back a value of its own, so changing it leaves the cell alone", () => {
         writeMarks(hot, 0, COL, { bold: true });
 
@@ -129,6 +142,9 @@ describe("marksForCopy", () => {
             highlight: true,
             card: true,
             group: true,
+            starred: true,
+            impact: true,
+            kind: "analytic",
             source: SRC,
         });
     });
@@ -191,6 +207,32 @@ const CARRIERS: [string, () => [row: number, col: number]][] = [
             const before = snapshotClasses(hot, [0]);
             hot.setDataAtCell(insertCell(hot, 0, COL));
             attachMetaUndo({ cols: [0], before, after: snapshotClasses(hot, [0]) });
+            hot.getPlugin("undoRedo").undo();
+            return [1, 0];
+        },
+    ],
+    [
+        "a redo",
+        () => {
+            const before = snapshotClasses(hot, [0]);
+            hot.setDataAtCell(insertCell(hot, 0, COL));
+            attachMetaUndo({ cols: [0], before, after: snapshotClasses(hot, [0]) });
+            hot.getPlugin("undoRedo").undo();
+            hot.getPlugin("undoRedo").redo();
+            return [2, 0];
+        },
+    ],
+    [
+        "a row added above it",
+        () => {
+            hot.alter("insert_row_above", 0);
+            return [2, 0];
+        },
+    ],
+    [
+        "a deleted row and its undo",
+        () => {
+            hot.alter("remove_row", 1);
             hot.getPlugin("undoRedo").undo();
             return [1, 0];
         },

@@ -26,8 +26,9 @@ import { getReplica, recordOp } from "@/lib/collab/replica";
 import { rowOfIdentity, type CellRef } from "@/lib/collab/selection";
 import { openSpanOps, replaceSpanOps } from "@/lib/collab/spanOps";
 import { executeCommand } from "@/lib/commands/commands";
-import { readMarks, writeMarks } from "@/lib/grid/cellMarks";
-import { shiftMetaDown, type PasteShift } from "@/lib/grid/cellShift";
+import { recordMarks } from "@/lib/commands/markCommands";
+import { marksOf, readMarks, writeMarks } from "@/lib/grid/cellMarks";
+import { shiftMetaDown, type CellBag, type PasteShift } from "@/lib/grid/cellShift";
 import { applyClip, clipMatches, holdClip, type CopyRange } from "@/lib/grid/clipMeta";
 import { EXTENDED_CLASS, gridWidth, padGrid, trimGrid } from "@/lib/grid/codec";
 import {
@@ -48,6 +49,15 @@ import {
     type SpeechCol,
 } from "@/lib/grid/flowColumns";
 import { getActiveHot, registerHot, setActiveHot, textareaOf } from "@/lib/grid/hotInstance";
+import {
+    cellLabels,
+    kindTag,
+    namedCells,
+    namedOnGrid,
+    type CellLabel,
+    type KindTag,
+    type NamedCell,
+} from "@/lib/grid/labels";
 import {
     attachMetaUndo,
     rebaseUndoStacks,
@@ -215,6 +225,27 @@ function pasteCols(hot: Handsontable, { col, width }: PasteShift): GridCol[] {
     return Array.from({ length: Math.max(last - col, 0) }, (_, i) => gridCol(col + i));
 }
 
+/** The labels, as one node to go in front of a cell's text. */
+function labelsNode(labels: readonly CellLabel[]): HTMLElement {
+    const node = document.createElement("span");
+    node.className = "flow-labels";
+    for (const { mark, text } of labels) {
+        const label = document.createElement("span");
+        label.className = `flow-label-${mark}`;
+        // Text and never markup: a reply repeats a cell a partner may have typed.
+        label.textContent = `${text} `;
+        node.append(label);
+    }
+    return node;
+}
+
+function kindNode({ kind, text }: KindTag): HTMLElement {
+    const node = document.createElement("span");
+    node.className = `flow-kind flow-kind-${kind}`;
+    node.textContent = text;
+    return node;
+}
+
 /**
  * The sheet's meta as it stands on the grid, keyed by model column. A sheet
  * saves its own cells and none of the pad's, so the spacers are skipped and
@@ -340,6 +371,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     // whose entries all edit the sheet.
     const viewOnly = useCollabStore((s) => s.selfRole === "viewer");
     const showViewers = useFlowStore((s) => s.collabShowViewers);
+    const showTypeTags = useFlowStore((s) => s.showTypeTags);
     const isFocused = splitSheetId == null || focusedPane === pane;
     const hotRef = useRef<HotTableRef>(null);
     const wrapRef = useRef<HTMLDivElement>(null);
@@ -561,11 +593,11 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         return onPresenceChanged(() => hotRef.current?.hotInstance?.render());
     }, []);
 
-    // Turning viewers off has to take the marks already on screen with it, and
-    // presence itself has not changed, so nothing else repaints.
+    // Turning viewers or the type tags off has to take the ones already on
+    // screen with it, and no cell has changed, so nothing else repaints.
     useEffect(() => {
         hotRef.current?.hotInstance?.render();
-    }, [showViewers]);
+    }, [showViewers, showTypeTags]);
 
     useEffect(() => {
         return () => clearTimeout(lockHintTimer.current ?? undefined);
@@ -914,6 +946,27 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         [],
     );
 
+    // The arguments an answer can name, read off the grid the first time a
+    // render meets an answer and kept until something on it changes. Scrolling
+    // and moving the cursor redraw cells too, and change none of them.
+    const namedRef = useRef<Map<string, NamedCell> | null>(null);
+    const beforeViewRender = useCallback((changed: boolean) => {
+        if (changed) namedRef.current = null;
+    }, []);
+    const findNamed = useCallback((id: string): NamedCell | undefined => {
+        const hot = hotRef.current?.hotInstance;
+        const sid = currentSheetIdRef.current;
+        if (!hot || !sid) return undefined;
+        if (!namedRef.current) {
+            const others = useFlowStore.getState().round?.sheets.filter((s) => s.id !== sid);
+            namedRef.current = new Map([
+                ...namedCells(others ?? []),
+                ...namedOnGrid(hot, sid, loadedSpacersRef.current),
+            ]);
+        }
+        return namedRef.current.get(id);
+    }, []);
+
     // Cells inherit their column header's side color: blue for aff, red for neg.
     // The move tint, the linked rail, and the presence marks are classes on the
     // TD alone, never cellMeta, so none of them can leak into a saved sheet
@@ -925,7 +978,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             col: number,
             _prop: string | number,
             value: unknown,
-            cellProperties: { source?: unknown },
+            cellProperties: CellBag,
         ) => {
             const side = colsRef.current[col]?.side;
             if (side) TD.classList.add(side === "aff" ? "cell-aff" : "cell-neg");
@@ -941,8 +994,13 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             }
             // Both of the TD's pseudo-elements already belong to something
             // (the selection fill and linked rail, the peer badge), so the
-            // extension arrow is a real node. The text renderer rewrites the
-            // TD's content every pass, so a reused TD never keeps a stale one.
+            // labels, the extension arrow and the type tag are real nodes. The
+            // text renderer rewrites the TD's content every pass, so a reused
+            // TD never keeps a stale one. Each goes in front of the last.
+            const sid = currentSheetIdRef.current;
+            const marks = marksOf(cellProperties);
+            const labels = sid ? cellLabels(marks, { sheetId: sid, row }, findNamed) : [];
+            if (labels.length > 0) TD.prepend(labelsNode(labels));
             if (
                 TD.classList.contains(EXTENDED_CLASS) &&
                 value !== null &&
@@ -954,6 +1012,8 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 mark.textContent = "->";
                 TD.prepend(mark);
             }
+            const tag = useFlowStore.getState().showTypeTags ? kindTag(marks) : null;
+            if (tag) TD.prepend(kindNode(tag));
             if (cellIsMoving(hotRef.current?.hotInstance ?? null, row, gridCol(col))) {
                 TD.classList.add("cell-moving");
             }
@@ -971,7 +1031,6 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             // the TD's dataset and is cleared unconditionally, because
             // Handsontable reuses TD elements and resets className alone, so a
             // stale letter would outlive the peer moving away.
-            const sid = currentSheetIdRef.current;
             const here = getPresences();
             const peer =
                 sid && here.length > 0
@@ -994,7 +1053,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 delete TD.dataset.peer;
             }
         },
-        [],
+        [findNamed],
     );
 
     // changes is null on loadData/updateSettings passes; snapshotting those
@@ -1185,7 +1244,12 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         if (!hot || !paste) return;
         const { shift } = paste;
         if (paste.insert) shiftMetaDown(hot, shift);
-        const laid = paste.clip ? applyClip(hot, shift) : [];
+        const sid = currentSheetIdRef.current;
+        // A cut from another sheet brings its name along; a copy leaves the
+        // name with the original, which is on that sheet and not on this grid.
+        const others = useFlowStore.getState().round?.sheets.filter((s) => s.id !== sid) ?? [];
+        const elsewhere = namedCells(others);
+        const laid = paste.clip ? applyClip(hot, shift, (id) => elsewhere.has(id)) : [];
         const cols = pasteCols(hot, shift);
         attachMetaUndo({
             cols,
@@ -1196,7 +1260,6 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         // The opens beforePaste recorded moved each displaced cell with its
         // own decoration, which is what a cell identity is for; only the
         // pasted cells' new decorations still have to reach the replica.
-        const sid = currentSheetIdRef.current;
         if (sid) {
             for (const [row, col] of laid) {
                 const at = toModelCol(gridCol(col), loadedSpacersRef.current);
@@ -1228,20 +1291,22 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     );
 
     // Handsontable's undo stack carries text but not decorations; metaUndo
-    // reunites them against the action it recorded.
-    const afterUndo = useCallback(() => {
-        const hot = hotRef.current?.hotInstance;
-        if (!hot || !restoreMetaUndo(hot)) return;
-        hot.render();
-        snapshot();
-    }, [snapshot]);
-
-    const afterRedo = useCallback(() => {
-        const hot = hotRef.current?.hotInstance;
-        if (!hot || !restoreMetaRedo(hot)) return;
-        hot.render();
-        snapshot();
-    }, [snapshot]);
+    // reunites them against the action it recorded. The text went out to the
+    // replica as it changed, and the marks reach no such hook, so each cell
+    // whose marks came back is reported here.
+    const restoreMarks = useCallback(
+        (restoreFrom: typeof restoreMetaUndo) => {
+            const hot = hotRef.current?.hotInstance;
+            const changed: { row: number; col: number }[] = [];
+            if (!hot || !restoreFrom(hot, (row, col) => changed.push({ row, col }))) return;
+            hot.render();
+            snapshot();
+            recordMarks(currentSheetIdRef.current, loadedSpacersRef.current, changed);
+        },
+        [snapshot],
+    );
+    const afterUndo = useCallback(() => restoreMarks(restoreMetaUndo), [restoreMarks]);
+    const afterRedo = useCallback(() => restoreMarks(restoreMetaRedo), [restoreMarks]);
 
     const beforeKeyDown = useCallback(
         function (this: unknown, e: KeyboardEvent) {
@@ -1598,6 +1663,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     beforeOnCellMouseDown={beforeOnCellMouseDown}
                     beforeOnCellMouseOver={beforeOnCellMouseOver}
                     afterGetColHeader={afterGetColHeader}
+                    beforeViewRender={beforeViewRender}
                     afterRenderer={afterRenderer}
                     afterChange={afterChange}
                     beforeCopy={beforeCopy}

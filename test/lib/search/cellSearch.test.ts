@@ -79,3 +79,38 @@ describe("searchCells", () => {
         expect(searchCells(roundWithCells(), "zzzzz")).toEqual([]);
     });
 });
+
+describe("searching by label", () => {
+    function labelled(): FlowRound {
+        const round = roundWithCells();
+        const sheet = round.sheets.find((s) => s.kind !== "cx")!;
+        sheet.meta = {
+            "0,0": { starred: true },
+            "0,1": { impact: true },
+            "1,1": { starred: true, impact: true },
+        };
+        return round;
+    }
+    const texts = (query: string) => searchCells(labelled(), query).map((c) => c.text);
+
+    it("lists the starred arguments for *, in flow order", () => {
+        expect(texts("*")).toEqual(["perm do both", "spaced value"]);
+    });
+
+    it("lists the impacts for !", () => {
+        expect(texts("!")).toEqual(["topicality", "spaced value"]);
+    });
+
+    it("narrows the list by the words after it", () => {
+        expect(texts("*perm")).toEqual(["perm do both"]);
+        expect(texts("! spaced")).toEqual(["spaced value"]);
+        expect(texts("*topicality")).toEqual([]);
+    });
+
+    it("reads either sign as text anywhere but the start", () => {
+        const round = roundWithCells();
+        round.sheets.find((s) => s.kind !== "cx")!.data = [["extinction!", "warming"]];
+
+        expect(searchCells(round, "extinction!").map((c) => c.text)).toEqual(["extinction!"]);
+    });
+});

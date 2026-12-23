@@ -160,6 +160,8 @@ export interface FlowState {
      * view are unchanged.
      */
     boldCells: boolean;
+    /** Cells show what they are (CARD, BLK) in their top right corner. */
+    showTypeTags: boolean;
     /** Master switch for the CardMirror bridge; off leaves every route dead. */
     cardmirrorEnabled: boolean;
     /** Blank rows separate tags and analytics within a CardMirror column send. */
@@ -280,6 +282,7 @@ export interface FlowActions {
     setAlignSpeeches(on: boolean): void;
     setTooltips(on: boolean): void;
     setBoldCells(on: boolean): void;
+    setShowTypeTags(on: boolean): void;
     setCardmirrorEnabled(on: boolean): void;
     setCardmirrorSpaceArguments(on: boolean): void;
     setCardmirrorTextType(type: CardMirrorTextType): void;
@@ -414,6 +417,7 @@ interface DisplaySettings {
     alignSpeeches: boolean;
     tooltips: boolean;
     boldCells: boolean;
+    showTypeTags: boolean;
     cardmirrorEnabled: boolean;
     cardmirrorSpaceArguments: boolean;
     cardmirrorTextType: CardMirrorTextType;
@@ -476,6 +480,7 @@ function loadDisplaySettings(): DisplaySettings {
         alignSpeeches: false,
         tooltips: true,
         boldCells: false,
+        showTypeTags: true,
         cardmirrorEnabled: true,
         cardmirrorSpaceArguments: false,
         cardmirrorTextType: "analytic",
@@ -514,6 +519,7 @@ function loadDisplaySettings(): DisplaySettings {
             alignSpeeches: bool(p.alignSpeeches, false),
             tooltips: bool(p.tooltips, true),
             boldCells: bool(p.boldCells, false),
+            showTypeTags: bool(p.showTypeTags, true),
             cardmirrorEnabled: bool(p.cardmirrorEnabled, true),
             cardmirrorSpaceArguments: bool(p.cardmirrorSpaceArguments, false),
             cardmirrorTextType: resolveCardMirrorTextType(p.cardmirrorTextType),
@@ -563,6 +569,7 @@ function displaySettingsOf(s: FlowState): DisplaySettings {
         alignSpeeches: s.alignSpeeches,
         tooltips: s.tooltips,
         boldCells: s.boldCells,
+        showTypeTags: s.showTypeTags,
         cardmirrorEnabled: s.cardmirrorEnabled,
         cardmirrorSpaceArguments: s.cardmirrorSpaceArguments,
         cardmirrorTextType: s.cardmirrorTextType,
@@ -675,6 +682,7 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
     alignSpeeches: initialDisplaySettings.alignSpeeches,
     tooltips: initialDisplaySettings.tooltips,
     boldCells: initialDisplaySettings.boldCells,
+    showTypeTags: initialDisplaySettings.showTypeTags,
     cardmirrorEnabled: initialDisplaySettings.cardmirrorEnabled,
     cardmirrorSpaceArguments: initialDisplaySettings.cardmirrorSpaceArguments,
     cardmirrorTextType: initialDisplaySettings.cardmirrorTextType,
@@ -1026,6 +1034,7 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
     setTooltips: (on) => persistDisplay(set, get, { tooltips: on }),
 
     setBoldCells: (on) => persistDisplay(set, get, { boldCells: on }),
+    setShowTypeTags: (on) => persistDisplay(set, get, { showTypeTags: on }),
 
     setCardmirrorEnabled: (on) => persistDisplay(set, get, { cardmirrorEnabled: on }),
 

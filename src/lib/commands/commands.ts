@@ -15,14 +15,6 @@ import { recordOp } from "@/lib/collab/replica";
 import { argMarkerLength, formatArgMarker, nextArgNumber } from "@/lib/grid/argNumber";
 import { writeMarks } from "@/lib/grid/cellMarks";
 import { insertCell as insertCellChanges } from "@/lib/grid/cellShift";
-import {
-    BOLD_CLASS,
-    CARD_CLASS,
-    GROUP_CLASS,
-    HIGHLIGHT_CLASS,
-    KICKED_CLASS,
-    toggleClassToken,
-} from "@/lib/grid/codec";
 import { gridCol, modelCol, toGridCol, toModelCol, type GridCol } from "@/lib/grid/colSpace";
 import { extendRun, extensionRequiredRows, nextSameSideColumn } from "@/lib/grid/extendCells";
 import { columnsForFlowSheet } from "@/lib/grid/flowColumns";
@@ -61,6 +53,7 @@ import {
     saveOpenFlowAs,
 } from "./fileCommands";
 import { navigateToFlow } from "./flowNav";
+import { clearLabels, runAnswer, toggleLabel } from "./markCommands";
 import { EDITS_ROUND, type CommandId } from "./registry";
 import { closeCurrentWindow, openNewWindow } from "./windowCommands";
 
@@ -83,69 +76,6 @@ function jumpToSheet(n: number): void {
     const sheets = sortedSheets(round).filter((s) => s.kind !== "cx");
     const target = sheets[n - 1];
     if (target) setActiveSheet(target.id);
-}
-
-/**
- * Toggles a decoration class over every cell of the current selection. The
- * target state comes from the FIRST cell (missing the class = add to all),
- * so mixed ranges converge instead of flip-flopping per cell.
- */
-function toggleDecoration(
-    token:
-        | typeof BOLD_CLASS
-        | typeof HIGHLIGHT_CLASS
-        | typeof CARD_CLASS
-        | typeof GROUP_CLASS
-        | typeof KICKED_CLASS,
-): void {
-    const hot = getActiveHot();
-    const ranges = hot?.getSelectedRange();
-    if (!hot || !ranges || ranges.length === 0) return;
-
-    const first = ranges[0].highlight;
-    const firstCls = (hot.getCellMeta(first.row ?? 0, first.col ?? 0).className ?? "") as string;
-    const adding = !firstCls.split(/\s+/).includes(token);
-
-    const flipped: [row: number, col: number][] = [];
-    for (const range of ranges) {
-        const tl = range.getTopLeftCorner();
-        const br = range.getBottomRightCorner();
-        for (let r = tl.row ?? 0; r <= (br.row ?? -1); r++) {
-            for (let c = tl.col ?? 0; c <= (br.col ?? -1); c++) {
-                const cls = (hot.getCellMeta(r, c).className ?? "") as string;
-                const has = cls.split(/\s+/).includes(token);
-                if (has === adding) continue;
-                hot.setCellMeta(r, c, "className", toggleClassToken(cls, token));
-                flipped.push([r, c]);
-            }
-        }
-    }
-    hot.render();
-    notifyGridMutated();
-
-    // A decoration reaches no afterChange hook, so the replica hears about it
-    // here or not at all. The snapshot above already put the new meta in the
-    // store, which is what each op reports.
-    const sheetId = getActiveSheetId();
-    const sheet = useFlowStore.getState().round?.sheets.find((s) => s.id === sheetId);
-    if (sheetId && sheet) {
-        const spacers = getActiveSpacers();
-        for (const [row, col] of flipped) {
-            // `flipped` holds grid columns; a stored meta key and an op both
-            // name a cell, so both are read at the converted column. The
-            // pane's guards keep a range's edge as well as the cursor out of
-            // the pad, so a null here decorates nothing.
-            const at = toModelCol(gridCol(col), spacers);
-            if (at === null) continue;
-            recordOp({
-                kind: "cellMeta",
-                sheetId,
-                col: at,
-                row,
-                meta: sheet.meta[`${row},${at}`] ?? {},
-            });
-        }
-    }
 }
 
 /** Insert or remove a row at the current selection. */
@@ -460,19 +390,34 @@ export function executeCommand(id: CommandId): void {
             notifyGridMutated();
             return;
         case "format.toggleBold":
-            toggleDecoration(BOLD_CLASS);
+            toggleLabel("bold");
             return;
         case "format.toggleHighlight":
-            toggleDecoration(HIGHLIGHT_CLASS);
+            toggleLabel("highlight");
             return;
         case "format.toggleCard":
-            toggleDecoration(CARD_CLASS);
+            toggleLabel("card");
             return;
         case "format.toggleGroup":
-            toggleDecoration(GROUP_CLASS);
+            toggleLabel("group");
             return;
         case "format.toggleKicked":
-            toggleDecoration(KICKED_CLASS);
+            toggleLabel("kicked");
+            return;
+        case "format.toggleStarred":
+            toggleLabel("starred");
+            return;
+        case "format.toggleImpact":
+            toggleLabel("impact");
+            return;
+        case "format.toggleDropped":
+            toggleLabel("dropped");
+            return;
+        case "format.toggleAnalytic":
+            toggleLabel("analytic");
+            return;
+        case "format.clearLabels":
+            clearLabels();
             return;
         case "row.insertAbove":
             alterRow("insert_row_above");
@@ -494,6 +439,9 @@ export function executeCommand(id: CommandId): void {
             return;
         case "cell.extend":
             runExtend();
+            return;
+        case "cell.answer":
+            runAnswer();
             return;
         case "cell.numberArg":
             runNumberArg();

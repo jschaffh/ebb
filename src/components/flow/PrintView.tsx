@@ -9,12 +9,17 @@
  * workspace hides via .no-print, this shows via .print-only.
  */
 
+import { useMemo } from "react";
+
 import { gridWidth, metaToClassName, trimGrid } from "@/lib/grid/codec";
 import { columnsForFlowSheet } from "@/lib/grid/flowColumns";
+import { namedCells } from "@/lib/grid/labels";
 import { sortedSheets } from "@/lib/model/flow";
 import { renderRfdHtml } from "@/lib/rfd/markdown";
 import { authoredPeerNotes } from "@/lib/rfd/peerNotes";
 import { useFlowStore } from "@/lib/store/useFlowStore";
+
+import CellLabels from "./CellLabels";
 
 /**
  * Reasons for decision, printed after the sheets so the flow reads first.
@@ -46,6 +51,8 @@ function PrintRfd() {
 
 export default function PrintView() {
     const round = useFlowStore((s) => s.round);
+
+    const named = useMemo(() => namedCells(round?.sheets ?? []), [round]);
 
     if (!round) return null;
 
@@ -79,6 +86,11 @@ export default function PrintView() {
                                             const m = sheet.meta[`${r},${c}`];
                                             return (
                                                 <td key={c} className={metaToClassName(m)}>
+                                                    <CellLabels
+                                                        marks={m}
+                                                        at={{ sheetId: sheet.id, row: r }}
+                                                        find={(id) => named.get(id)}
+                                                    />
                                                     {row[c] ?? ""}
                                                 </td>
                                             );

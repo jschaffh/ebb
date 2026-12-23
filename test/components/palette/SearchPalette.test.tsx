@@ -173,4 +173,26 @@ describe("SearchPalette", () => {
         expect(useFlowStore.getState().quickSwitcherOpen).toBe(false);
         expect(useFlowStore.getState().revealTarget).toBeNull();
     });
+
+    it("lists the starred arguments for *, and Enter goes to the cell", async () => {
+        const { sheetId } = setupRound();
+        const round = useFlowStore.getState().round!;
+        useFlowStore.setState({
+            round: {
+                ...round,
+                sheets: round.sheets.map((s) =>
+                    s.id === sheetId ? { ...s, meta: { "0,1": { starred: true } } } : s,
+                ),
+            },
+        });
+        render(<SearchPalette />);
+
+        await userEvent.type(screen.getByTestId("search-palette-input"), "*");
+        expect(screen.getByText("topicality shell")).toBeInTheDocument();
+        expect(screen.queryByText("perm do both")).not.toBeInTheDocument();
+
+        await userEvent.keyboard("{Enter}");
+        expect(useFlowStore.getState().revealTarget).toMatchObject({ sheetId, row: 0, col: 1 });
+        expect(useFlowStore.getState().quickSwitcherOpen).toBe(false);
+    });
 });

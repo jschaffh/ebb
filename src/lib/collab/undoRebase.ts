@@ -24,8 +24,15 @@ export interface UndoAction {
     changes?: [row: number, prop: number | string, oldValue: unknown, newValue: unknown][];
 }
 
+/**
+ * The step ebb pushes for a change of marks alone, which Handsontable has none
+ * of its own for. Its `changes` name cells and carry no text.
+ */
+export const MARKS_ACTION = "ebb_marks";
+
 /** The shapes whose row indices this build knows how to correct. */
 const REBASEABLE: Record<string, true> = {
+    [MARKS_ACTION]: true,
     change: true,
     insert_row: true,
     remove_row: true,

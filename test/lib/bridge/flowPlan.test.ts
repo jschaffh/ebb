@@ -24,6 +24,27 @@ describe("planFlowWrite in column mode", () => {
         expect(cells[2].meta.card).toBeUndefined();
     });
 
+    it("says what each heading is, so the flow can tag it", () => {
+        const kinds = ["pocket", "hat", "block", "tag", "analytic", "undertag", "mystery"];
+        const cells = planFlowWrite(
+            kinds.map((kind) => item(kind, kind)),
+            "column",
+            "AT - Cap K",
+        );
+
+        expect(cells.map((c) => c.meta.kind)).toEqual([
+            "pocket",
+            "hat",
+            "block",
+            // A card keeps its own mark.
+            undefined,
+            "analytic",
+            undefined,
+            undefined,
+        ]);
+        expect(cells[3].meta.card).toBe(true);
+    });
+
     it("folds a cite into the cell above it rather than taking a row", () => {
         const cells = planFlowWrite(
             [item("tag", "Perm solves"), item("cite", "Smith 24")],

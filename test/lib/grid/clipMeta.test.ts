@@ -2,6 +2,7 @@ import Handsontable from "handsontable/base";
 import { registerAllModules } from "handsontable/registry";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import { applyClip, clipMatches, holdClip, resetClip } from "@/lib/grid/clipMeta";
 import { CARD_CLASS } from "@/lib/grid/codec";
 import { gridCol } from "@/lib/grid/colSpace";
@@ -86,5 +87,53 @@ describe("clipMeta", () => {
     it("holds nothing for a multi-range copy", () => {
         holdClip(hot, [range, range], [["Card", "plain"]]);
         expect(clipMatches([["Card", "plain"]])).toBe(false);
+    });
+
+    describe("a cell another one points at", () => {
+        const named = { startRow: 0, startCol: 0, endRow: 0, endCol: 0 };
+        const marks = (r: number, c: number) => readMarks(hot, r, gridCol(c));
+
+        beforeEach(() => {
+            writeMarks(hot, 0, gridCol(0), { starred: true, id: "a1" });
+            holdClip(hot, [named], [["Card"]]);
+        });
+
+        it("keeps its name through a cut, so its answers follow it", () => {
+            writeMarks(hot, 0, gridCol(0), {});
+
+            applyClip(hot, at(2, 0, 1, 1));
+
+            expect(marks(2, 0)).toEqual({ starred: true, id: "a1" });
+        });
+
+        it("gives a copy no name, because no two cells may share one", () => {
+            applyClip(hot, at(2, 0, 1, 1));
+
+            expect(marks(0, 0)).toEqual({ starred: true, id: "a1" });
+            expect(marks(2, 0)).toEqual({ starred: true });
+        });
+
+        it("names only the first cell of a cut pasted over several", () => {
+            writeMarks(hot, 0, gridCol(0), {});
+
+            applyClip(hot, at(1, 0, 1, 2));
+
+            expect(marks(1, 0)).toEqual({ starred: true, id: "a1" });
+            expect(marks(2, 0)).toEqual({ starred: true });
+        });
+
+        it("keeps its name when it is pasted over itself", () => {
+            applyClip(hot, at(0, 0, 1, 1));
+
+            expect(marks(0, 0)).toEqual({ starred: true, id: "a1" });
+        });
+
+        it("gives up its name when another sheet holds it", () => {
+            writeMarks(hot, 0, gridCol(0), {});
+
+            applyClip(hot, at(2, 0, 1, 1), (id) => id === "a1");
+
+            expect(marks(2, 0)).toEqual({ starred: true });
+        });
     });
 });

@@ -73,6 +73,17 @@ const GROUPS: { label: string; rows: { commandId: CommandId }[] }[] = [
         ],
     },
     {
+        label: "Labels",
+        rows: [
+            { commandId: "format.toggleStarred" as CommandId },
+            { commandId: "format.toggleImpact" as CommandId },
+            { commandId: "format.toggleDropped" as CommandId },
+            { commandId: "format.toggleAnalytic" as CommandId },
+            { commandId: "cell.answer" as CommandId },
+            { commandId: "format.clearLabels" as CommandId },
+        ],
+    },
+    {
         label: "Edit",
         rows: [
             { commandId: "edit.undo" as CommandId },

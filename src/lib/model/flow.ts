@@ -35,7 +35,22 @@ export interface CellMeta {
     kicked?: boolean;
     /** Marks the cell as an argument carried forward from an earlier speech. */
     extended?: boolean;
-    /** Reserved for the links phase; nothing reads or writes it yet. */
+    /** Marks an argument worth coming back to. */
+    starred?: boolean;
+    /** Marks the argument as one the other side never answered. */
+    dropped?: boolean;
+    /** Marks the argument as an impact. */
+    impact?: boolean;
+    /** What the cell is. A card keeps its own `card` mark, and is never one of these. */
+    kind?: "pocket" | "hat" | "block" | "analytic";
+    /**
+     * Names this cell so another can point at it, wherever its row goes. Made
+     * when first needed, and held by one cell at a time: a copy gets none.
+     */
+    id?: string;
+    /** The `id` of the argument this cell answers. */
+    replyTo?: string;
+    /** Reserved, and never written: a row number goes wrong when rows move. */
     answers?: { sheetId: string; row: number; col: number };
     /** Provenance for text handed in by another app; absent for typed cells. */
     source?: CellSource;

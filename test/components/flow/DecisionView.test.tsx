@@ -89,4 +89,14 @@ describe("DecisionView", () => {
         expect(rfd.querySelector(".cm-editor")).not.toBeNull();
         expect(container.textContent).toContain("aff on the deficit");
     });
+
+    it("draws the labels a judge's flow carries", () => {
+        round.sheets[1].meta = { "0,5": { starred: true, card: true } };
+        useFlowStore.getState().loadRound(round);
+        renderView();
+
+        const cell = screen.getByText("case outweighs", { exact: false, selector: "td" });
+        expect(cell.querySelector(".flow-labels")).toHaveTextContent("*");
+        expect(cell.querySelector(".flow-kind")).toHaveTextContent("CARD");
+    });
 });

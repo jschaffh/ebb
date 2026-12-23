@@ -13,7 +13,8 @@ import { useFlowStore } from "@/lib/store/useFlowStore";
 
 /**
  * The command/search palette: search every filled cell in the flow, or prefix
- * the query with ">" to search commands instead. Matching is order-independent
+ * the query with ">" to search commands instead. "*" and "!" keep the search
+ * to starred cells and impacts. Matching is order-independent
  * multi-token AND (see lib/search/match.ts); a cell is also findable by its
  * sheet title or column name. Enter jumps the grid cursor to a cell, or runs
  * the selected command.
@@ -208,7 +209,9 @@ function SearchPaletteInner() {
                     autoCapitalize="off"
                     spellCheck={false}
                     placeholder={
-                        isCommandMode ? "Run a command…" : "Search cells, or > for commands…"
+                        isCommandMode
+                            ? "Run a command…"
+                            : "Search cells, * for starred, ! for impacts, > for commands…"
                     }
                     // outline-none! wins over the global keyboard-first :focus-visible
                     // ring (unlayered, so it outranks layered utilities); the caret

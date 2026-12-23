@@ -2,6 +2,8 @@ import Handsontable from "handsontable/base";
 import { registerAllModules } from "handsontable/registry";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { readMarks, writeMarks } from "@/lib/grid/cellMarks";
+import { gridCol } from "@/lib/grid/colSpace";
 import {
     onRedoStackChange,
     onUndoStackChange,
@@ -10,7 +12,7 @@ import {
     restoreMetaUndo,
 } from "@/lib/grid/metaUndo";
 import { breakEmptiedLinks, STRUCTURED_WRITE, type GridChange } from "@/lib/grid/staleSource";
-import type { CellSource } from "@/lib/model/flow";
+import type { CellMeta, CellSource } from "@/lib/model/flow";
 
 registerAllModules();
 
@@ -152,6 +154,41 @@ describe("breakEmptiedLinks", () => {
         hot.setDataAtCell(1, 0, "x");
 
         expect(hot.getCellMeta(1, 0).className).toBe("flow-extended");
+    });
+
+    it("takes every label that describes the text with it, and undo brings them back", () => {
+        const labels: CellMeta = {
+            starred: true,
+            impact: true,
+            dropped: true,
+            kind: "analytic",
+            id: "a1",
+            replyTo: "a0",
+        };
+        writeMarks(hot, 1, gridCol(0), { bold: true, kicked: true, ...labels });
+        hot.selectCell(1, 0);
+        hot.emptySelectedCells();
+
+        expect(readMarks(hot, 1, gridCol(0))).toEqual({ bold: true, kicked: true });
+
+        (hot.getPlugin("undoRedo") as unknown as { undo(): void }).undo();
+        expect(readMarks(hot, 1, gridCol(0))).toEqual({ bold: true, kicked: true, ...labels });
+    });
+
+    it("clears a label from a cell that was already blank as a step of its own", () => {
+        const undo = hot.getPlugin("undoRedo") as unknown as { undo(): void };
+        hot.setDataAtCell(1, 1, null);
+        writeMarks(hot, 1, gridCol(1), { dropped: true });
+        hot.setDataAtCell(0, 0, "typed");
+
+        hot.selectCell(1, 1);
+        hot.emptySelectedCells();
+        expect(readMarks(hot, 1, gridCol(1))).toEqual({});
+
+        undo.undo();
+        expect(readMarks(hot, 1, gridCol(1))).toEqual({ dropped: true });
+        // The text typed before it is a step further back.
+        expect(hot.getDataAtCell(0, 0)).toBe("typed");
     });
 
     it("ignores a cell that carries no provenance", () => {

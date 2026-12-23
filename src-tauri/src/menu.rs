@@ -149,6 +149,14 @@ pub fn build<R: Runtime>(
         .item(&cmd("format.toggleGroup", "Group", "CmdOrCtrl+G")?)
         .item(&cmd("format.toggleKicked", "Kicked", "CmdOrCtrl+K")?)
         .separator()
+        // The labels sit on Alt chords, which cannot be accelerators: one
+        // would fire while its letter is being typed.
+        .item(&cmd("format.toggleStarred", "Star", "")?)
+        .item(&cmd("format.toggleImpact", "Impact", "")?)
+        .item(&cmd("format.toggleDropped", "Dropped", "")?)
+        .item(&cmd("format.toggleAnalytic", "Analytic", "")?)
+        .item(&cmd("format.clearLabels", "Clear All Labels", "")?)
+        .separator()
         .item(&cmd("row.insertAbove", "Insert Row", "CmdOrCtrl+Shift+O")?)
         .item(&cmd("cell.insert", "Insert Cell", "CmdOrCtrl+O")?)
         .item(&cmd("row.delete", "Delete Row", "CmdOrCtrl+Backspace")?)

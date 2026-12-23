@@ -141,6 +141,33 @@ describe("parseFlowFile", () => {
         );
     });
 
+    it("round-trips the labels, and what an answer points at", () => {
+        const round = makeFlowRound({});
+        const meta: Record<string, CellMeta> = {
+            "0,0": { starred: true, impact: true, dropped: true, id: "a1" },
+            "0,1": { kind: "analytic", replyTo: "a1" },
+            "1,1": { kind: "block" },
+        };
+        round.sheets[1].data = [["No impact", "It turns case"]];
+        round.sheets[1].meta = meta;
+
+        expect(parseFlowFile(fileFor(round)).sheets[1].meta).toEqual(meta);
+    });
+
+    it.each<[string, unknown, RegExp]>([
+        ["starred", "yes", /starred is not a boolean/],
+        ["dropped", 1, /dropped is not a boolean/],
+        ["impact", {}, /impact is not a boolean/],
+        ["kind", "card", /kind is not/],
+        ["id", 7, /id is not a string/],
+        ["replyTo", { row: 1 }, /replyTo is not a string/],
+    ])("refuses a %s of the wrong shape", (key, value, message) => {
+        const [cx, flow] = makeFlowRound({}).sheets;
+        const sheets = [cx, { ...flow, meta: { "0,0": { [key]: value } } }];
+
+        expect(() => parseFlowFile(withRound({ sheets }))).toThrow(message);
+    });
+
     it("drops the legacy soft-delete flag rather than carrying it forward", () => {
         const text = withRound({ deletedAt: 1234 });
         expect(parseFlowFile(text)).not.toHaveProperty("deletedAt");

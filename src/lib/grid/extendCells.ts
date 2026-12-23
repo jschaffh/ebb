@@ -21,6 +21,19 @@ export function nextSameSideColumn(
     return offset === -1 ? null : sourceCol + offset + 1;
 }
 
+/** The first later speech of the other side, which is where an argument is answered. */
+export function nextOtherSideColumn(
+    columns: readonly SpeechCol[],
+    argumentCol: number,
+): number | null {
+    const argument = columns[argumentCol];
+    if (!argument) return null;
+    const offset = columns
+        .slice(argumentCol + 1)
+        .findIndex((column) => column.side !== argument.side);
+    return offset === -1 ? null : argumentCol + offset + 1;
+}
+
 export function extensionRequiredRows(
     grid: CellGrid,
     targetCol: GridCol,

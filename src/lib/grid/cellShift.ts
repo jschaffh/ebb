@@ -25,6 +25,21 @@ export interface PasteShift {
 }
 
 /**
+ * Where a cell keeps its marks on the grid. Handsontable types cell meta as an
+ * open bag, so each field is asserted where it is read.
+ *
+ * A cell's meta inherits the table's settings, and the React wrapper hands the
+ * table an `id`, so a mark under so plain a name would be read off every cell.
+ */
+export interface CellBag {
+    className?: unknown;
+    source?: unknown;
+    flowKind?: unknown;
+    flowId?: unknown;
+    flowReplyTo?: unknown;
+}
+
+/**
  * The slice of Handsontable this module reads. Data writes are returned as
  * changes rather than applied, so a caller can fold several columns into one
  * `setDataAtCell` and record one undo action for the lot.
@@ -34,11 +49,11 @@ export interface CellGrid {
     countCols(): number;
     /** Handsontable types this `unknown`; a flow sheet only ever holds text. */
     getDataAtCell(row: number, col: number): unknown;
-    getCellMeta(row: number, col: number): { className?: unknown; source?: unknown };
+    getCellMeta(row: number, col: number): CellBag;
     setCellMeta(
         row: number,
         col: number,
-        key: "className" | "source",
+        key: keyof CellBag,
         value: string | CellSource | undefined,
     ): void;
 }

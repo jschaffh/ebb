@@ -132,6 +132,10 @@ function checkScouting(value: unknown, path: string): void {
     }
 }
 
+const CELL_KINDS = ["pocket", "hat", "block", "analytic"] as const satisfies readonly NonNullable<
+    CellMeta["kind"]
+>[];
+
 function checkCellMeta(value: unknown, path: string): void {
     const m = obj(value, path);
     optBool(m.bold, `${path}.bold`);
@@ -139,6 +143,14 @@ function checkCellMeta(value: unknown, path: string): void {
     optBool(m.card, `${path}.card`);
     optBool(m.group, `${path}.group`);
     optBool(m.extended, `${path}.extended`);
+    optBool(m.starred, `${path}.starred`);
+    optBool(m.dropped, `${path}.dropped`);
+    optBool(m.impact, `${path}.impact`);
+    if (!optional(m.kind) && !CELL_KINDS.includes(m.kind as (typeof CELL_KINDS)[number])) {
+        fail(`${path}.kind`, `is not one of ${CELL_KINDS.join(", ")}`);
+    }
+    optStr(m.id, `${path}.id`);
+    optStr(m.replyTo, `${path}.replyTo`);
     if (!optional(m.answers)) {
         const a = obj(m.answers, `${path}.answers`);
         str(a.sheetId, `${path}.answers.sheetId`);

@@ -8,33 +8,59 @@
  * without an error, by the rest.
  */
 
-import type { CellMeta, CellSource } from "@/lib/model/flow";
+import type { CellMeta } from "@/lib/model/flow";
 
-import type { CellGrid } from "./cellShift";
+import type { CellBag, CellGrid } from "./cellShift";
 import { classNameToMeta, metaToClassName } from "./codec";
 import type { GridCol } from "./colSpace";
 
+/** The marks that are a value rather than a flag, and the meta key that holds each. */
+const STRUCTURED = [
+    ["source", "source"],
+    ["kind", "flowKind"],
+    ["id", "flowId"],
+    ["replyTo", "flowReplyTo"],
+] as const satisfies readonly (readonly [keyof CellMeta, keyof CellBag])[];
+
+/** The marks in a cell's meta, for a renderer that has been handed it already. */
+export function marksOf(cell: CellBag): CellMeta {
+    const marks = classNameToMeta((cell.className ?? "") as string) ?? {};
+    for (const [mark, key] of STRUCTURED) {
+        if (cell[key]) Object.assign(marks, { [mark]: cell[key] });
+    }
+    return marks;
+}
+
 /** Every mark the cell holds. The value is the caller's own to change. */
 export function readMarks(grid: CellGrid, row: number, col: GridCol): CellMeta {
-    const cell = grid.getCellMeta(row, col);
-    const marks = classNameToMeta((cell.className ?? "") as string) ?? {};
-    // Handsontable types cell meta as an open bag, so the reads are asserted.
-    if (cell.source) marks.source = cell.source as CellSource;
-    return marks;
+    return marksOf(grid.getCellMeta(row, col));
 }
 
 /** Makes `marks` all the cell holds: a mark left out is cleared, not kept. */
 export function writeMarks(grid: CellGrid, row: number, col: GridCol, marks: CellMeta): void {
+    // Read first: a shift writes a whole column of cells that hold none of
+    // the structured marks, and each write runs Handsontable's hooks.
+    const cell = grid.getCellMeta(row, col);
     grid.setCellMeta(row, col, "className", metaToClassName(marks));
-    grid.setCellMeta(row, col, "source", marks.source);
+    for (const [mark, key] of STRUCTURED) {
+        if (cell[key] !== marks[mark]) grid.setCellMeta(row, col, key, marks[mark]);
+    }
 }
 
 /**
- * What a copy keeps. Being kicked or extended is something that happened to
- * the original argument, so a copy starts without either; a move keeps
+ * What a copy keeps, which is what the text is. Being kicked, dropped or
+ * extended, and answering something, happened to the original argument, so a
+ * copy starts without them, and without the original's name; a move keeps
  * everything and has no use for this.
  */
 export function marksForCopy(marks: CellMeta): CellMeta {
-    const { kicked: _kicked, extended: _extended, ...kept } = marks;
+    const {
+        kicked: _kicked,
+        extended: _extended,
+        dropped: _dropped,
+        replyTo: _replyTo,
+        id: _id,
+        ...kept
+    } = marks;
     return kept;
 }

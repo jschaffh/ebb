@@ -22,6 +22,7 @@ import {
 import { Tip } from "@/components/ui/tooltip";
 import { metaToClassName } from "@/lib/grid/codec";
 import { orderOf } from "@/lib/grid/flowColumns";
+import { namedCells, type FindCell } from "@/lib/grid/labels";
 import type { FlowRound, FlowSheet } from "@/lib/model/flow";
 import {
     DECISION_SPEECHES_DEFAULT,
@@ -31,6 +32,7 @@ import {
 import { useFlowStore } from "@/lib/store/useFlowStore";
 import { cn } from "@/lib/utils";
 
+import CellLabels from "./CellLabels";
 import RfdEditor, { RfdModeTabs, type RfdMode } from "./RfdEditor";
 
 /** Column widths in px: a cross-ex sheet carries a pair per period, so its columns run narrower. */
@@ -56,7 +58,7 @@ function periodSpans(columns: DecisionPanel["columns"]) {
     return spans;
 }
 
-function Panel({ panel }: { panel: DecisionPanel }) {
+function Panel({ panel, find }: { panel: DecisionPanel; find: FindCell }) {
     const setDecisionPanel = useFlowStore((s) => s.setDecisionPanel);
     const { sheet, columns, rows } = panel;
     const width = columns.length * (sheet.kind === "cx" ? CX_COL_WIDTH : FLOW_COL_WIDTH);
@@ -126,15 +128,21 @@ function Panel({ panel }: { panel: DecisionPanel }) {
                             <tr key={row}>
                                 {cells.map((text, i) => {
                                     const { col, index } = columns[i];
+                                    const marks = sheet.meta[`${row},${index}`];
                                     return (
                                         <td
                                             key={index}
                                             className={cn(
                                                 "border-border border-l px-2 py-1 align-top text-[13px] leading-snug break-words whitespace-pre-wrap first:border-l-0",
                                                 col.side === "aff" ? "text-aff" : "text-neg",
-                                                metaToClassName(sheet.meta[`${row},${index}`]),
+                                                metaToClassName(marks),
                                             )}
                                         >
+                                            <CellLabels
+                                                marks={marks}
+                                                at={{ sheetId: sheet.id, row }}
+                                                find={find}
+                                            />
                                             {text}
                                         </td>
                                     );
@@ -287,6 +295,7 @@ export default function DecisionView() {
         () => (round ? decisionPanels(round, overrides, count) : { shown: [], hidden: [] }),
         [round, overrides, count],
     );
+    const named = useMemo(() => namedCells(round?.sheets ?? []), [round]);
 
     return (
         <div data-testid="decision-view" className="no-print flex min-h-0 min-w-0 flex-1">
@@ -295,7 +304,11 @@ export default function DecisionView() {
                 {panels.shown.length > 0 ? (
                     <div className="flex min-h-0 flex-1 overflow-x-auto">
                         {panels.shown.map((panel) => (
-                            <Panel key={panel.sheet.id} panel={panel} />
+                            <Panel
+                                key={panel.sheet.id}
+                                panel={panel}
+                                find={(id) => named.get(id)}
+                            />
                         ))}
                     </div>
                 ) : (

@@ -10,7 +10,7 @@
 import type { CellMeta } from "@/lib/model/flow";
 
 import type { CarriedRow } from "./carry";
-import { readMarks, writeMarks } from "./cellMarks";
+import { differingKeys, readMarks, writeMarks } from "./cellMarks";
 import type { CellGrid } from "./cellShift";
 import { gridCol, type GridCol } from "./colSpace";
 import { isBlank } from "./makeRoom";
@@ -51,6 +51,11 @@ export function inPiece(piece: Piece, row: number, col: number): boolean {
 
 const HEADINGS: readonly CellMeta["kind"][] = ["pocket", "hat", "block"];
 
+/** Whether a cell is a heading, which is where any block above it ends. */
+export function isHeading({ kind }: CellMeta): boolean {
+    return HEADINGS.includes(kind);
+}
+
 /**
  * The next cell from `row` on, going by `step`, that names its block. A heading
  * with no block of its own is where any block has to end.
@@ -62,9 +67,9 @@ function nextInBlock(
     step: 1 | -1,
 ): { row: number; block: string } | null {
     for (let r = row; r >= 0 && r < grid.countRows(); r += step) {
-        const { block, kind } = readMarks(grid, r, col);
-        if (block) return { row: r, block };
-        if (HEADINGS.includes(kind)) return null;
+        const marks = readMarks(grid, r, col);
+        if (marks.block) return { row: r, block: marks.block };
+        if (isHeading(marks)) return null;
     }
     return null;
 }
@@ -124,11 +129,14 @@ export function pieceAt(
 ): Piece | null {
     if (isBlank(grid, row, col)) return null;
     const cells = new Set<string>();
+    /** The last row of each block in it, which can be a blank one that is still in the block. */
+    const ends: number[] = [];
     const take = (r: number, c: GridCol) => {
         cells.add(cellAt(r, c));
         if (readMarks(grid, r, c).kind !== "block") return;
         const [first, last] = blockSpan(grid, r, c);
         for (let at = first; at <= last; at++) cells.add(cellAt(at, c));
+        ends.push(last);
     };
     take(row, col);
     if (selected.some((range) => within(range, row, col))) {
@@ -142,7 +150,7 @@ export function pieceAt(
     const at = [...cells].map((cell) => cell.split(",").map(Number));
     const filled = at.filter(([r, c]) => !isBlank(grid, r, gridCol(c))).map(([r]) => r);
     const top = Math.min(...filled);
-    const bottom = Math.max(...filled);
+    const bottom = Math.max(...filled, ...ends);
     // Blank cells between two lines are the spacing of the piece, and blank
     // ones past its ends are only where the selection ran to.
     const kept = at.filter(([r]) => r >= top && r <= bottom);
@@ -319,10 +327,19 @@ export function planDrop(
             const name =
                 (block && nameOf(block, col, cols[j])) || blockAcross(grid, spot.row, cols[j]);
             if (name) now.block = name;
-            // A blank answer already says what it answers. What fills it does too.
-            const waiting = i === 0 && room > 0 && readMarks(grid, spot.row, cols[j]).replyTo;
-            if (waiting && !now.replyTo) now.replyTo = waiting;
-            const changed = now.block !== was.block || now.replyTo !== was.replyTo;
+            if (i === 0) {
+                // Beside an argument it answers that one, and is no longer more
+                // of the answer that was above it.
+                if (!spot.under && now.num === "=") delete now.num;
+                // A blank answer already says what it answers. What fills it
+                // does too, and a link decides the number.
+                const waiting = room > 0 ? readMarks(grid, spot.row, cols[j]) : {};
+                if (waiting.replyTo && !now.replyTo) {
+                    now.replyTo = waiting.replyTo;
+                    delete now.num;
+                } else if (waiting.num && !now.num && !now.replyTo) now.num = waiting.num;
+            }
+            const changed = differingKeys(was, now).length > 0;
             return [{ from: col, to: cols[j], leave: {}, ...(changed && { marks: [was, now] }) }];
         }),
     }));

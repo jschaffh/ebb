@@ -44,6 +44,8 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
   across the whole sheet, so every other answer stays beside its argument, and
   the rows a piece leaves empty close up. Hold over a sheet's name for half a
   second to drop it on that sheet. One drag is one undo.
+  Automatic numbers follow what is dragged, and so does a number you set. A line
+  added to an answer is an answer of its own once it is beside another argument.
 - **Blocks from CardMirror stay together.** Clicking a BLK tag selects the
   block and its cards, so Delete removes it and cut takes it. Blocks sent
   before this version have no tag and move one cell at a time.

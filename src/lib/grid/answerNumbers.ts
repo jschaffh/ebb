@@ -23,6 +23,7 @@ import { gridCol } from "./colSpace";
 import { columnsForFlowSheet } from "./flowColumns";
 import type { NumberLabel } from "./labels";
 import { NUMBERED_BY, numberRule, type NumberRule, type NumberSettings } from "./numberRules";
+import { isHeading } from "./pieces";
 
 // --- Reading -------------------------------------------------------------------
 
@@ -144,26 +145,39 @@ export interface AnswerColumn {
 }
 
 /**
+ * The block each row is in. What sits between two cells of one is in it too,
+ * named or not, which is also what a drag of the block takes along.
+ */
+function blocksOf(cells: SheetCells, col: number): (string | undefined)[] {
+    const blocks = rowsOf(cells, (row) => cells.marks(row, col).block);
+    let last = -1; // the last row with a cell of the block that is still open
+    blocks.forEach((block, row) => {
+        const marks = cells.marks(row, col);
+        if (isHeading(marks)) last = -1;
+        if (!block) return;
+        if (last >= 0 && blocks[last] === block) blocks.fill(block, last, row);
+        last = row;
+    });
+    return blocks;
+}
+
+/**
  * The first row of the run each row is in. A bar is unbroken rows. A block can
  * have blank rows inside it, and a block heading always starts one, so a copy
  * pasted under its original is an answer of its own.
  */
 function runHeads(cells: SheetCells, col: number, filled: readonly boolean[]): number[] {
+    const blocks = blocksOf(cells, col);
     let head = 0;
-    let above: CellMeta = {};
     return filled.map((full, row) => {
-        const marks = cells.marks(row, col);
-        const barred = marks.group === true && above.group === true;
-        const blocked =
-            marks.block !== undefined && marks.block === above.block && marks.kind !== "block";
-        if (full || marks.group || marks.block) {
-            // A bar or a block that opens on a blank row starts at its text.
-            if ((!barred && !blocked) || !filled[head]) head = row;
-            above = marks;
-            return head;
-        }
-        above = { block: above.block };
-        return row;
+        const { group, kind } = cells.marks(row, col);
+        const block = blocks[row];
+        if (!full && !group && !block) return row;
+        const barred = group === true && row > 0 && cells.marks(row - 1, col).group === true;
+        const blocked = block !== undefined && block === blocks[row - 1] && kind !== "block";
+        // A bar or a block that opens on a blank row starts at its text.
+        if ((!barred && !blocked) || !filled[head]) head = row;
+        return head;
     });
 }
 

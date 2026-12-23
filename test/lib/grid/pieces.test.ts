@@ -54,6 +54,17 @@ describe("what a piece is", () => {
         expect(pieceAt(grid, 0, ARG)!.rows).toEqual([0, 1, 2, 3, 4]);
     });
 
+    it("brings the blank rows named as part of the block, at its end too", () => {
+        const grid = page([["Link"], ["Smith"], [null], [null], ["after"]], {
+            "0,0": { kind: "block", block: "b1" },
+            "1,0": { card: true, block: "b1" },
+            "2,0": { block: "b1", num: "=" },
+        });
+        expect(pieceAt(grid, 0, ARG)!.rows).toEqual([0, 1, 2]);
+        // On its own a card is still only itself.
+        expect(pieceAt(grid, 1, ARG)!.rows).toEqual([1]);
+    });
+
     it("stops a block where another one starts", () => {
         const grid = page([["Link"], ["Smith"], ["Impact"], ["Jones"], ["loose"]], {
             "0,0": { kind: "block", block: "b1" },
@@ -263,6 +274,79 @@ describe("planning a drop", () => {
         );
         const [row] = planDrop(held(grid, 2), grid, { row: 0, col: ANS, under: false }, ARG);
         expect(row.cells[0].marks).toEqual([{}, { replyTo: "arg" }]);
+    });
+
+    it("hands the number of a blank answer to what is dropped on it, unless it has its own", () => {
+        const drop = (blank: CellMeta, mine: CellMeta) => {
+            const grid = page(
+                [
+                    ["1.", "above"],
+                    ["2.", null],
+                    [null, null],
+                    [null, "mine"],
+                ],
+                {
+                    "1,1": blank,
+                    "3,1": mine,
+                },
+            );
+            const [row] = planDrop(held(grid, 3), grid, { row: 1, col: ANS, under: false }, ARG);
+            return row.cells[0].marks?.[1] ?? mine;
+        };
+        expect(drop({ num: "=" }, {})).toEqual({ num: "=" });
+        expect(drop({ num: "=" }, { num: "7" })).toEqual({ num: "7" });
+        expect(drop({ num: "=" }, { replyTo: "arg" })).toEqual({ replyTo: "arg" });
+        // A link decides the number, as it does when one is made with a key.
+        expect(drop({ replyTo: "arg" }, { num: "7" })).toEqual({ replyTo: "arg" });
+    });
+
+    it("takes a cell out of the answer above it once it is beside an argument", () => {
+        const marks = { num: "=", starred: true };
+        const grid = page(
+            [
+                ["1.", "a"],
+                [null, "same answer"],
+                ["2.", null],
+            ],
+            { "1,1": marks },
+        );
+        const at = (row: number, under: boolean) =>
+            planDrop(held(grid, 1), grid, { row, col: ANS, under }, ARG)[0].cells[0].marks;
+        expect(at(2, false)).toEqual([marks, { starred: true }]);
+        // Right under another answer it is part of that one.
+        expect(at(1, true)).toBeUndefined();
+    });
+
+    it("keeps the cells of an answer together when they move together", () => {
+        const grid = page(
+            [
+                ["1.", "a"],
+                [null, "b"],
+                ["2.", null],
+                [null, null],
+            ],
+            {
+                "1,1": { num: "=" },
+            },
+        );
+        const both = {
+            from: grid,
+            piece: pieceAt(grid, 0, ANS, [{ startRow: 0, endRow: 1, startCol: 1, endCol: 1 }])!,
+        };
+        const rows = planDrop(both, grid, { row: 2, col: ANS, under: false }, ARG);
+        expect(rows.map((row) => row.cells[0].marks)).toEqual([undefined, undefined]);
+    });
+
+    it("carries a number set by hand, wherever it goes", () => {
+        const grid = page(
+            [
+                ["1.", "a"],
+                ["2.", null],
+            ],
+            { "0,1": { num: "2-3" } },
+        );
+        const [row] = planDrop(held(grid, 0), grid, { row: 1, col: ANS, under: false }, ARG);
+        expect(row.cells[0].marks).toBeUndefined();
     });
 });
 

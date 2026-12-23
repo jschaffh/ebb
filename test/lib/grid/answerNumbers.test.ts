@@ -98,6 +98,27 @@ describe("an answer of several cells", () => {
         expect(drawn(BLOCK, { [AC2]: theirs, [BLOCK]: mine })).toBe("1 . . . 2");
     });
 
+    it("takes in a line typed between two cards of a block, which has no name of its own", () => {
+        const mine: Cell[] = [
+            inBlock("Link", "b1", "block"),
+            inBlock("card"),
+            "typed",
+            inBlock("card"),
+            "e",
+        ];
+        expect(drawn(BLOCK, { [AC2]: theirs, [BLOCK]: mine })).toBe("1 . . . 2");
+    });
+
+    it("ends a block at any heading, and at its own last card", () => {
+        const mine: Cell[] = [
+            inBlock("Link", "b1", "block"),
+            ["A hat", { kind: "hat" }],
+            inBlock("card"),
+            "after",
+        ];
+        expect(drawn(BLOCK, { [AC2]: theirs, [BLOCK]: mine })).toBe("1 2 3 4 .");
+    });
+
     it("starts over at the next block, even a copy of the same one", () => {
         const mine: Cell[] = [
             inBlock("Link", "b1", "block"),

@@ -325,6 +325,19 @@ export function applyMeta(
     }
 }
 
+/** Tells the replica what text a write to the grid left in each cell. */
+function recordText(sheetId: string, changes: readonly GridChange[], spacers: number): void {
+    const named: ModelChange[] = [];
+    for (const [row, prop, oldValue, newValue] of changes) {
+        // Nothing can write in the pad, so a change there is a bug rather than
+        // an edit, and an op for it would put a cell no sheet holds on the wire.
+        const at = typeof prop === "number" ? toModelCol(gridCol(prop), spacers) : null;
+        if (at === null) continue;
+        named.push([row, at, oldValue, newValue]);
+    }
+    for (const op of textOpsFromChanges(sheetId, named)) recordOp(op);
+}
+
 /**
  * Puts a partner's cells on the grid without disturbing anything else.
  *
@@ -1065,16 +1078,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             const sid = currentSheetIdRef.current;
             if (sid && isReplicatedSource(source)) {
                 const lead = loadedSpacersRef.current;
-                const named: ModelChange[] = [];
-                for (const [row, prop, oldValue, newValue] of changes as GridChange[]) {
-                    // Nothing can write in the pad, so a change there is a bug
-                    // rather than an edit, and an op for it would put a cell no
-                    // sheet holds on the wire.
-                    const at = typeof prop === "number" ? toModelCol(gridCol(prop), lead) : null;
-                    if (at === null) continue;
-                    named.push([row, at, oldValue, newValue]);
-                }
-                for (const op of textOpsFromChanges(sid, named)) recordOp(op);
+                recordText(sid, changes as GridChange[], lead);
                 // What the clear left behind goes out with the text, so a
                 // partner's grid drops the stale source and arrow too.
                 for (const [row, col] of cleared) {
@@ -1104,6 +1108,28 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             publishWordCount();
         },
         [snapshot, publishWordCount],
+    );
+
+    // A deleted row put back by undo. Handsontable opens the row, lays its marks
+    // on it, and fills it in the source data, so the row alone reaches the hooks
+    // an edit does and what was in it is reported here.
+    const afterSetSourceDataAtCell = useCallback(
+        (changes: unknown, source: unknown) => {
+            const hot = hotRef.current?.hotInstance;
+            const sid = currentSheetIdRef.current;
+            if (!hot || !sid || !isReplicatedSource(source)) return;
+            const lead = loadedSpacersRef.current;
+            const filled = changes as GridChange[];
+            recordText(sid, filled, lead);
+            snapshot();
+            const marked = filled
+                .map(([row, prop]) => ({ row, col: Number(prop) }))
+                .filter(
+                    ({ row, col }) => Object.keys(readMarks(hot, row, gridCol(col))).length > 0,
+                );
+            recordMarks(sid, lead, marked);
+        },
+        [snapshot],
     );
 
     const afterCreateRow = useCallback(
@@ -1676,6 +1702,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     afterRedoStackChange={onRedoStackChange}
                     afterUndo={afterUndo}
                     afterRedo={afterRedo}
+                    afterSetSourceDataAtCell={afterSetSourceDataAtCell}
                     afterCreateRow={afterCreateRow}
                     afterRemoveRow={afterRemoveRow}
                     afterSelectionEnd={afterSelectionEnd}

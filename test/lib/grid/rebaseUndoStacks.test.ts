@@ -81,6 +81,29 @@ describe("rebaseUndoStacks", () => {
         expect(written.filter(([, , v]) => v !== "").map(([r]) => r)).toEqual([5]);
     });
 
+    it("keeps the marks of a deleted row with the row", () => {
+        const bold = { className: "flow-bold" };
+        const action: UndoAction = {
+            actionType: "remove_row",
+            index: 3,
+            removedCellMetas: [
+                [3, 0, bold],
+                [4, 1, bold],
+            ],
+        };
+        const p = plugin([action]);
+
+        rebaseUndoStacks(p, rowChange("insertRow", 0, 2));
+        rebaseUndoStacks(p, rowChange("removeRow", 1, 1));
+
+        expect(p.doneActions[0]).toBe(action);
+        expect(action.index).toBe(4);
+        expect(action.removedCellMetas).toEqual([
+            [4, 0, bold],
+            [5, 1, bold],
+        ]);
+    });
+
     it("shifts a structural effect with its native action", () => {
         const action = changeAt(3);
         const rows: number[] = [];

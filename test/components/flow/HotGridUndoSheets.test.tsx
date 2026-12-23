@@ -177,6 +177,7 @@ describe("undo after turning to another sheet", () => {
         expect(m.column(m.a)[last]).toBe("low");
         m.run("edit.undo");
         expect(m.column(m.a)).toEqual([null, null, null, null, "A0"]);
+        expect(m.drifted()).toEqual([]);
     });
 
     it("passes over the steps of a deleted sheet", async () => {

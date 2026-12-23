@@ -168,9 +168,6 @@ export function finishTurn(hot: Handsontable): void {
     if (newest !== step.action) return;
     if (homes.get(newest)?.sheetId !== getHotContext(hot)?.sheetId) return;
     history[step.way]();
-    // The command that asked was answered before the pane turned, and a row put
-    // back announces no change of its own.
-    getHotContext(hot)?.mutated?.();
     hot.scrollToFocusedCell();
 }
 

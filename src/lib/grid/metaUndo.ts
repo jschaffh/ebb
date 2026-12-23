@@ -355,6 +355,7 @@ export function rebaseUndoStacks(
             const next = rebased[index]!;
             if (next.changes) action.changes = next.changes;
             if (typeof next.index === "number") action.index = next.index;
+            if (next.removedCellMetas) action.removedCellMetas = next.removedCellMetas;
             const meta = rebasedMetas[index];
             const held = snapshots.get(action);
             if (meta && held) {

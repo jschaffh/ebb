@@ -186,9 +186,13 @@ export function sortedSheets(round: FlowRound): FlowSheet[] {
     return round.sheets.slice().sort(compareSheets);
 }
 
-/** First flow (non-CX) sheet id by order, else the first sheet, else null. */
-export function firstFlowSheetId(round: FlowRound): string | null {
-    const sheets = sortedSheets(round);
+/**
+ * First flow (non-CX) sheet id by order, else the first sheet, else null.
+ * `except` names a sheet to pass over, which is how one pane of a split finds
+ * a sheet the other is not already showing.
+ */
+export function firstFlowSheetId(round: FlowRound, except: string | null = null): string | null {
+    const sheets = sortedSheets(round).filter((s) => s.id !== except);
     return (sheets.find((s) => s.kind !== "cx") ?? sheets[0])?.id ?? null;
 }
 

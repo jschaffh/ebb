@@ -540,6 +540,64 @@ describe("split view", () => {
         expect(useFlowStore.getState().splitSheetId).toBe(b);
         expect(useFlowStore.getState().focusedPane).toBe(1);
     });
+
+    /** The round as a partner leaves it once they have deleted `gone`. */
+    function partnerDeletes(...gone: string[]) {
+        const round = useFlowStore.getState().round!;
+        useFlowStore.getState().applyRemoteRound({
+            ...round,
+            sheets: round.sheets.filter((s) => !gone.includes(s.id)),
+        });
+    }
+
+    it("a partner deleting pane 1's sheet moves it to one pane 2 is not showing", () => {
+        const { a, b, c } = threeFlowSheets();
+        useFlowStore.getState().toggleSplit(); // a | b
+        useFlowStore.getState().focusPane(2);
+        partnerDeletes(a);
+        expect(useFlowStore.getState()).toMatchObject({
+            activeSheetId: c,
+            splitSheetId: b,
+            focusedPane: 2,
+        });
+    });
+
+    it("falls back to the CX sheet when the only flow sheet left is pane 2's", () => {
+        const { a, b, c } = threeFlowSheets();
+        useFlowStore.getState().toggleSplit(); // a | b
+        useFlowStore.getState().focusPane(2);
+        const cx = useFlowStore.getState().round!.sheets.find((s) => s.kind === "cx")!.id;
+        partnerDeletes(a, c);
+        expect(useFlowStore.getState()).toMatchObject({
+            activeSheetId: cx,
+            splitSheetId: b,
+            focusedPane: 2,
+        });
+    });
+
+    it("collapses the split onto pane 2's sheet when a partner leaves no other", () => {
+        const { b } = threeFlowSheets();
+        useFlowStore.getState().toggleSplit(); // a | b
+        useFlowStore.getState().focusPane(2);
+        const others = useFlowStore.getState().round!.sheets.filter((s) => s.id !== b);
+        partnerDeletes(...others.map((s) => s.id));
+        expect(useFlowStore.getState()).toMatchObject({
+            activeSheetId: b,
+            splitSheetId: null,
+            focusedPane: 1,
+        });
+    });
+
+    it("a partner deleting pane 2's sheet collapses the split, leaving pane 1 untouched", () => {
+        const { a, b } = threeFlowSheets();
+        useFlowStore.getState().toggleSplit(); // a | b
+        partnerDeletes(b);
+        expect(useFlowStore.getState()).toMatchObject({
+            activeSheetId: a,
+            splitSheetId: null,
+            focusedPane: 1,
+        });
+    });
 });
 
 describe("grid zoom", () => {

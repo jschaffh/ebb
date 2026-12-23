@@ -404,3 +404,163 @@ describe("a partner's change with two panes open", () => {
         expect(left.getSelectedLast()).toEqual([2, 0, 2, 0]);
     });
 });
+
+/** Both panes as the workspace mounts them, each on the sheet the store names. */
+function Panes() {
+    const activeSheetId = useFlowStore((s) => s.activeSheetId);
+    const splitSheetId = useFlowStore((s) => s.splitSheetId);
+    return (
+        <>
+            {activeSheetId && <HotGrid key="pane1" sheetId={activeSheetId} pane={1} />}
+            {splitSheetId && <HotGrid key="pane2" sheetId={splitSheetId} pane={2} />}
+        </>
+    );
+}
+
+/**
+ * Loading a sheet puts the cursor on it, and in a split that is the same
+ * selection that moves the focus. A pane the debater is not in can be handed
+ * another sheet at any moment, by a partner or by a jump, and has to take it
+ * without taking the keyboard.
+ */
+describe("a pane given another sheet while the debater is in the other", () => {
+    let secondId: string;
+    let thirdId: string;
+
+    beforeEach(() => {
+        const [second, third] = ["2.", "3."].map((title, i) =>
+            makeFlowSheet({ title, group: "aff", order: i + 1 }),
+        );
+        second.data = [["case"], ["no harm"]];
+        third.data = [["counterplan"], ["net benefit"]];
+        [secondId, thirdId] = [second.id, third.id];
+        round.sheets.push(second, third);
+        useFlowStore.getState().loadRound(round, { activeSheetId: sheetId });
+    });
+
+    afterEach(() => {
+        useFlowStore.setState({ splitSheetId: null, focusedPane: 1 });
+    });
+
+    async function mountPanes(focused: 1 | 2) {
+        render(<Panes />);
+        await waitFor(() => expect(getActiveHot()?.getDataAtCell(0, 0)).toBe("perm"));
+        const left = getActiveHot()!;
+        act(() => useFlowStore.setState({ splitSheetId: secondId }));
+        await waitFor(() => expect(getActiveHot()?.getDataAtCell(0, 0)).toBe("case"));
+        const right = getActiveHot()!;
+        act(() => useFlowStore.getState().focusPane(focused));
+        const mine = focused === 1 ? left : right;
+        await waitFor(() => expect(mine.isListening()).toBe(true));
+        return { left, right };
+    }
+
+    function land(op: CollabOp) {
+        const t = Date.now() + 5_000;
+        act(() => {
+            applyRemoteDoc(
+                round,
+                applyOp(getReplica()!, op, {
+                    actor: "sam",
+                    clock: createClock("sam", () => t),
+                }),
+            );
+        });
+    }
+
+    it("leaves them typing when a partner deletes its sheet", async () => {
+        const { left, right } = await mountPanes(2);
+        act(() => {
+            right.selectCell(1, 0);
+        });
+        right.getActiveEditor()!.beginEditing();
+        right.getActiveEditor()!.setValue("no harm, and");
+        const typingIn = document.activeElement;
+
+        land({ kind: "removeSheet", sheetId });
+        await waitFor(() => expect(left.getDataAtCell(0, 0)).toBe("counterplan"));
+
+        expect(useFlowStore.getState()).toMatchObject({
+            activeSheetId: thirdId,
+            splitSheetId: secondId,
+            focusedPane: 2,
+        });
+        expect(getActiveHot()).toBe(right);
+        expect(right.isListening()).toBe(true);
+        expect(document.activeElement).toBe(typingIn);
+        expect(right.getActiveEditor()!.isOpened()).toBe(true);
+        expect(right.getActiveEditor()!.getValue()).toBe("no harm, and");
+        expect(right.getSelectedLast()).toEqual([1, 0, 1, 0]);
+    });
+
+    it("lands on the new sheet's own cell when they go to it", async () => {
+        const { left } = await mountPanes(1);
+        act(() => {
+            left.selectCell(1, 1);
+            useFlowStore.getState().focusPane(2);
+        });
+        land({ kind: "removeSheet", sheetId });
+        await waitFor(() => expect(left.getDataAtCell(0, 0)).toBe("counterplan"));
+
+        act(() => useFlowStore.getState().focusPane(1));
+        await waitFor(() => expect(left.isListening()).toBe(true));
+        // Not the row and column the deleted sheet was left on.
+        expect(left.getSelectedLast()).toEqual([0, 0, 0, 0]);
+    });
+
+    it("leaves them where they are when a partner swaps the speaking order", async () => {
+        const { left, right } = await mountPanes(1);
+        act(() => {
+            right.selectCell(1, 0);
+            left.selectCell(1, 1);
+        });
+        const flipped = round.firstSide === "aff" ? "neg" : "aff";
+        land({ kind: "roundField", path: "firstSide", value: flipped });
+        expect(useFlowStore.getState().round!.firstSide).toBe(flipped);
+
+        expect(useFlowStore.getState().focusedPane).toBe(1);
+        expect(getActiveHot()).toBe(left);
+        expect(left.isListening()).toBe(true);
+        expect(left.getSelectedLast()).toEqual([1, 1, 1, 1]);
+    });
+
+    it("keeps them in the pane they jumped from when the two sheets trade places", async () => {
+        const { left, right } = await mountPanes(1);
+        act(() => useFlowStore.getState().setActiveSheet(secondId));
+        await waitFor(() => expect(right.getDataAtCell(0, 0)).toBe("perm"));
+
+        expect(left.getDataAtCell(0, 0)).toBe("case");
+        expect(useFlowStore.getState()).toMatchObject({
+            activeSheetId: secondId,
+            splitSheetId: sheetId,
+            focusedPane: 1,
+        });
+        expect(getActiveHot()).toBe(left);
+        expect(left.isListening()).toBe(true);
+    });
+
+    /**
+     * The pane has no selection to remember its place by while it is out of
+     * focus, so the place it keeps in the meantime is what a sheet it is
+     * moved off again has to be remembered at.
+     */
+    it("remembers a place a partner moved while the pane was out of focus", async () => {
+        const { left, right } = await mountPanes(2);
+        act(() => {
+            left.selectCell(1, 0);
+            useFlowStore.getState().focusPane(2);
+        });
+        land({ kind: "insertCell", sheetId, col: 0, row: 0 });
+
+        // The second pane takes the first one's sheet and hands it back.
+        act(() => useFlowStore.getState().setActiveSheet(sheetId));
+        await waitFor(() => expect(left.getDataAtCell(0, 0)).toBe("case"));
+        act(() => useFlowStore.getState().setActiveSheet(secondId));
+        await waitFor(() => expect(left.getDataAtCell(2, 0)).toBe("cap bad"));
+        expect(getActiveHot()).toBe(right);
+
+        act(() => useFlowStore.getState().focusPane(1));
+        await waitFor(() => expect(left.isListening()).toBe(true));
+        expect(left.getSelectedLast()).toEqual([2, 0, 2, 0]);
+    });
+});

@@ -17,6 +17,10 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
 
 ### Fixed
 
+- **Alt shortcuts no longer open the cell under them.** Alt+[, Alt+], Alt+H,
+  Alt+L and Alt+\ each opened the selected cell for editing as well as doing
+  their own job. With append mode off that editor was empty, so moving to
+  another cell erased the text of the one before it.
 - **A flow keeps saving after a cell is sent to CardMirror.** Sending a cell,
   or pushing a new line into a document, linked it in a way the flow file
   refused, so nothing in that flow was saved from then on, not even its

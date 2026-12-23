@@ -1438,13 +1438,14 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             // the grid. With no Ctrl/Meta modifier Handsontable "fast edits" the
             // selected cell - opening an empty editor whose later commit wipes the
             // cell (e.g. Alt+\ split-toggle, or the bare [ ] ? sheet keys). Run the
-            // command here and stop the grid touching the cell; stopImmediate keeps
-            // useKeymap from firing it a second time. Ctrl/Meta chords never
-            // fast-edit, so the window keymap owns them, arrows aside.
+            // command here and stop the grid touching the cell: false is what
+            // stops the grid, and stopImmediate keeps useKeymap from firing it a
+            // second time. Ctrl/Meta chords never fast-edit, so the window keymap
+            // owns them, arrows aside.
             if (!e.metaKey && !e.ctrlKey && runBoundCommand(e)) {
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                return;
+                return false;
             }
 
             // A cell a peer holds refuses the keystroke and says who has it.

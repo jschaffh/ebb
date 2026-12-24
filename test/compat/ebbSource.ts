@@ -47,7 +47,9 @@ function inThisClone(): boolean {
  * same release in would believe it.
  */
 function fetchInto(repo: string): Env {
-    const env = { GIT_DIR: repo };
+    // A work tree as well, which a bare repository has none of and which
+    // `read-tree` will not run without.
+    const env = { GIT_DIR: repo, GIT_WORK_TREE: ROOT };
     try {
         git(["init", "--quiet", "--bare", repo]);
         git(["fetch", "--quiet", "--no-tags", "--depth=1", UPSTREAM, commit], env);

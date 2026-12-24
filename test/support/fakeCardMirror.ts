@@ -38,7 +38,7 @@ export type Trouble =
     | "silent"
     | "busy";
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-z]{4}){3}-[0-9a-z]{12}$/i;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export class FakeCardMirror implements LiveDocPort {
     doc: SpeechDoc = { id: "d1", title: "Speech 2NC 12-23 1-05PM.cmir", locked: false };
@@ -165,6 +165,13 @@ export class FakeCardMirror implements LiveDocPort {
         return this.lines.map(({ kind, text }) => `${kind}: ${text}`);
     }
 
+    /** Notes that ebb is told what the doc is now, and by which number. */
+    private tell(): number {
+        const digest = this.digest();
+        if (this.told?.digest !== digest) this.told = { rev: ++this.rev, digest };
+        return this.told.rev;
+    }
+
     private digest(): string {
         return JSON.stringify([this.doc, this.lines]);
     }
@@ -178,20 +185,21 @@ export class FakeCardMirror implements LiveDocPort {
         return { ok: true, run: this.runs };
     }
 
-    async watch(rev: number | null): Promise<Watched> {
+    async watch(rev: number | null, hold = 20_000): Promise<Watched> {
         this.calls.watch++;
-        const until = Date.now() + 20_000;
+        const until = Date.now() + hold;
+        // A call goes with the run it was made to, though another has started since.
+        const { runs } = this;
+        const isCutOff = () => !this.running || this.runs !== runs;
         for (;;) {
-            if (!this.running) return { ok: false, problem: "closed" };
+            if (isCutOff()) return { ok: false, problem: "closed" };
             const fresh = rev === null || rev !== this.told?.rev;
             if (this.marked && (fresh || this.told?.digest !== this.digest())) {
                 // It is described once it has been still.
                 await new Promise((resolve) => setTimeout(resolve, 250));
-                if (!this.running) return { ok: false, problem: "closed" };
+                if (isCutOff()) return { ok: false, problem: "closed" };
                 if (!this.marked) continue;
-                const digest = this.digest();
-                if (this.told?.digest !== digest) this.told = { rev: ++this.rev, digest };
-                const { rev: now } = this.told;
+                const now = this.tell();
                 return { ok: true, rev: now, doc: { ...this.doc }, lines: this.list() };
             }
             if (Date.now() >= until) {
@@ -220,8 +228,10 @@ export class FakeCardMirror implements LiveDocPort {
         this.calls.apply++;
         const trouble = this.trouble();
         const lost: Applied = { ok: false, refused: null, problem: "no-answer" };
+        const { runs } = this;
         await new Promise((resolve) => setTimeout(resolve, trouble ? 200 : 20));
-        if (!this.running) return { ok: false, refused: null, problem: "closed" };
+        if (!this.running || this.runs !== runs)
+            return { ok: false, refused: null, problem: "closed" };
         if (trouble === "timeout" || trouble === "busy") return lost;
         const known = this.seen.get(call);
         const answer = known ?? this.run(doc, structuredClone(changes), undo, trouble === "refuse");
@@ -256,7 +266,11 @@ export class FakeCardMirror implements LiveDocPort {
         this.applied.push({ changes, undo });
         this.stir();
         const listed = new Map(this.list().map((line) => [line.id, line]));
-        return { ok: true, made: made.map((ids) => ids.map((id) => listed.get(id)!)) };
+        return {
+            ok: true,
+            made: made.map((ids) => ids.map((id) => listed.get(id)!)),
+            rev: this.tell(),
+        };
     }
 
     /** One change, or why it cannot be made. */

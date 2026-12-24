@@ -106,10 +106,11 @@ describe("changing the doc", () => {
     const changes = [{ do: "remove", id: "a", stamp: "1f0c" }] as const;
 
     it("sends the whole list under one name, and answers with what went in", async () => {
-        invoke.mockResolvedValue({ ok: true, made: [[LINE], []] });
+        invoke.mockResolvedValue({ ok: true, rev: 8, made: [[LINE], []] });
         expect(await liveDoc.apply("d1", "c1", changes, true)).toEqual({
             ok: true,
             made: [[LINE], []],
+            rev: 8,
         });
         expect(invoke).toHaveBeenCalledWith("cardmirror_live", {
             route: "apply",

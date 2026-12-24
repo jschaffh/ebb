@@ -18,7 +18,10 @@ export function shellOver(fake: FakeCardMirror) {
             return { ok: false, error: "no-route" };
         }
         if (route === "watch") {
-            const watched = await fake.watch((body.rev as number | undefined) ?? null);
+            const watched = await fake.watch(
+                (body.rev as number | undefined) ?? null,
+                body.wait as number,
+            );
             if (!watched.ok) {
                 if (watched.problem === "closed") throw "not-running";
                 return { ok: false, error: "no-speech-doc" };

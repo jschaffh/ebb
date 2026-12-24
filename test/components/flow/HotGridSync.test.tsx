@@ -187,6 +187,7 @@ describe("a mounted flow and a speech doc edited at once", () => {
                 act(() => chaos.answer(sync));
             }
             fake.trouble = () => null;
+            act(() => chaos.paste());
             for (let i = 0; i < 12; i++) {
                 await pass(5_000);
                 if (!useSpeechSync.getState().question) break;

@@ -8,6 +8,7 @@ import { useFlowStore } from "@/lib/store/useFlowStore";
 import { useSpeechSync } from "@/lib/store/useSpeechSync";
 
 import { FakeCardMirror, type FakeLine, type Trouble } from "../../support/fakeCardMirror";
+import { everySeed } from "../../support/seeds";
 import { randomFrom } from "../../support/speechDoc";
 import { diceFrom } from "../../support/speechFlow";
 import { Chaos, expectSame } from "../../support/syncChaos";
@@ -54,6 +55,7 @@ async function finish(
     { fake, chaos }: { fake: FakeCardMirror; chaos: Chaos },
 ) {
     fake.trouble = () => null;
+    chaos.paste();
     for (let i = 0; i < 12; i++) {
         await settle(5_000);
         if (!useSpeechSync.getState().question) break;
@@ -64,7 +66,7 @@ async function finish(
 
 describe("both sides edited at once", () => {
     it("end up the same, with no line lost or doubled", async () => {
-        for (let seed = FROM; seed < FROM + SEEDS; seed++) {
+        await everySeed(FROM, SEEDS, async (seed) => {
             const { dice, fake, chaos, sync } = begin(seed);
             await settle(dice.upTo(2_000));
             for (let step = 0; step < 14; step++) {
@@ -86,13 +88,13 @@ describe("both sides edited at once", () => {
             const more = JSON.stringify(fake.applied.slice(sent), null, 1);
             expect(fake.applied.length, `seed ${seed} ${more} ${chaos.log.join("\n")}`).toBe(sent);
             sync.stop();
-        }
+        });
     });
 });
 
 describe("either app quitting in the middle", () => {
     it("loses nothing that was saved and doubles nothing", async () => {
-        for (let seed = FROM; seed < FROM + SEEDS; seed++) {
+        await everySeed(FROM, SEEDS, async (seed) => {
             const { dice, fake, chaos, sync: first } = begin(seed);
             let sync = first;
             await settle(dice.upTo(4_000));
@@ -125,6 +127,7 @@ describe("either app quitting in the middle", () => {
                     }
                     forget(since);
                     useFlowStore.getState().loadRound(saved);
+                    chaos.unnamed();
                     ({ sync } = startSync(fake));
                 } else {
                     chaos.log.push("CardMirror crashes");
@@ -132,12 +135,13 @@ describe("either app quitting in the middle", () => {
                     await settle(dice.upTo(5_000));
                     forget(since);
                     fake.restart(lines);
+                    chaos.crashed();
                 }
             }
             await finish(sync, { fake, chaos });
             expect(useSpeechSync.getState().status.state, `seed ${seed}`).toBe("synced");
             expectSame(chaos, fake, `seed ${seed}`);
             sync.stop();
-        }
+        });
     });
 });

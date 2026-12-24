@@ -66,6 +66,12 @@ export interface FlowEdit {
     taken: Readonly<Record<string, TakenOff>>;
     /** Whether somebody has an editor open on a cell of the speech's column. */
     editing: readonly Cell[];
+    /**
+     * Whether partners have the flow too. One can be typing in any cell there is,
+     * and it is not known here until later, so what lands gets a cell nobody has
+     * ever seen, and the ones there are keep what they have.
+     */
+    shared?: boolean;
 }
 
 export interface FlowEdited {
@@ -91,6 +97,9 @@ class Page {
     readonly ops: CollabOp[] = [];
     private readonly editing: readonly Followed[];
     private readonly followed: Followed[];
+    /** The rows opened here, and the first one past all the page had. */
+    private opened: Followed[] = [];
+    private readonly end: Followed;
     private read: { numbers: SpeechNumbers | null } | null = null;
     blocked = false;
 
@@ -102,9 +111,11 @@ class Page {
         readonly asks: GridCol | null,
         private readonly readNumbers: () => SpeechNumbers | null,
         editing: readonly number[],
+        readonly shared: boolean,
     ) {
         this.editing = editing.map((row) => ({ row }));
-        this.followed = [...this.editing];
+        this.end = { row: grid.countRows() };
+        this.followed = [...this.editing, this.end];
     }
 
     /** The numbers of the column as it is now. */
@@ -160,18 +171,55 @@ class Page {
     open(row: number): void {
         this.grid.growTo(Math.max(this.grid.countRows(), row) + 1);
         this.grid.apply(openRows(this.grid, row, 1));
-        this.ops.push({ kind: "insertRow", sheetId: this.id, row });
+        this.ops.push({ kind: "insertRow", sheetId: this.id, row, exact: true });
         for (const at of this.followed) if (at.row >= row) at.row++;
+        this.opened.push(this.follow(row));
         this.read = null;
     }
 
-    /** Closes a row nothing is left on, unless somebody is typing on it. */
+    /** Whether the cells of a row are new, so that nobody else can have written in one. */
+    isNew(row: number): boolean {
+        return !this.shared || row >= this.end.row || this.opened.some((at) => at.row === row);
+    }
+
+    /**
+     * Makes a new cell on a row of this column, and moves the one there down onto a
+     * row opened for it. The cell itself moves and not only its words, so what a
+     * partner is writing in it stays in it.
+     */
+    insertAt(row: number): void {
+        this.open(row + 1);
+        // In this column that row is for the cell that was here, which is not new.
+        this.opened.pop();
+        const { text, marks } = this.at(row);
+        const at = { sheetId: this.id, col: this.col };
+        // The row that was opened has a cell in this column that is one too many.
+        this.ops.push(
+            { kind: "insertCell", ...at, row, exact: true },
+            { kind: "removeCell", ...at, row: row + 2 },
+        );
+        this.grid.apply([
+            [row, this.col, null],
+            [row + 1, this.col, text || null],
+        ]);
+        writeMarks(this.grid, row, this.col, {});
+        writeMarks(this.grid, row + 1, this.col, marks);
+        for (const followed of this.followed) if (followed.row === row) followed.row++;
+        this.opened.push(this.follow(row));
+        this.read = null;
+    }
+
+    /**
+     * Closes a row nothing is left on, unless somebody is typing on it, or could be
+     * without it being known here.
+     */
     close(row: number): void {
-        if (this.isEdited(row)) return;
+        if (this.isEdited(row) || !this.isNew(row)) return;
         const { changes, closed } = closeEmptyRows(this.grid, [row]);
         if (closed.length === 0) return;
         this.grid.apply(changes);
         this.ops.push({ kind: "removeRow", sheetId: this.id, row });
+        this.opened = this.opened.filter((at) => at.row !== row);
         for (const at of this.followed) if (at.row > row) at.row--;
         this.read = null;
     }
@@ -198,8 +246,9 @@ class Page {
     /** A row for a line right under `row`, still beside the same argument. */
     roomUnder(row: number): number {
         const below = row + 1;
-        if (this.isFree(below) && !this.starts(below)) this.grid.growTo(below + 1);
-        else this.open(below);
+        if (this.isFree(below) && !this.starts(below) && this.isNew(below)) {
+            this.grid.growTo(below + 1);
+        } else this.open(below);
         return below;
     }
 }
@@ -242,6 +291,7 @@ export function editFlow(edit: FlowEdit): FlowEdited {
             asks === null ? null : gridCol(asks),
             () => numbersIn(round, sheet, speechId, settings.numbers, gridCells(grid, 0)),
             edit.editing.filter((cell) => cell.sheetId === sheetId).map(({ row }) => row),
+            edit.shared ?? false,
         );
         pages.set(sheetId, page);
         return page;
@@ -371,7 +421,10 @@ export function editFlow(edit: FlowEdit): FlowEdited {
         }
         if (above >= argument) return page.roomUnder(above);
         let row = argument;
-        if (page.isFree(row) && blockAcross(page.grid, row + 1, page.col) === null) return row;
+        if (page.isFree(row) && blockAcross(page.grid, row + 1, page.col) === null) {
+            if (!page.isNew(row)) page.insertAt(row);
+            return row;
+        }
         for (;;) {
             // A block is one answer from its first cell to its last.
             if (blockAcross(page.grid, row + 1, page.col) !== null) row++;
@@ -395,22 +448,24 @@ export function editFlow(edit: FlowEdit): FlowEdited {
             // It takes the first one's place beside the argument.
             const content = page.at(first);
             const rest = bare(page, content);
-            const below = page.roomUnder(first);
+            const below = page.shared ? first + 1 : page.roomUnder(first);
+            if (page.shared) page.insertAt(first);
             page.write(below, { text: rest.text, marks: { ...rest.marks, num: "=" } });
-            page.write(first, { text: "", marks: {} });
+            if (!page.shared) page.write(first, { text: "", marks: {} });
             waiting = content;
             return first;
         }
         if (first === undefined) {
             // The row their first argument is on is for the answer to it.
-            if (page.isFree(0) && !(numbered && page.starts(0))) {
+            if (page.isFree(0) && page.isNew(0) && !(numbered && page.starts(0))) {
                 page.grid.growTo(1);
                 return 0;
             }
             page.open(0);
             return 0;
         }
-        if (first > 0 && page.isFree(first - 1) && !numbered) return first - 1;
+        const over = first - 1;
+        if (over >= 0 && page.isFree(over) && page.isNew(over) && !numbered) return over;
         page.open(first);
         return first;
     };

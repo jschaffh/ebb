@@ -70,7 +70,11 @@ export type Refusal =
     | "bad-request";
 
 export type Applied =
-    | { ok: true; made: DocLine[][] }
+    /**
+     * What each change put in, and what the doc is at now: a list that comes with the
+     * same `rev` has only these changes in it since the one before.
+     */
+    | { ok: true; made: DocLine[][]; rev: number | null }
     | { ok: false; refused: Refusal; at?: number }
     /** It may or may not have happened. The same call asked again says which. */
     | { ok: false; refused: null; problem: LiveProblem };
@@ -78,8 +82,11 @@ export type Applied =
 export interface LiveDocPort {
     /** Which run of CardMirror this is, if it is one that can sync. */
     hello(): Promise<{ ok: true; run: number } | Failed>;
-    /** Waits for the doc to differ from what was told at `rev`, or says all of it for null. */
-    watch(rev: number | null): Promise<Watched>;
+    /**
+     * Waits for the doc to differ from what was told at `rev`, or says all of it for
+     * null. `hold` is how long CardMirror is to wait, where that is not the usual.
+     */
+    watch(rev: number | null, hold?: number): Promise<Watched>;
     /** `call` names the request, so that sending it twice does it once. */
     apply(
         doc: string,
@@ -167,8 +174,8 @@ export const liveDoc: LiveDocPort = {
         return { ok: true, run: typeof run === "number" ? run : 0 };
     },
 
-    async watch(rev) {
-        const asked = await ask("watch", { ...(rev !== null && { rev }), wait: HOLD_MS });
+    async watch(rev, hold = HOLD_MS) {
+        const asked = await ask("watch", { ...(rev !== null && { rev }), wait: hold });
         if (!asked.ok) return asked;
         const { answer } = asked;
         if (answer.error === "no-speech-doc") return { ok: false, problem: "no-doc" };
@@ -192,7 +199,7 @@ export const liveDoc: LiveDocPort = {
         const { answer } = asked;
         const made = Array.isArray(answer.made) ? answer.made.map(linesOf) : null;
         if (answer.ok === true && made?.every((lines) => lines !== null)) {
-            return { ok: true, made };
+            return { ok: true, made, rev: typeof answer.rev === "number" ? answer.rev : null };
         }
         const error = String(answer.error);
         if (answer.ok !== true && Object.hasOwn(REFUSALS, error)) {

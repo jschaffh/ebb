@@ -25,6 +25,7 @@ export class CoEdited {
     private nodes = new Map<string, Node>();
     private count = 0;
     private made = 0;
+    private healed = 0;
     /** Told when this computer changed the doc. */
     onChange: () => void = () => {};
 
@@ -118,8 +119,28 @@ export class CoEdited {
                 Object.assign(mine, { dead: node.dead, died: node.died });
             }
         }
+        this.tellApart();
         const after = this.alive().map(([key, { line }]) => ({ ...line, key }));
         this.fake.takeIn(before, after);
+    }
+
+    /**
+     * Gives every line after the first with one id a new one. Only one computer does
+     * it, so that the two do not each give the same line another.
+     */
+    private tellApart(): void {
+        if (this.who !== "a") return;
+        const seen = new Set<string>();
+        let healed = false;
+        for (const [key, node] of this.alive()) {
+            if (seen.has(node.line.id)) {
+                const id = `dddddddd-0000-4000-8000-${(this.healed++).toString(16).padStart(12, "0")}`;
+                Object.assign(node, { line: { ...node.line, id, key }, said: this.now() });
+                healed = true;
+            }
+            seen.add(node.line.id);
+        }
+        if (healed) this.onChange();
     }
 }
 

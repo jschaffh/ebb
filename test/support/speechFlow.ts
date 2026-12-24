@@ -3,16 +3,20 @@
 import { projectDoc, seedDoc } from "@/lib/collab/doc";
 import { applyOp, type CollabOp } from "@/lib/collab/ops";
 import { createClock } from "@/lib/collab/stamp";
+import type { CollabDoc } from "@/lib/collab/types";
 import type { CellMeta, FlowRound } from "@/lib/model/flow";
 
 import { roundOf } from "./speechRound";
 
-export function withOps(round: FlowRound, ops: readonly CollabOp[]): FlowRound {
+export function replicaWith(round: FlowRound, ops: readonly CollabOp[]): CollabDoc {
     let doc = seedDoc(round);
     const context = { actor: "me", clock: createClock("me") };
     for (const op of ops) doc = applyOp(doc, op, context);
-    return projectDoc(doc, round);
+    return doc;
 }
+
+export const withOps = (round: FlowRound, ops: readonly CollabOp[]): FlowRound =>
+    projectDoc(replicaWith(round, ops), round);
 
 /** The words cells are made of. A break between two is as likely as a space. */
 const WORDS = ["link", "turn", "no", "impact", "perm", "solves", "case", "Smith", "2AC"];

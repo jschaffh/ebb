@@ -6,10 +6,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Trouble } from "../../support/fakeCardMirror";
+import { everySeed } from "../../support/seeds";
 import { randomFrom } from "../../support/speechDoc";
 import { diceFrom } from "../../support/speechFlow";
 import { roundOf } from "../../support/speechRound";
-import { expectSame, flowCells } from "../../support/syncChaos";
+import { expectSame, flowCells, together, tokensIn } from "../../support/syncChaos";
 import { pairOf } from "../../support/twoComputers";
 
 const FROM = Number(process.env.FROM ?? 0);
@@ -46,12 +47,15 @@ async function work(seed: number): Promise<void> {
     const pair = await pairOf(roundOf(page("A"), page("B")), dice);
     const { a, b } = pair;
     const both = [a, b];
+    b.chaos.written = a.chaos.written;
+    a.chaos.partner = { ...b.desk, fake: b.fake };
+    b.chaos.partner = { ...a.desk, fake: a.fake };
     const trouble = () =>
         dice.chance(0.2) ? dice.pick<Trouble>(["refuse", "timeout", "silent", "busy"]) : null;
     const log: string[] = [];
     for (const { fake, chaos, name } of both) {
         fake.trouble = trouble;
-        chaos.cards = true;
+        chaos.files = true;
         chaos.log.push = (...lines) => log.push(...lines.map((l) => `${name}: ${l}`));
     }
     const [early, late] = dice.chance(0.5) ? [a, b] : [b, a];
@@ -80,6 +84,7 @@ async function work(seed: number): Promise<void> {
     pair.mendDoc();
     for (const one of both) {
         one.fake.trouble = () => null;
+        one.chaos.paste();
         if (!one.sync) one.start();
     }
     for (let i = 0; i < 12; i++) {
@@ -97,11 +102,15 @@ async function work(seed: number): Promise<void> {
         flowCells(desk).map(({ sheetId, row, id, text }) => [sheetId, row, id, text]),
     );
     expect(cells[0], said).toEqual(cells[1]);
-    const chaos = {
+    // Kept both, and said so.
+    for (const text of both.flatMap(({ toasts }) => toasts)) {
+        if (!text.includes("is in the doc twice")) continue;
+        for (const token of tokensIn(text)) a.chaos.twice.add(token);
+    }
+    const chaos = together(
         log,
-        deleted: new Set([...a.chaos.deleted, ...b.chaos.deleted]),
-        twice: new Set([...a.chaos.twice, ...b.chaos.twice]),
-    };
+        both.map((one) => one.chaos),
+    );
     for (const { fake, desk } of both) expectSame(chaos, fake, why, desk);
     for (const one of both) one.stop();
     await pass(30_000);
@@ -109,17 +118,6 @@ async function work(seed: number): Promise<void> {
 
 describe("a flow and a speech doc shared by two", () => {
     it("end up the same on both, with no line lost or doubled", async () => {
-        // A long run says which of all its seeds fail, and a short one stops at the first.
-        const failed: string[] = [];
-        for (let seed = FROM; seed < FROM + SEEDS; seed++) {
-            try {
-                await work(seed);
-            } catch (error) {
-                if (SEEDS < 100) throw error;
-                failed.push(`seed ${seed}: ${String(error).split("\n")[0]}`);
-                vi.clearAllTimers();
-            }
-        }
-        expect(failed).toEqual([]);
+        await everySeed(FROM, SEEDS, work);
     });
 });

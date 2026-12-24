@@ -495,28 +495,70 @@ describe("when both sides change", () => {
         expect(toast).toHaveBeenCalledTimes(1);
     });
 
-    it("says where a card's text is when an undo here can bring back only its tag", async () => {
-        const { fake, idOf } = await synced();
+    /** A synced speech with a card in it that was written in the doc. */
+    async function withCard() {
+        const syncing = await synced();
         const card = line("00000000-0000-4000-8000-0000000000aa", "Made there", {
             kind: "tag",
             body: "only copy",
         });
-        fake.edit((lines) => [...lines, card]);
+        syncing.fake.edit((lines) => [...lines, card]);
         await settle();
         const row = rowOf("DA", "Made there");
-        const marks = marksAt("DA", row);
+        return { ...syncing, id: card.id, row, marks: marksAt("DA", row) };
+    }
+
+    it("never deletes a card whose text is only in the doc without being asked to", async () => {
+        const { fake, id, row, marks } = await withCard();
         write("DA", row, null);
+        await settle();
+        expect(fake.at(id).body).toBe("only copy");
+        expect(toast).toHaveBeenLastCalledWith(
+            '"Made there" is still in the speech doc.',
+            expect.anything(),
+        );
+        // Undone here, it is on both again with nothing lost.
+        write("DA", row, "Made there", marks);
+        await settle();
+        expect(fake.at(id).body).toBe("only copy");
+        expect(fake.texts().filter((text) => text.includes("Made there"))).toHaveLength(1);
+        expect(column("DA")).toContain("Made there");
+    });
+
+    it("deletes it there too when told to, and says how to get its text back", async () => {
+        const { fake, idOf, id, row, marks } = await withCard();
+        write("DA", row, null);
+        await settle();
+        const { action } = toast.mock.lastCall![1] as { action: { onClick: () => void } };
+        action.onClick();
         await settle();
         expect(() => idOf("Made there")).toThrow();
         write("DA", row, "Made there", marks);
         await settle();
-        expect(fake.at(card.id).body).toBeUndefined();
+        expect(fake.at(id).body).toBeUndefined();
         expect(toast).toHaveBeenCalledWith(expect.stringContaining("Undo in CardMirror"));
         fake.undo();
         fake.undo();
         await settle();
-        expect(fake.at(card.id).body).toBe("only copy");
+        expect(fake.at(id).body).toBe("only copy");
         expect(column("DA")).toContain("Made there");
+    });
+
+    it("has a card cut here and pasted beside another argument move with its text", async () => {
+        const { fake, id, row, marks } = await withCard();
+        write("DA", row, null);
+        await settle();
+        const { id: _id, num: _num, ...pasted } = marks;
+        write("DA", rowOf("DA", "Signal, not intent") + 1, null);
+        doOps([{ kind: "insertRow", sheetId: "DA", row: 1 }]);
+        write("DA", 1, "Made there", pasted);
+        await settle();
+        expect(fake.at(id).body).toBe("only copy");
+        expect(marksAt("DA", 1).id).toBe(id);
+        const texts = fake.texts();
+        expect(texts.indexOf("tag: Made there")).toBe(
+            texts.indexOf("analytic: Signal, not intent") + 1,
+        );
     });
 });
 

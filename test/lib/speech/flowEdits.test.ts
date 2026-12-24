@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { seedDoc } from "@/lib/collab/doc";
+import type { CollabOp } from "@/lib/collab/ops";
 import type { FlowRound } from "@/lib/model/flow";
 import { editFlow, type Cell } from "@/lib/speech/flowEdits";
 import { mergeSpeech } from "@/lib/speech/mergeSpeech";
@@ -8,8 +10,17 @@ import { speechLines, type SpeechLine, type SpeechSettings } from "@/lib/speech/
 import type { TakenOff } from "@/lib/speech/syncMemory";
 
 import { asDoc, randomFrom, typed } from "../../support/speechDoc";
-import { diceFrom, phrase, randomRound, withOps, type Dice } from "../../support/speechFlow";
+import {
+    diceFrom,
+    phrase,
+    randomRound,
+    replicaWith,
+    withOps,
+    type Dice,
+} from "../../support/speechFlow";
 import { roundOf, settingsFor, TYPED } from "../../support/speechRound";
+
+vi.setConfig({ testTimeout: 60_000 });
 
 const cellsOf = (lines: readonly SpeechLine[]) =>
     lines
@@ -34,7 +45,13 @@ function follow(
         settings = settingsFor(round),
         taken = {},
         editing = [],
-    }: { settings?: SpeechSettings; taken?: Record<string, TakenOff>; editing?: Cell[] } = {},
+        shared = false,
+    }: {
+        settings?: SpeechSettings;
+        taken?: Record<string, TakenOff>;
+        editing?: Cell[];
+        shared?: boolean;
+    } = {},
 ): Synced {
     const base = speechLines(round, "block", settings, []);
     const doc = change(asDoc(base));
@@ -50,13 +67,33 @@ function follow(
         cites: new Map(),
         taken,
         editing,
+        shared,
     });
     const gone = new Set(
         base.filter(({ id, role }) => role && !merged.some((l) => l.id === id)).map((l) => l.id),
     );
     const next = withOps(round, edited.ops);
     const lines = speechLines(next, "block", { ...settings, gone }, merged);
+    if (shared) expectOnlyNewCells(round, edited.ops);
     return { round: next, lines, merged, taken: edited.taken, blocked: edited.blocked };
+}
+
+/**
+ * That nothing was put in a cell a partner could be writing in: every cell the flow
+ * had is still there, and says what it did, or nothing, or has its own line reworded.
+ */
+function expectOnlyNewCells(round: FlowRound, ops: readonly CollabOp[]): void {
+    const before = seedDoc(round);
+    const after = replicaWith(round, ops);
+    for (const [sheetId, sheet] of Object.entries(before.sheets)) {
+        for (const [key, was] of Object.entries(sheet.cells)) {
+            const now = after.sheets[sheetId].cells[key];
+            expect(now.deleted, `${key} is there`).toBeNull();
+            if (now.text === null || now.text === was.text) continue;
+            expect(was.text, `${key} was blank`).not.toBeNull();
+            expect(now.meta.id, `${key} is another line`).toBe(was.meta.id);
+        }
+    }
 }
 
 const off = (rows: string) => roundOf({ title: "DA", group: "neg", rows });
@@ -211,9 +248,11 @@ function shuffle(dice: Dice, doc: DocLine[], made: () => string): void {
 }
 
 describe.each([
-    ["drawn", false],
-    ["typed", true],
-])("anything done to the doc, with numbers %s", (_, isTyped) => {
+    ["drawn", false, false],
+    ["typed", true, false],
+    ["drawn, on a flow partners have too", false, true],
+    ["typed, on a flow partners have too", true, true],
+])("anything done to the doc, with numbers %s", (_, isTyped, shared) => {
     it("is what the flow says after, and no other speech loses a cell or its place", () => {
         for (let seed = FROM; seed < FROM + SEEDS; seed++) {
             const dice = diceFrom(randomFrom(seed));
@@ -232,7 +271,7 @@ describe.each([
                     }
                     return doc;
                 },
-                { settings },
+                { settings, shared },
             );
             // A number typed in the doc would be read as the answer's on the flow.
             const said = (all: SpeechLine[]) =>

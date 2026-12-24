@@ -37,7 +37,8 @@ export interface Partner {
 }
 
 interface Peer extends Partner {
-    since: number;
+    /** When they were first told of a doc, which is what an answer is owed for. */
+    since: number | null;
     word: SyncWord | null;
     /** Where they came in the order of who asked, by the doc they asked about. */
     asked: { doc: string; turn: number } | null;
@@ -53,8 +54,8 @@ export interface SharedLink {
 }
 
 /**
- * How long a partner's ebb has to say anything before it is taken for one that
- * cannot sync, since one that can speaks as soon as it is connected.
+ * How long a partner's ebb has to answer before it is taken for one that cannot
+ * sync, since one that can answers as soon as it hears.
  */
 const OLD_MS = 10_000;
 
@@ -103,7 +104,7 @@ export class Sharing {
             else {
                 this.peers.set(partner.id, {
                     ...partner,
-                    since: Date.now(),
+                    since: null,
                     word: null,
                     asked: null,
                     told: "",
@@ -117,7 +118,7 @@ export class Sharing {
     met(id: string): void {
         const peer = this.peers.get(id);
         if (!peer) return;
-        Object.assign(peer, { since: Date.now(), word: null, asked: null, told: "" });
+        Object.assign(peer, { since: null, word: null, asked: null, told: "" });
         this.changed();
     }
 
@@ -133,6 +134,12 @@ export class Sharing {
     }
 
     // --- This computer ----------------------------------------------------------------
+
+    /** Whether the flow is one that others write on too, connected now or not. */
+    isFlowShared(): boolean {
+        const roundId = this.link?.roundId ?? this.roundId;
+        return Boolean(roundId && (this.link || this.shared() || isGuest(roundId)));
+    }
 
     /** Says which shared doc this computer could sync, or none, and what is decided about it. */
     ask(doc: string | null, decided?: Decided): void {
@@ -157,7 +164,7 @@ export class Sharing {
 
     turn(doc: string | undefined): Turn {
         const roundId = this.link?.roundId ?? this.roundId;
-        if (!doc || !roundId || !(this.link || this.shared() || isGuest(roundId))) {
+        if (!doc || !roundId || !this.isFlowShared()) {
             return { is: "mine", shared: false };
         }
         if (this.hosts(roundId)) {
@@ -174,7 +181,7 @@ export class Sharing {
         }
         if (peers.length === 0 || peers.some(({ word }) => word)) return { is: "lost" };
         // Nobody here can sync but this computer, however long they have had to say so.
-        const quiet = peers.every(({ since }) => Date.now() - since >= OLD_MS);
+        const quiet = peers.every(({ since }) => since !== null && Date.now() - since >= OLD_MS);
         return quiet ? { is: "mine", shared: false } : { is: "waiting" };
     }
 
@@ -233,10 +240,13 @@ export class Sharing {
     private changed(): void {
         if (this.link) {
             for (const peer of this.peers.values()) {
+                // With neither side syncing anything there is nothing to say.
+                if (!this.doc && !peer.word?.doc && peer.told === "") continue;
                 const word = this.wordFor(peer);
                 const said = JSON.stringify(word);
                 if (said === peer.told) continue;
                 peer.told = said;
+                if (this.doc) peer.since ??= Date.now();
                 this.link.send(peer.id, word);
             }
         }
@@ -251,7 +261,7 @@ export class Sharing {
         if (!this.doc || this.turn(this.doc).is !== "waiting") return;
         const quiet = [...this.peers.values()].filter(({ word }) => !word);
         if (quiet.length === 0) return;
-        const last = Math.max(...quiet.map(({ since }) => since));
+        const last = Math.max(...quiet.map(({ since }) => since ?? Date.now()));
         this.timer = setTimeout(
             () => {
                 this.timer = null;

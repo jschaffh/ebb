@@ -13,10 +13,12 @@ import type { CollabOp } from "@/lib/collab/ops";
 import { sortedSheets, type FlowRound } from "@/lib/model/flow";
 
 import { kindOf, labelled, oneLine, textInDoc } from "./cellLine";
-import { headingKey, madeFor, newCellId, uuidFrom } from "./lineIds";
+import { headingKey, madeFor, newCellId, numberIn, uuidFrom } from "./lineIds";
 import type { DocLine } from "./readDoc";
 import { cellsOn, type CellLine, type SpeechLine, type SpeechSettings } from "./speechLines";
 import { columnOf } from "./speechNumbers";
+import type { Vanished } from "./syncMemory";
+import { reworks } from "./wording";
 
 /** A line of the doc that no cell has, and the page it is on where the doc says. */
 interface Unclaimed {
@@ -94,9 +96,6 @@ export function headingsFor(
     return found;
 }
 
-/** The number an answer's heading or number line says, as ebb writes them. */
-const NUMBER = /^(?:AT: )?\S+ (\d{1,3}(?:-\d{1,3})?)(?=---| |$)/;
-
 /**
  * Headings in the doc that ebb put there and does not remember, as when it
  * stopped before it heard that they went in. Whose each is comes from its id,
@@ -127,7 +126,7 @@ export function strayHeadings(
     return unknown.flatMap(({ id, kind, text: raw }): SpeechLine[] => {
         if (kind !== "block" && kind !== "analytic") return [];
         const text = oneLine(raw);
-        const num = NUMBER.exec(text)?.[1];
+        const num = numberIn(text)?.[1];
         const own = owner.get(id);
         const page =
             (own && pageOf.get(own)) ??
@@ -195,7 +194,13 @@ export interface Naming {
     derive(cell: CellLine, again: number): string;
     /** Lines ebb knows went from the flow, so a new cell in the same place is not one. */
     past: ReadonlySet<string>;
+    /** Lines whose cells are gone and that are still in the doc, for a cell put back. */
+    kept?: readonly SpeechLine[];
+    /** Lines that went from the doc a while ago, which can be pasted there yet. */
+    vanished?: Readonly<Record<string, Vanished>>;
 }
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** How many words it takes for two lines that say the same to be one. */
 const ONE_LINE_WORDS = 3;
@@ -227,8 +232,10 @@ export function nameCells(naming: Naming): CollabOp[] {
     const names = settings.names ?? new Map<string, string>();
     const pages = pagesIn(round, speechId, names, doc);
     const own = new Set([...names.values(), ...hatsOf(round, speechId, names).keys()]);
+    const kept = naming.kept ?? [];
+    for (const { id } of kept) known.add(id);
     const free: Unclaimed[] = [
-        ...agreed
+        ...[...agreed, ...kept]
             .filter(({ id, role }) => !role && !onFlow.has(id))
             .map(({ id, kind, text, page }) => ({ id, kind, text, page })),
         ...doc
@@ -258,8 +265,11 @@ export function nameCells(naming: Naming): CollabOp[] {
         for (const cell of cellsOn(round, sheet, speechId, settings.numbers).cells) {
             const { id } = cell.marks;
             // A cell named by an answer to it can still be a line the doc has.
+            // CardMirror gives some lines an id it would not take from anybody else, so
+            // one that is not in the doc now could never be put in it under that.
+            const usable = id && (inDoc.has(id) || UUID.test(id));
             const settledName =
-                id && (!first || inDoc.has(id) || known.has(id) || pointedAt.has(id));
+                usable && (!first || inDoc.has(id) || known.has(id) || pointedAt.has(id));
             if (settledName && !seen.has(id) && !swapped(cell)) seen.add(id);
             else if (!skip?.(cell)) unnamed.push(cell);
         }
@@ -278,7 +288,10 @@ export function nameCells(naming: Naming): CollabOp[] {
             // before hearing of the name.
             free.findIndex(
                 (line) =>
-                    line.id === derive(cell, 0) && line.kind === kind && reworks(text, line.text),
+                    (naming.apart || known.has(line.id)) &&
+                    line.id === derive(cell, 0) &&
+                    line.kind === kind &&
+                    reworks(text, line.text),
             ),
             // Moved to another page and unnamed on the way.
             free.findIndex((line) => line.text === text && line.kind === kind && wasOurs(line.id)),
@@ -286,22 +299,34 @@ export function nameCells(naming: Naming): CollabOp[] {
         return at === undefined ? null : free.splice(at, 1)[0].id;
     };
     // A name is never used again, since an undo in the doc can bring its line back.
-    const taken = new Set([...onFlow, ...known, ...past, ...inDoc.keys()]);
+    const vanished = naming.vanished ?? {};
+    const taken = new Set([
+        ...[...onFlow, ...known, ...past, ...inDoc.keys()],
+        ...Object.keys(vanished),
+    ]);
     return unnamed.flatMap((cell): CollabOp[] => {
         const claimed = claim(cell);
         const current = cell.marks.id;
-        if (!claimed && current && !seen.has(current) && !swapped(cell)) {
+        const usable = current && (inDoc.has(current) || UUID.test(current));
+        if (!claimed && usable && !seen.has(current) && !swapped(cell)) {
             seen.add(current);
             return [];
         }
         // The same name for the same place, and nothing known to have become of it: it
         // was given to this cell, and ebb stopped before that was saved, or a partner's
         // computer gave it and that has not arrived.
-        // A card that says something else is another card, put there since.
-        const given = (id: string) =>
-            inDoc.has(id) &&
-            ![onFlow, known, past, seen].some((s) => s.has(id)) &&
-            (!cell.marks.source?.ref || oneLine(inDoc.get(id)!.text) === sayingOf(cell));
+        // One that says something else was put there since, and is a line of its own.
+        const given = (id: string) => {
+            if ([onFlow, known, past, seen].some((s) => s.has(id))) return false;
+            const said = sayingOf(cell);
+            const isIt = (line: string) =>
+                line === said ||
+                Boolean(naming.apart && !cell.marks.source?.ref && reworks(said, line));
+            const line = inDoc.get(id);
+            if (line) return isIt(oneLine(line.text));
+            const was = vanished[id];
+            return was !== undefined && [was.line.text, was.or ?? ""].some(isIt);
+        };
         let id = claimed ?? derive(cell, 0);
         // The next one is worked out as well, so another computer comes to the same.
         for (let n = 1; !claimed && taken.has(id) && !given(id); n++) {
@@ -310,16 +335,38 @@ export function nameCells(naming: Naming): CollabOp[] {
         taken.add(id);
         seen.add(id);
         const { sheetId, col, row, marks } = cell;
-        return [{ kind: "cellMeta", sheetId, col, row, meta: { ...marks, id } }];
+        return [
+            { kind: "cellMeta", sheetId, col, row, meta: { ...marks, id } },
+            ...(current && !usable ? pointTo(round, current, id) : []),
+        ];
     });
 }
 
-/** Whether one text is likely the other with some of its words changed. */
-function reworks(a: string, b: string): boolean {
-    const words = (text: string) => new Set(text.toLowerCase().split(/\s+/));
-    const [one, other] = [words(a), words(b)];
-    const shared = [...one].filter((word) => other.has(word)).length;
-    return shared * 2 >= Math.min(one.size, other.size);
+/** The ops that have every cell linked to one that is getting another name keep its link. */
+function pointTo(round: FlowRound, from: string, to: string): CollabOp[] {
+    return round.sheets.flatMap(({ id: sheetId, meta }) =>
+        Object.entries(meta).flatMap(([at, marks]): CollabOp[] => {
+            if (marks.replyTo !== from && marks.extendOf !== from) return [];
+            const [row, col] = at.split(",").map(Number);
+            const next = { ...marks };
+            for (const key of ["replyTo", "extendOf"] as const) {
+                if (next[key] === from) next[key] = to;
+            }
+            return [{ kind: "cellMeta", sheetId, col, row, meta: next }];
+        }),
+    );
+}
+
+/** The ops that give a cell the name its line has in the doc by now. */
+export function renameCell(round: FlowRound, from: string, to: string): CollabOp[] {
+    const cells = round.sheets.flatMap(({ id: sheetId, meta }) =>
+        Object.entries(meta).flatMap(([at, marks]): CollabOp[] => {
+            if (marks.id !== from) return [];
+            const [row, col] = at.split(",").map(Number);
+            return [{ kind: "cellMeta", sheetId, col, row, meta: { ...marks, id: to } }];
+        }),
+    );
+    return cells.length > 0 ? [...cells, ...pointTo(round, from, to)] : [];
 }
 
 /**

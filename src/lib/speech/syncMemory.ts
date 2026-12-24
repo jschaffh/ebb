@@ -9,6 +9,7 @@
 
 import type { CellMeta } from "@/lib/model/flow";
 
+import { headingKey } from "./lineIds";
 import type { SpeechLine } from "./speechLines";
 
 /** A cell that was taken off the flow because its line was deleted in the doc. */
@@ -17,6 +18,21 @@ export interface TakenOff {
     marks: CellMeta;
     /** What its line said in front of that. */
     label?: string;
+}
+
+/** A line that went from the doc, as it was there. It may only have been cut. */
+export interface Vanished {
+    line: SpeechLine;
+    /** Its cite, or undefined where that is not known. */
+    cite?: string;
+    /** What else it can have said, where ebb was cut off and does not know. */
+    or?: string;
+    at: number;
+    /**
+     * Its stamp where ebb put it back since, as the words the flow has and no more,
+     * or empty for as long as it has not heard that it did.
+     */
+    back?: string;
 }
 
 export interface DocMemory {
@@ -56,6 +72,8 @@ export interface DocMemory {
     lost: string[];
     /** What came off the flow, by line, for the doc to bring back with an undo. */
     taken: Record<string, TakenOff>;
+    /** What went from the doc a while ago or less, for a paste to bring back. */
+    vanished: Record<string, Vanished>;
 }
 
 export const blankMemory = (doc: string, speech: string): DocMemory => ({
@@ -75,7 +93,33 @@ export const blankMemory = (doc: string, speech: string): DocMemory => ({
     noFile: [],
     lost: [],
     taken: {},
+    vanished: {},
 });
+
+/** Has everything remembered of a line be remembered of it under another id. */
+export function renameLine(memory: DocMemory, line: SpeechLine, to: string): void {
+    const from = line.id;
+    const renamed = (ids: string[]) => ids.map((id) => (id === from ? to : id));
+    memory.lines = memory.lines.map((l) => (l.id === from ? { ...l, id: to } : l));
+    for (const key of ["left", "worked", "noFile", "lost"] as const) {
+        memory[key] = renamed(memory[key]);
+    }
+    // A heading that is there again was not deleted after all.
+    memory.gone = memory.gone.filter((id) => id !== from);
+    delete memory.vanished[from];
+    for (const key of ["cites", "stamps", "bare", "taken"] as const) {
+        const held = memory[key] as Record<string, unknown>;
+        if (!(from in held)) continue;
+        held[to] = held[from];
+        delete held[from];
+    }
+    memory.retired[to] = { ...line, id: to };
+    delete memory.retired[from];
+    if (line.role) {
+        const of = line.role === "hat" ? line.page : line.parent;
+        memory.names[headingKey(line.role, of)] = to;
+    }
+}
 
 /** The docs one round is remembered with. A tournament's worth of speeches is seven. */
 const MOST_DOCS = 8;
@@ -126,6 +170,9 @@ function memoryFrom(value: Partial<DocMemory>): DocMemory | null {
         noFile: strings(value.noFile),
         lost: strings(value.lost),
         taken: { ...value.taken },
+        vanished: Object.fromEntries(
+            Object.entries({ ...value.vanished }).filter(([, was]) => isLine(was?.line)),
+        ),
     };
 }
 
@@ -157,6 +204,20 @@ export function remember(roundId: string, memory: DocMemory): boolean {
     } catch {
         return false;
     }
+}
+
+/**
+ * Keeps what went from a doc and which of its lines are ebb's headings, and nothing
+ * else that has changed since the rest was kept. That waits for the flow to be saved,
+ * and what was cut can be pasted sooner.
+ */
+export function rememberVanished(roundId: string, memory: DocMemory): void {
+    const { vanished, names } = memory;
+    const kept = recall(roundId, memory.doc);
+    if (!kept) return;
+    const headings = Object.entries(memory.retired).filter(([, { role }]) => role);
+    const retired = { ...kept.retired, ...Object.fromEntries(headings) };
+    remember(roundId, { ...kept, vanished, names, retired });
 }
 
 // --- Who hosts the flow -------------------------------------------------------------

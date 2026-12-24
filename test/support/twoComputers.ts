@@ -63,6 +63,8 @@ async function computer(name: string, dice: Dice, send: Computer["heard"]): Prom
             recall: (roundId: string, doc: string) => real.recall(own(roundId), doc),
             remember: (roundId: string, memory: Parameters<typeof real.remember>[1]) =>
                 real.remember(own(roundId), memory),
+            rememberVanished: (roundId: string, memory: Parameters<typeof real.remember>[1]) =>
+                real.rememberVanished(own(roundId), memory),
             joinFlow: (roundId: string) => real.joinFlow(own(roundId)),
             hostFlow: (roundId: string) => real.hostFlow(own(roundId)),
             isGuest: (roundId: string) => real.isGuest(own(roundId)),
@@ -88,9 +90,27 @@ async function computer(name: string, dice: Dice, send: Computer["heard"]): Prom
         numbers: () => numberSettingsOf(useFlowStore.getState()),
     };
     const chaos = new Chaos(dice, fake, name, desk);
+    let seen: CollabDoc | null = null;
+    /** Notes what each cell that was written since was given, and by whom. */
+    const note = (byHand: boolean) => {
+        const now = replica.getReplica()!;
+        for (const [id, { cells }] of Object.entries(now.sheets)) {
+            for (const [key, { text }] of Object.entries(cells)) {
+                const had = seen?.sheets[id]?.cells[key]?.text;
+                if ((text ?? "") === (had ?? "")) continue;
+                if (!text) emptied.add(`${id} ${key}`);
+                else if (byHand) {
+                    for (const token of tokensIn(text)) typed.add(`${id} ${key} ${token}`);
+                }
+            }
+        }
+        seen = now;
+    };
     chaos.flow = (ops) => {
+        note(false);
         const before = replica.getReplica()!;
         for (const op of ops) replica.recordOp(op);
+        note(true);
         useFlowStore
             .getState()
             .applyRemoteRound(projectDoc(replica.getReplica()!, round(), before));
@@ -118,6 +138,7 @@ async function computer(name: string, dice: Dice, send: Computer["heard"]): Prom
         view: () => useCollabStore.setState({ selfRole: "viewer" }),
         flow: () => replica.getReplica()!,
         takeIn: (theirs) => {
+            note(false);
             const before = replica.getReplica()!;
             for (const { text } of applyRemoteDoc(round(), theirs)) {
                 for (const token of tokensIn(text ?? "")) chaos.deleted.add(token);
@@ -125,6 +146,7 @@ async function computer(name: string, dice: Dice, send: Computer["heard"]): Prom
             for (const token of overwritten(before, theirs, replica.getReplica()!)) {
                 chaos.deleted.add(token);
             }
+            seen = replica.getReplica();
             for (const token of forked(desk)) {
                 const once = (doc: CollabDoc) => wordsIn(doc).filter((t) => t === token).length < 2;
                 if (once(before) && once(theirs)) chaos.twice.add(token);
@@ -135,6 +157,8 @@ async function computer(name: string, dice: Dice, send: Computer["heard"]): Prom
             useFlowStore.getState().loadRound(structuredClone(loaded));
             replica.adoptReplicaActor(name);
             sharing.connected({ me: name, roundId: loaded.id, send });
+            note(true);
+            chaos.meet();
         },
         met: (other) => {
             rememberRoundPeers(round().id, [other.name]);
@@ -181,14 +205,27 @@ function forked(desk: Desk): string[] {
     );
 }
 
-/** Words two people typed over each other, in one cell at once, which keeps one of the two. */
+/** The cells that something was in and is not, and what was typed in which, on either. */
+const emptied = new Set<string>();
+const typed = new Set<string>();
+
+/**
+ * Words two people typed over each other in one cell at once, which keeps one of the
+ * two, or that were typed in a cell while it was emptied on the other computer. What
+ * ebb puts on the flow is never in a cell that somebody can be typing in, so losing
+ * anything to that is not forgiven.
+ */
 function overwritten(mine: CollabDoc, theirs: CollabDoc, after: CollabDoc): string[] {
     const kept = wordsIn(after);
     return Object.entries(theirs.sheets).flatMap(([id, sheet]) =>
         Object.entries(sheet.cells).flatMap(([key, { text }]) => {
             const other = mine.sheets[id]?.cells[key]?.text;
-            if (!text || !other || text === other) return [];
-            return tokensIn(`${text} ${other}`).filter((token) => !kept.includes(token));
+            const at = `${id} ${key}`;
+            if (text === other || ((!text || !other) && !emptied.has(at))) return [];
+            const tokens = tokensIn(`${text} ${other}`);
+            if (text && other && !tokens.every((token) => typed.has(`${at} ${token}`))) return [];
+            // Either can be the one that goes, as the doc may have had the other by then.
+            return tokens.some((token) => !kept.includes(token)) ? tokens : [];
         }),
     );
 }
@@ -210,6 +247,8 @@ export interface Pair {
  * second joined it.
  */
 export async function pairOf(round: FlowRound, dice: Dice): Promise<Pair> {
+    emptied.clear();
+    typed.clear();
     const delay = () => 20 + dice.upTo(400);
     const ebb = new Wire(delay);
     const cardmirror = new Wire(delay);

@@ -91,7 +91,7 @@ export function docChanges(edit: DocEdit): DocChange[] {
         const kind = remade.get(line.id);
         if (kind) {
             changes.push({ do: "remove", id: line.id, stamp: was.stamp });
-            put({ ...line, kind, ref: undefined }, to[i - 1]?.id ?? top);
+            put({ ...line, kind }, to[i - 1]?.id ?? top);
             return;
         }
         if (blank.has(line.id)) return;

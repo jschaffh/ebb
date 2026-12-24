@@ -23,7 +23,7 @@ export interface Label {
 }
 
 export interface KnownLabels {
-    /** What ebb has written in front of each line lately, the last one last. */
+    /** What has been in front of each line lately, by ebb's own hand or reworded from it. */
     written: Readonly<Record<string, readonly Label[]>>;
     /** What the lines were last known to be in the doc, by id. */
     was: ReadonlyMap<string, SpeechLine>;
@@ -116,7 +116,7 @@ function cut(line: DocLine, said: string, known: KnownLabels): Cut | null {
         if (here === null) continue;
         const labels = [label, ...(written[of] ?? []).map((one) => one.label)];
         const isIt = (one = "") => one && reader.unnumbered(here) === reader.unnumbered(one);
-        if (labels.some(isIt)) return { label: here, text };
+        if (labels.some(isIt)) return { label: here, made: reader.plain(here) ?? here, text };
     }
     // It can have been reworded on the way. And where the id says that it is a cell's, that
     // is one only a partner's computer has yet.

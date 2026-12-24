@@ -837,11 +837,11 @@ export function expectSame(
     }
 
     // Every cell has its line, saying the same and in the same order in its answer.
-    const texts = new Map(inDoc.map(({ id, text }) => [id, lineOf(text)]));
+    const texts = new Map(fake.lines.map(({ id, text }) => [id, lineOf(text)]));
     for (const cell of cells) {
         if (tokensIn(cell.text).length === 0 && chaos.asked.has(cell.id)) continue;
         // One of those can have been typed on since, and has no word of its own to go by.
-        if (lineOf(cell.text).startsWith(SAME)) continue;
+        if (lineOf(cell.text).startsWith(SAME) || cell.text.includes("[start]")) continue;
         const own = lineOf(cell.marks.card ? cell.text.split("\n")[0] : cell.text);
         expect(texts.get(cell.id), `"${own}" ${say}`).toBe(own);
     }

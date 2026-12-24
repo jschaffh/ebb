@@ -684,6 +684,33 @@ describe("a line that goes out of a speech two share and comes back", () => {
         }
     });
 
+    it("was not deleted when both start at once and only one knows it took the line out", async () => {
+        await both();
+        const text = "Counterinterp solves";
+        const marks = marksOf(b, text);
+        a.stop();
+        await pass(10_000);
+        pair.dropDoc();
+        put(b, "K", 0, text, { ...marks, kicked: true });
+        await pass();
+        expect(linesOf(b, text)).toEqual([]);
+        expect(linesOf(a, text)).toHaveLength(1);
+        b.stop();
+        put(b, "K", 0, text, marks);
+        await pass(20_000);
+        a.start();
+        // The first has gone over the two, and the other has not said anything yet.
+        while (a.status() !== "synced") await pass(10);
+        pair.mendDoc();
+        await pass(600);
+        b.start();
+        await pass(20_000);
+        for (const who of [a, b]) {
+            expect(column(who)).toContain(text);
+            expect(linesOf(who, text)).toHaveLength(1);
+        }
+    });
+
     it("comes on the flow by a paste though its emptied cell was crossed out", async () => {
         await both();
         const text = "Counterinterp solves";

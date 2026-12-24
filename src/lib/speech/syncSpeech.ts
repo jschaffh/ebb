@@ -228,6 +228,7 @@ export class SpeechSync {
     private run: number | null = null;
 
     // --- What is known of it -----------------------------------------------------
+    private readonly startedAt = Date.now();
     private memory: DocMemory | null = null;
     /** Whether the doc and the flow have not been put side by side since a start. */
     private first = true;
@@ -971,6 +972,11 @@ export class SpeechSync {
         const settings = this.settingsFor(round, memory);
         const flow = speechLines(round, memory.speech, settings, memory.lines);
         heard.lines = this.cutBeside(memory, heard.lines, flow);
+        // One that is known for a label now can be there again after it was taken off, as
+        // when CardMirror opens the doc as it was saved.
+        for (const { id, label, made } of heard.lines) {
+            if (label !== undefined && made !== undefined) noteLabel(memory, id, { label, made });
+        }
     }
 
     /** Lines of the doc with what ebb puts in front cut off, beside what the flow has. */
@@ -1650,8 +1656,11 @@ export class SpeechSync {
             this.coEditing &&
             (tookOut.has(id) || sharing.wasTakenOut(id) || this.wasOut.has(id));
         base = base.filter(({ id }) => !(wanted.has(id) && isTaken(id)));
-        // One who has only just come has yet to say what their ebb took out.
-        const heardIn = this.coEditing ? sharing.lastHere() + HEARD_MS - Date.now() : 0;
+        // One who has only just come has yet to say what their ebb took out, and this
+        // computer has yet to hear it when it has only just come itself.
+        const isMet = heard.doc.shared && sharing.isFlowShared() && !sharing.isAlone();
+        const since = Math.max(this.coEditing ? sharing.lastHere() : 0, isMet ? this.startedAt : 0);
+        const heardIn = since + HEARD_MS - Date.now();
         if (heardIn > 0 && cellsOf(base).some(({ id }) => wanted.has(id) && !here.has(id))) {
             this.soon(heardIn);
             return null;

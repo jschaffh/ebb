@@ -40,6 +40,8 @@ export interface Sidecar {
      * that build could do anyway.
      */
     relays: Record<string, string>;
+    /** The `.ebb` it was written beside, since more than one can hold a round. */
+    file?: string;
     doc: CollabDoc;
 }
 
@@ -49,6 +51,7 @@ export function serializeSidecar(input: {
     peers: string[];
     viewers: string[];
     relays: Record<string, string>;
+    file?: string;
     doc: CollabDoc;
 }): string {
     const sidecar: Sidecar = { version: SIDECAR_VERSION, ...input };
@@ -99,6 +102,12 @@ export function parseSidecar(
     roundId: string,
     flowHash: string,
 ): Sidecar | null {
+    const sidecar = readSidecar(text, roundId);
+    return sidecar?.flowHash === flowHash ? sidecar : null;
+}
+
+/** As `parseSidecar`, whichever version of the file it was written beside. */
+export function readSidecar(text: string | null, roundId: string): Sidecar | null {
     if (!text) return null;
     let raw: unknown;
     try {
@@ -110,15 +119,16 @@ export function parseSidecar(
     const s = raw as Partial<Sidecar>;
     if (s.version !== SIDECAR_VERSION) return null;
     if (s.roundId !== roundId) return null;
-    if (s.flowHash !== flowHash) return null;
-    if (!isDoc(s.doc)) return null;
+    if (typeof s.flowHash !== "string") return null;
+    if (!isDoc(s.doc) || s.doc.roundId !== roundId) return null;
     return {
         version: SIDECAR_VERSION,
         roundId,
-        flowHash,
+        flowHash: s.flowHash,
         peers: endpointIds(s.peers),
         viewers: endpointIds(s.viewers),
         relays: relayUrls(s.relays),
+        ...(typeof s.file === "string" ? { file: s.file } : {}),
         doc: s.doc,
     };
 }

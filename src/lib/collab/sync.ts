@@ -19,6 +19,8 @@
  * does not do it.
  */
 
+import { beyond } from "@/lib/plus/docDiff";
+
 import { deltaSince, emptyVector, isEmptyDelta, vectorOf, type Vector } from "./delta";
 import type { DroppedCell } from "./merge";
 import type { PeerConn, WireMessage } from "./peerLink";
@@ -88,9 +90,11 @@ export function attachSync(deps: SyncDeps): PeerSync {
 
     /** Sends everything the far side is missing, by its own account. */
     function sendDelta(seen: Vector): void {
-        if (stopped) return;
-        const delta = deltaSince(deps.doc(), seen);
-        if (isEmptyDelta(delta)) return;
+        if (!stopped) ship(deltaSince(deps.doc(), seen));
+    }
+
+    function ship(delta: CollabDoc): void {
+        if (stopped || isEmptyDelta(delta)) return;
         deps.conn.send({ type: "delta", doc: outgoingDoc(delta, deps.endpointId) });
         raiseSent(delta);
     }
@@ -137,11 +141,11 @@ export function attachSync(deps: SyncDeps): PeerSync {
                     return;
                 case "state": {
                     if (deps.readOnly) return;
-                    // What the sender holds is what it has seen, so the reply
-                    // is everything above that.
-                    const theirs = vectorOf(msg.doc);
                     deps.apply(incomingDoc(msg.doc, deps.endpointId, deps.from));
-                    sendDelta(theirs);
+                    // This is all of what the sender holds, so the reply is
+                    // what that lacks, cell by cell. A vector would skip a line
+                    // typed alone here if theirs has a later one.
+                    ship(beyond(msg.doc, outgoingDoc(deps.doc(), deps.endpointId)));
                     return;
                 }
                 case "vector":

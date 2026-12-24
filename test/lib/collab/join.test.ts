@@ -357,7 +357,8 @@ describe("what a joined round remembers", () => {
             fs,
         });
         const round = parseFlowFile((await fs.readFlow(joined!.path))!.text);
-        expect(await recoverReplica(round, serializeFlow(round))).toEqual([ALEX]);
+        // Contains rather than equals, for the reason above.
+        expect(await recoverReplica(round, serializeFlow(round))).toContain(ALEX);
     });
 
     /**
@@ -666,5 +667,46 @@ describe("a ticket for a round this install already holds", () => {
         expect(result!.path).toBe(path);
         expect(knownRoundPeers(shared.id)).toEqual([KIM, ALEX]);
         expect(knownRoundViewers(shared.id)).toEqual([KIM]);
+    });
+
+    // The cells here were named from their rows, because nothing on this
+    // machine says what the host calls them. Merged, both sets are kept.
+    it("files the host's round on its own where the two would double", async () => {
+        const sheetId = shared.sheets.find((s) => s.kind !== "cx")!.id;
+        const path = await ownCopy();
+        const before = (await fs.readFlow(path))!.text;
+        const hostSide = side({
+            ...shared,
+            sheets: shared.sheets.map((s) => ({ ...s, data: [] })),
+        });
+        hostSide.edit(sheetId, 0, 0, "perm");
+        hostSide.edit(sheetId, 1, 0, "link");
+        const host = (await startCollabSession({
+            createLink: net.create(ALEX),
+            roundId: shared.id,
+            appVersion: "0.11.0",
+            doc: hostSide.doc,
+            apply: hostSide.apply,
+        }))!;
+
+        const joined = await joinRound({
+            ticket: encodeTicket(await host.share("editor")),
+            createLink: net.create("sam"),
+            appVersion: "0.11.0",
+            fs,
+            confirmRejoin: async () => true,
+        });
+
+        expect(joined).toMatchObject({ created: true, earlier: path });
+        expect(joined!.path).not.toBe(path);
+        expect((await fs.readFlow(path))!.text).toBe(before);
+        const text = (await fs.readFlow(joined!.path))!.text;
+        const round = parseFlowFile(text);
+        expect(round.sheets.find(({ id }) => id === sheetId)!.data).toEqual([["perm", "link"]]);
+        // And what it opens with is what the host calls everything.
+        useFlowStore.getState().loadRound(round, { docPath: joined!.path });
+        await recoverReplica(round, serializeFlow(round));
+        expect(merge(getReplica()!, hostSide.doc()).doc.sheets).toEqual(getReplica()!.sheets);
+        useFlowStore.getState().closeRound();
     });
 });

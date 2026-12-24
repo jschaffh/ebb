@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { projectDoc, seedDoc } from "@/lib/collab/doc";
+import { merge } from "@/lib/collab/merge";
 import { applyOp, type OpContext } from "@/lib/collab/ops";
 import { seedRank } from "@/lib/collab/rank";
 import {
+    adoptReplicaActor,
     clearReplica,
     driftedSheetIds,
     getReplica,
@@ -273,6 +275,26 @@ describe("replaceReplicaDoc", () => {
         )!.textStamp;
         expect(compareStamps(stampAfter, stampBefore)).toBeGreaterThan(0);
     });
+
+    it.each(["when it opens", "when a session gives it a name"])(
+        "writes over what a partner with a fast clock left, %s",
+        (when) => {
+            const r = round();
+            const sheetId = r.sheets.find((s) => s.kind !== "cx")!.id;
+            const fast: OpContext = {
+                actor: "sam",
+                clock: createClock("sam", () => Date.now() + 60_000),
+            };
+            const op = (text: string) =>
+                ({ kind: "cellText", sheetId, col: 0, row: 0, text }) as const;
+            const theirs = applyOp(seedDoc(r), op("theirs"), fast);
+            seedReplica(r, when === "when it opens" ? "alex" : "", theirs);
+            adoptReplicaActor("alex");
+            recordOp(op("mine, afterwards"));
+            const texts = Object.values(merge(theirs, getReplica()!).doc.sheets[sheetId].cells);
+            expect(texts.map(({ text }) => text)).toContain("mine, afterwards");
+        },
+    );
 
     it("raises the clock past a peer sitting in the future", () => {
         const r = round();

@@ -22,7 +22,18 @@ export type AppName = "ebb" | "plus";
 
 const FOLDER = "/flows";
 
-function disk(): { files: Map<string, string>; fs: FlowFs } {
+/** What is on one machine: the flows both apps open, and each app's own folder. */
+interface Disk {
+    files: Map<string, string>;
+    /** Beside the settings, by round. A second app on the machine has its own. */
+    sidecars: Map<string, string>;
+    fs: FlowFs;
+}
+
+/** A disk of its own, or the machine `beside` is on, recent flows and all. */
+function disk(beside?: Disk): Disk {
+    const sidecars = new Map<string, string>();
+    if (beside) return { files: beside.files, sidecars, fs: beside.fs };
     const files = new Map<string, string>();
     let recents: string | null = null;
     const fs: FlowFs = {
@@ -60,7 +71,7 @@ function disk(): { files: Map<string, string>; fs: FlowFs } {
             unreadFolders: 0,
         }),
     };
-    return { files, fs };
+    return { files, sidecars, fs };
 }
 
 let copies = 0;
@@ -76,9 +87,9 @@ async function load(app: AppName) {
         persist: (await from("lib/collab/persist")) as typeof import("@/lib/collab/persist"),
         replica: (await from("lib/collab/replica")) as typeof import("@/lib/collab/replica"),
         sidecar: (await from("lib/collab/sidecarFs")) as typeof import("@/lib/collab/sidecarFs"),
-        sidecarMemory: (await from(
-            "lib/collab/sidecarFsMemory",
-        )) as typeof import("@/lib/collab/sidecarFsMemory"),
+        machine: (await from(
+            "lib/collab/machineName",
+        )) as typeof import("@/lib/collab/machineName"),
         commands: (await from("lib/commands/commands")) as typeof import("@/lib/commands/commands"),
         hot: (await from("lib/grid/hotInstance")) as typeof import("@/lib/grid/hotInstance"),
         flow: (await from("lib/model/flow")) as typeof import("@/lib/model/flow"),
@@ -110,6 +121,8 @@ export interface App {
     /** Another of this copy's modules, for a test that needs just one more. */
     load<T>(path: string): Promise<T>;
     files: Map<string, string>;
+    sidecars: Map<string, string>;
+    disk: Disk;
     round(): FlowRound;
     /** The sheet on screen, as the file would hold it. */
     sheet(): FlowRound["sheets"][number];
@@ -126,6 +139,8 @@ export interface App {
     openAlone(path: string): Promise<void>;
     /** Leaves the round, as closing the window does. */
     close(): Promise<void>;
+    /** Turns shared editing on or off, as the switch in Settings does. */
+    sharing(on: boolean): void;
     /** Puts a code on the air, which is what hosting is. */
     share(role?: "editor" | "viewer"): Promise<string>;
     join(code: string): Promise<string>;
@@ -135,22 +150,36 @@ export interface App {
     save(): Promise<string>;
 }
 
-export async function start(app: AppName, id: string, net: Net): Promise<App> {
+/** Starts an app on a machine of its own, or on the one `beside` is on. */
+export async function start(app: AppName, id: string, net: Net, beside?: App): Promise<App> {
     // The desktop app, which is the only place a round can be shared. Its shell
-    // answers one command: CardMirror taking the text it was sent.
+    // answers two commands: CardMirror taking the text it was sent, and who this
+    // install is.
+    const answers: Record<string, unknown> = {
+        cardmirror_insert: { ok: true, inserted: true, docTitle: "1AR", sources: ["cm1"] },
+        collab_endpoint_id: id,
+    };
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
         invoke: (command: string) =>
-            command === "cardmirror_insert"
-                ? Promise.resolve({ ok: true, inserted: true, docTitle: "1AR", sources: ["cm1"] })
+            command in answers
+                ? Promise.resolve(answers[command])
                 : Promise.reject(new Error("no shell")),
     };
     const { at, from } = await load(app);
-    const { files, fs } = disk();
+    // Asked once per run and kept, so each copy has its own answer and not that
+    // of whichever started last.
+    await at.machine.myEndpointId();
+    const own = disk(beside?.disk);
+    const { files, sidecars, fs } = own;
     at.link.plugIn(net, id);
     // Someone who types a code for a round they have means to be in it.
     at.rejoin.useRejoinDialog.subscribe(({ open, answer }) => open && answer(true));
     at.fs.setFlowFs(fs);
-    at.sidecar.setSidecarFs(at.sidecarMemory.createSidecarFs());
+    at.sidecar.setSidecarFs({
+        read: async (round) => sidecars.get(round) ?? null,
+        write: async (round, text) => void sidecars.set(round, text),
+        readEbb: async (round) => beside?.sidecars.get(round) ?? null,
+    });
     at.store.useFlowStore.setState({
         collabEnabled: true,
         collabRelayEnabled: true,
@@ -169,6 +198,8 @@ export async function start(app: AppName, id: string, net: Net): Promise<App> {
         at,
         load: from,
         files,
+        sidecars,
+        disk: own,
         round,
         sheet,
         hot,
@@ -187,6 +218,10 @@ export async function start(app: AppName, id: string, net: Net): Promise<App> {
             return path;
         },
         async open(path) {
+            shown?.unmount();
+            // The last save of the flow being left is started and not waited for.
+            const { docPath: from } = store();
+            if (from && from !== path) void at.session.saveFlowNow(from, round());
             const opened = await at.session.readFlowAt(path);
             const r = opened!.round;
             act(() => store().loadRound(r, { docPath: path }));
@@ -210,13 +245,18 @@ export async function start(app: AppName, id: string, net: Net): Promise<App> {
             shown = null;
             act(() => store().closeRound());
         },
+        sharing: (on) => at.store.useFlowStore.setState({ collabEnabled: on }),
         async share(role = "editor") {
             return (await at.runtime.startPairing(round(), role))!.code;
         },
         async join(code) {
-            const joined = await at.runtime.joinByCode(code);
-            await me.open(joined!.path);
-            return joined!.path;
+            const { path, hostEndpointId } = (await at.runtime.joinByCode(code))!;
+            // A round that is open already has nowhere to go, so this is what
+            // connects it.
+            const opened = store().docPath === path;
+            await act(() => at.runtime.resumeJoined(path, hostEndpointId));
+            if (!opened) await me.open(path);
+            return path;
         },
         async type(row, col, text) {
             await act(async () => hot().setDataAtCell(row, col, text));

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { liveCells, projectDoc, seedDoc } from "@/lib/collab/doc";
 import { merge } from "@/lib/collab/merge";
-import { applyOp, type OpContext } from "@/lib/collab/ops";
+import { applyOp, type CollabOp, type OpContext } from "@/lib/collab/ops";
 import {
     clearReplica,
     driftedSheetIds,
@@ -193,21 +193,50 @@ describe("a sheet whose rows moved", () => {
     });
 });
 
-describe("a sheet older than its replica", () => {
-    it("is shown as it is, and undoes nothing a partner wrote since", () => {
-        const later = theyWrite("inserted", "inserted, better");
-        const added = applyOp(
-            later,
-            { kind: "insertCell", sheetId, col: 0, row: 1 },
-            { actor: "sam", clock: createClock("sam", () => Date.now() + 9_500) },
-        );
-        const at = Date.now();
-        const healed = healSheet(added, sheet, {
+describe("a sheet that may be older than its replica", () => {
+    const at = 1_000;
+    const sam: OpContext = { actor: "sam", clock: createClock("sam", () => at + 500) };
+    const heal = (doc: CollabDoc) =>
+        healSheet(doc, sheet, {
             actor: "me",
             clock: createClock("me", () => at),
             later: ({ ms }) => ms > at,
         })!;
-        expect(column(healed)).toEqual(["perm", "inserted", "cap bad"]);
-        expect(column(merge(healed, added).doc)).toEqual(column(added));
+    const op = (doc: CollabDoc, ...ops: CollabOp[]) =>
+        ops.reduce((held, next) => applyOp(held, next, sam), doc);
+    let old: CollabDoc;
+
+    beforeEach(() => {
+        sheet.data = [["perm"], ["cap bad"]];
+        old = seedDoc(round);
+    });
+
+    it("is shown as it is, and deletes nothing written since", () => {
+        const since = op(
+            old,
+            { kind: "insertCell", sheetId, col: 0, row: 1 },
+            { kind: "cellText", sheetId, col: 0, row: 1, text: "added since" },
+        );
+        const healed = heal(since);
+        expect(column(healed)).toEqual(["perm", "cap bad"]);
+        expect(column(merge(healed, since).doc)).toEqual(["perm", "added since", "cap bad"]);
+    });
+
+    // Two clocks are never the same, so the sheet's line may be the later one
+    // after all, and whichever it is has to come through.
+    it("keeps its own line beside one that was rewritten since", () => {
+        const since = op(old, { kind: "cellText", sheetId, col: 0, row: 1, text: "cap good" });
+        const healed = heal(since);
+        expect(column(healed)).toEqual(["perm", "cap bad"]);
+        const both = column(merge(healed, since).doc);
+        expect(both.toSorted()).toEqual(["cap bad", "cap good", "perm"]);
+    });
+
+    it("keeps its own line where the replica only has a blank", () => {
+        const since = op(old, { kind: "cellText", sheetId, col: 0, row: 3, text: null });
+        sheet.data = [["perm"], ["cap bad"], [null], ["typed in the other app"]];
+        const healed = heal(since);
+        expect(column(healed)).toEqual(sheet.data.map(([text]) => text));
+        expect(column(merge(healed, since).doc)).toContain("typed in the other app");
     });
 });

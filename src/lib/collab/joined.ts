@@ -24,6 +24,11 @@ export function joinedHere(roundId: string): boolean {
     return joined.has(roundId);
 }
 
+/** Drops one mark, for another file that holds the same round. */
+export function forgetJoinedRound(roundId: string): void {
+    joined.delete(roundId);
+}
+
 /** Drops every mark, for a debater back at the start screen with nothing open. */
 export function forgetJoined(): void {
     joined.clear();

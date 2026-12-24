@@ -17,6 +17,7 @@ import { getFlowFs, type FlowFs } from "@/lib/persistence/flowFs";
 import { suggestFilename } from "@/lib/persistence/flowPaths";
 import { resolveFlowsDir } from "@/lib/persistence/flowsDir";
 import { loadRecents } from "@/lib/persistence/recents";
+import { replicaOnDisk, wouldDouble } from "@/lib/plus/recovery";
 import { buildSummary, recentLabel } from "@/lib/start/summary";
 import { askToRejoin, type RejoinAsk } from "@/lib/store/useRejoinDialog";
 
@@ -27,7 +28,7 @@ import { markJoined } from "./joined";
 import { broadcastName } from "./machineName";
 import { merge } from "./merge";
 import type { PeerLinkFactory, WireMessage } from "./peerLink";
-import { adoptJoinedDoc } from "./persist";
+import { adoptJoinedDoc, noteJoinedIn } from "./persist";
 import { incomingDoc } from "./rfdSync";
 import { rememberRoundPeers, rememberRoundRelay } from "./roundPeers";
 import { parseTicket } from "./ticket";
@@ -67,6 +68,8 @@ export interface JoinResult {
     path: string;
     /** False when a local file already held this round. */
     created: boolean;
+    /** The file that held it already, left as it was because merging would double it. */
+    earlier?: string;
 }
 
 /** The local file holding this round, and the round it holds, if there is one. */
@@ -212,13 +215,22 @@ export async function joinRound(deps: JoinDeps): Promise<JoinResult | null> {
         // Listen for invites says.
         markJoined(doc.roundId);
 
-        if (existing)
+        // The host's cells and this file's may go by different names, and then
+        // the two do not merge into one flow but into both, one under the
+        // other. The host's round is filed on its own instead, as it would be
+        // for a guest who never had it, and nothing here is touched.
+        const doubles =
+            existing && wouldDouble(await replicaOnDisk(existing.round, existing.path), doc);
+
+        if (existing && !doubles) {
+            noteJoinedIn(doc.roundId, existing.path);
             return {
                 roundId: doc.roundId,
                 hostEndpointId: host.endpointId,
                 path: existing.path,
                 created: false,
             };
+        }
 
         const dir = await resolveFlowsDir(io);
         const text = serializeFlow(round);
@@ -226,8 +238,15 @@ export async function joinRound(deps: JoinDeps): Promise<JoinResult | null> {
         // The file is the host's document flattened, and flattening loses which
         // peer created each row. Keeping the document itself is what makes the
         // guest's first merge with the host a merge rather than a duplication.
-        await adoptJoinedDoc(doc, text, [host.endpointId]);
-        return { roundId: doc.roundId, hostEndpointId: host.endpointId, path, created: true };
+        await adoptJoinedDoc(doc, text, [host.endpointId], path);
+        noteJoinedIn(doc.roundId, path);
+        return {
+            roundId: doc.roundId,
+            hostEndpointId: host.endpointId,
+            path,
+            created: true,
+            ...(existing ? { earlier: existing.path } : {}),
+        };
     } finally {
         // The round's own session owns the peer from here.
         await link.stop();

@@ -41,13 +41,25 @@ export function replicaKeying(): number {
 }
 
 /**
+ * A clock ahead of everything the document holds. A partner's may have been
+ * fast, and a write stamped below the text it replaces is undone by the next
+ * merge.
+ */
+function clockPast(doc: CollabDoc, actor: string): Clock {
+    const clock = createClock(actor);
+    for (const stamp of Object.values(vectorOf(doc))) clock.observe(stamp);
+    return clock;
+}
+
+/**
  * Opens a round. `seeded` is a document recovered from the sidecar; without one
  * the replica derives itself from the file, which two peers do identically.
  * Always replaces what came before: switching straight from one flow to another
  * never closes the first.
  */
 export function seedReplica(round: FlowRound, actor = "", seeded: CollabDoc | null = null): void {
-    live = { doc: seeded ?? seedDoc(round), clock: createClock(actor), actor };
+    const doc = seeded ?? seedDoc(round);
+    live = { doc, clock: clockPast(doc, actor), actor };
     keyings += 1;
 }
 
@@ -66,7 +78,7 @@ export function seedReplica(round: FlowRound, actor = "", seeded: CollabDoc | nu
  */
 export function adoptReplicaActor(actor: string): void {
     if (!live || live.actor === actor) return;
-    live = { doc: live.doc, clock: createClock(actor), actor };
+    live = { doc: live.doc, clock: clockPast(live.doc, actor), actor };
 }
 
 export function clearReplica(): void {

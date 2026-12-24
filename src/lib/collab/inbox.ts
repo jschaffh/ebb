@@ -10,6 +10,7 @@
 import { toast } from "sonner";
 
 import { navigateToFlow } from "@/lib/commands/flowNav";
+import { joinedMessage } from "@/lib/plus/joinedMessage";
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 import { getCurrentVersion } from "@/lib/update/adapter";
@@ -78,8 +79,8 @@ export async function acceptInvite(notice: InviteNotice): Promise<void> {
         useCollabStore.getState().dismissInvite(notice.endpointId, notice.roundId);
         // Started before the route is asked, so the check reads the flow this
         // window is holding rather than the one it is about to.
-        const resuming = resumeJoined(joined.path);
-        toast.success(joined.created ? "Joined. The round is yours to keep." : "Joined.");
+        const resuming = resumeJoined(joined.path, joined.hostEndpointId);
+        toast.success(joinedMessage(joined));
         navigateToFlow(joined.path);
         await resuming;
     } catch (err) {

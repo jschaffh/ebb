@@ -188,6 +188,31 @@ describe("receiving", () => {
         const reply = s.sent.find((m) => m.type === "delta");
         expect(reply).toBeDefined();
     });
+
+    // What is typed with no session up is nobody's by name, so the later of two
+    // people's stamps used to speak for both.
+    it("sends a line typed alone, though theirs was typed alone later", () => {
+        const nobody = (ms: number): OpContext => ({ actor: "", clock: createClock("", () => ms) });
+        const line = (row: number, text: string) =>
+            ({ kind: "cellText", sheetId, col: 0, row, text }) as const;
+        const s = setup();
+        doc = applyOp(doc, line(0, "ours, first"), nobody(1_000));
+        s.deliver({
+            type: "state",
+            doc: applyOp(seedDoc(round), line(1, "theirs, later"), nobody(2_000)),
+        });
+        const [reply] = s.sent;
+        if (reply?.type !== "delta") throw new Error("expected a delta reply");
+        const cells = Object.values(reply.doc.sheets[sheetId].cells);
+        expect(cells.map(({ text }) => text)).toEqual(["ours, first"]);
+    });
+
+    it("has nothing to say to a sender who has it all", () => {
+        const s = setup();
+        edit("both have this");
+        s.deliver({ type: "state", doc });
+        expect(s.sent).toEqual([]);
+    });
 });
 
 describe("a read-only peer", () => {

@@ -18,6 +18,8 @@ import type { Net, RawConn } from "./net";
 
 let net: Net;
 let me: string;
+/** The links out on the one endpoint, which goes when the last of them does. */
+let holds = 0;
 
 /** Says who this app is, before it opens its first link. */
 export function plugIn(network: Net, endpointId: string): void {
@@ -48,6 +50,8 @@ function wrap(conn: RawConn): PeerConn {
 export async function createPeerLink(_config: PeerLinkConfig): Promise<PeerLink> {
     let hangUp = () => {};
     let offAir = () => {};
+    let stopped = false;
+    holds += 1;
     return {
         endpointId: async () => me,
         relayUrl: async () => `https://relay.invalid/${me.slice(0, 8)}`,
@@ -65,6 +69,10 @@ export async function createPeerLink(_config: PeerLinkConfig): Promise<PeerLink>
         async stop() {
             offAir();
             hangUp();
+            if (stopped) return;
+            stopped = true;
+            holds -= 1;
+            if (holds === 0) net.leave(me);
         },
     };
 }

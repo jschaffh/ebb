@@ -31,6 +31,8 @@ export interface Net {
     dial(from: string, to: string): RawConn;
     /** Closes every connection between two endpoints, the way bad wifi does. */
     cut(a: string, b: string): void;
+    /** Closes every connection an endpoint has, the way unbinding it does. */
+    leave(id: string): void;
 }
 
 interface End {
@@ -87,6 +89,12 @@ export function createNet(): Net {
         cut(a, b) {
             for (const link of [...open]) {
                 if (link.ends.includes(a) && link.ends.includes(b)) link.close();
+            }
+        },
+        leave(id) {
+            for (const link of [...open]) {
+                // What was handed over goes first, so a farewell is heard.
+                if (link.ends.includes(id)) queueMicrotask(() => link.close());
             }
         },
     };

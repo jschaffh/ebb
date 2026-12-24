@@ -31,9 +31,11 @@ type Bag = Record<string, Json>;
 
 export interface Healing extends OpContext {
     /**
-     * Whether something in the replica was written after the sheet was. The
-     * sheet is then the older of the two: it is still what is shown, but at a
-     * stamp a partner's copy wins over, so nothing newer is undone for them.
+     * Whether something in the replica may be newer than the sheet. The sheet
+     * is still what is shown, but nothing it says is taken for a change to that
+     * cell: one it has no line for is forgotten and not deleted, and a line it
+     * has instead gets a cell of its own. Whoever has the cell brings it back,
+     * and then both are there.
      */
     later?(stamp: Stamp): boolean;
 }
@@ -49,12 +51,16 @@ const textOf = (cell: CollabCell) => cell.text ?? "";
 /** What matching two lines is worth. Any line outweighs a column of blanks. */
 const worth = (text: string) => (text === "" ? 1 : 4096);
 
+type Rows = (CollabCell | null)[];
+type IsSpare = (cell: CollabCell) => boolean;
+
 /**
  * The cells standing for the rows of `want`, with null for a row that needs one
  * made. It is the longest run of lines both have, in order, and what is left
- * between two of them is taken for the same lines rewritten.
+ * between two of them is taken for the same lines rewritten, where `isSpare`
+ * says a cell may be.
  */
-function pairUp(cells: readonly CollabCell[], want: readonly string[]): (CollabCell | null)[] {
+function pairUp(cells: readonly CollabCell[], want: readonly string[], isSpare: IsSpare): Rows {
     const [n, m] = [cells.length, want.length];
     const width = m + 1;
     const best = new Int32Array((n + 1) * width);
@@ -68,11 +74,12 @@ function pairUp(cells: readonly CollabCell[], want: readonly string[]): (CollabC
                     : skip;
         }
     }
-    const rows: (CollabCell | null)[] = [];
+    const rows: Rows = [];
     let spare: CollabCell[] = [];
     let unmet = 0;
     const settle = () => {
-        for (let k = 0; k < unmet; k++) rows.push(spare[k] ?? null);
+        const free = spare.filter(isSpare);
+        for (let k = 0; k < unmet; k++) rows.push(free[k] ?? null);
         [spare, unmet] = [[], 0];
     };
     let [i, j] = [0, 0];
@@ -106,7 +113,7 @@ function pairUp(cells: readonly CollabCell[], want: readonly string[]): (CollabC
  * for if need be: there is nothing under it to line up, so it is emptied and
  * not deleted, and new lines go on it before any cell is made for them.
  */
-function align(live: readonly CollabCell[], want: readonly string[]): (CollabCell | null)[] {
+function align(live: readonly CollabCell[], want: readonly string[], isSpare: IsSpare): Rows {
     const lastText = (texts: readonly string[]) => texts.findLastIndex((t) => t !== "") + 1;
     const [held, wanted] = [lastText(live.map(textOf)), lastText(want)];
     let top = 0;
@@ -119,16 +126,19 @@ function align(live: readonly CollabCell[], want: readonly string[]): (CollabCel
     ) {
         below += 1;
     }
-    const rows = [
+    const rows: Rows = [
         ...live.slice(0, top),
-        ...pairUp(live.slice(top, held - below), want.slice(top, wanted - below)),
+        ...pairUp(live.slice(top, held - below), want.slice(top, wanted - below), isSpare),
         ...live.slice(held - below, held),
     ];
-    const end = rows.findLastIndex((cell) => cell !== null) + 1;
-    const under = live.slice(end === 0 ? 0 : live.indexOf(rows[end - 1]!) + 1);
-    const all = [...rows.slice(0, end), ...under];
-    while (all.length < want.length) all.push(null);
-    return all;
+    rows.length = rows.findLastIndex((cell) => cell !== null) + 1;
+    const last = rows.at(-1);
+    for (const cell of last ? live.slice(live.indexOf(last) + 1) : live) {
+        const blankToBlank = textOf(cell) === "" && (want[rows.length] ?? "") === "";
+        if (isSpare(cell) || blankToBlank) rows.push(cell);
+    }
+    while (rows.length < want.length) rows.push(null);
+    return rows;
 }
 
 /** Whether these cells sort the way they are listed, with every row filled. */
@@ -157,7 +167,7 @@ function healColumn(
     };
     const { actor, clock } = ctx;
     /** Makes a cell for each row that has none, between the ones around it. */
-    const fill = (rows: readonly (CollabCell | null)[]) => {
+    const fill = (rows: Rows) => {
         const made: Record<string, CollabCell> = {};
         const filled: CollabCell[] = [];
         for (const [row, cell] of rows.entries()) {
@@ -184,19 +194,20 @@ function healColumn(
         return { made, filled };
     };
     const lines = want.map((text) => text ?? "");
-    let { made, filled } = fill(align(live, lines));
+    const isSpare = (cell: CollabCell) => !ctx.later?.(cell.textStamp);
+    let { made, filled } = fill(align(live, lines, isSpare));
     // Two people opening a row at one place can leave two cells no rank sorts
     // between, and a line that belongs there cannot be put there. The column is
     // then taken row by row, which always fits.
     if (!inOrder(filled)) {
-        const rows = Math.max(live.length, want.length);
-        ({ made, filled } = fill(Array.from({ length: rows }, (_, row) => live[row] ?? null)));
+        const rows: Rows = live.filter(isSpare);
+        while (rows.length < want.length) rows.push(null);
+        ({ made, filled } = fill(rows));
     }
 
     const changed: [string, CollabCell | undefined][] = Object.entries(made);
     const put = (cell: CollabCell) => changed.push([cellKey(col, cell.rank, cell.actor), cell]);
     const over = (was: Stamp) => {
-        if (ctx.later?.(was)) return ORIGIN_STAMP;
         clock.observe(was);
         return clock.tick();
     };
@@ -216,15 +227,15 @@ function healColumn(
             // without telling anyone. Stamping it would tell them, and would
             // win over a restyle a partner made in the meantime.
             const quiet = wrong.every((mark) => mark === "source");
-            next = { ...next, meta, metaStamp: quiet ? cell.metaStamp : over(cell.metaStamp) };
+            const later = ctx.later?.(cell.metaStamp) ? ORIGIN_STAMP : null;
+            const stamp = quiet ? cell.metaStamp : (later ?? over(cell.metaStamp));
+            next = { ...next, meta, metaStamp: stamp };
         }
         if (next !== cell) put(next);
     }
     for (const cell of live) {
         if (kept.has(cell)) continue;
-        // One a partner wrote after the sheet was is forgotten and not deleted,
-        // because a delete would reach them and nothing brings a cell back.
-        if (!ctx.later?.(cell.textStamp)) put({ ...cell, deleted: clock.tick() });
+        if (isSpare(cell)) put({ ...cell, deleted: over(cell.textStamp) });
         else changed.push([cellKey(col, cell.rank, cell.actor), undefined]);
     }
     return changed;

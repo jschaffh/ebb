@@ -40,19 +40,19 @@ import { broadcastName } from "./machineName";
 import { merge, type DroppedCell } from "./merge";
 import { hostPairing, redeemCode } from "./pairing";
 import { createPeerLinkFor } from "./peerLink";
-import { persistReplica } from "./persist";
+import { persistReplica, recoverReplica } from "./persist";
 import {
     adoptReplicaActor,
     getReplica,
     replaceReplicaDoc,
     replicaActor,
     replicaRoundId,
-    seedReplica,
     setLocalChangeListener,
 } from "./replica";
 import { dropSelfNote } from "./rfdSync";
 import {
     knownRoundPeers,
+    knownRoundRelays,
     rememberRoundPeers,
     rememberRoundRelay,
     rememberRoundRole,
@@ -68,6 +68,8 @@ import { encodeTicket, parseTicket } from "./ticket";
 import type { CollabDoc, Role } from "./types";
 
 let session: CollabSession | null = null;
+/** The file that was open when the session started. */
+let sessionFile: string | null = null;
 /** Bound between rounds so a saved contact's invite has somewhere to land. */
 let listener: InviteListener | null = null;
 /** In-flight listener change, so two callers cannot bind two endpoints. */
@@ -80,6 +82,8 @@ let watching: Promise<void> | null = null;
 let starting = false;
 /** The name each peer was last offered under, so one session asks once. */
 const offered = new Map<string, string>();
+/** The peers this session has put on disk beside the round. */
+const written = new Set<string>();
 
 /**
  * A peer nobody has saved is worth one offer, because the alternative is
@@ -210,8 +214,23 @@ function publish(peers: CollabPeer[]): void {
             session.roundId,
             view.map((p) => p.endpointId),
         );
+    recordNewPeers(peers);
     refreshContactRelays(peers);
     offerToSave(peers);
+}
+
+/**
+ * Puts the round's cell names on disk the moment someone else has a copy of
+ * them. A round typed with sharing off has no sidecar yet, and one nobody types
+ * in again before it is closed would otherwise never get one.
+ */
+function recordNewPeers(peers: CollabPeer[]): void {
+    const { round } = useFlowStore.getState();
+    if (!round || round.id !== session?.roundId) return;
+    const fresh = peers.filter(({ endpointId }) => !written.has(endpointId));
+    if (fresh.length === 0) return;
+    for (const { endpointId } of fresh) written.add(endpointId);
+    void persistReplica(round, serializeFlow(round));
 }
 
 /**
@@ -274,9 +293,10 @@ export async function startForRound(
     useCollabStore.getState().setStatus("connecting");
     // The replica is already live from opening the round; the session reads it
     // rather than holding a second copy.
-    if (replicaRoundId() !== round.id) seedReplica(round);
+    if (replicaRoundId() !== round.id) await recoverReplica(round, serializeFlow(round));
 
     const store = useFlowStore.getState();
+    sessionFile = store.docPath;
     try {
         const [appVersion, displayName] = await Promise.all([getCurrentVersion(), broadcastName()]);
         session = await startCollabSession({
@@ -372,10 +392,13 @@ export async function startForRound(
  * outliving its round is not a stale chip: the replica is a singleton and has
  * already been re-pointed at the new flow, so the next keystroke in a private
  * round would be pushed to the last round's partner, and their edits would be
- * merged onto a grid they were never invited to.
+ * merged onto a grid they were never invited to. Another file that holds the
+ * same round, which is what Save As makes, is another flow in every way that
+ * counts here.
  */
 export async function resumeSession(round: FlowRound): Promise<CollabSession | null> {
-    if (session && session.roundId !== round.id) await endSession();
+    const moved = sessionFile !== useFlowStore.getState().docPath;
+    if (session && (session.roundId !== round.id || moved)) await endSession();
     if (!collabSettings().listen && !joinedHere(round.id)) return null;
     const peers = knownRoundPeers(round.id);
     if (peers.length === 0) return null;
@@ -493,14 +516,25 @@ export async function joinByCode(code: string): Promise<JoinResult | null> {
  * nothing resumes, and the debater is left watching a flow that never
  * connects while their partner's invitation lands in the corner instead.
  *
+ * The session may be up already and looking for the partner who hosted last
+ * time, so the one just joined is dialled on it.
+ *
+ * A join that landed in another file ends the session instead. Opening that
+ * file would, except where it holds this same round under other names: the
+ * session is known by its round, and would carry on into the wrong copy.
+ *
  * Reports rather than throws. The join itself has landed by the time this
  * runs, and a round nobody can be reached about is still a round to flow.
  */
-export async function resumeJoined(path: string): Promise<void> {
+export async function resumeJoined(path: string, host?: string): Promise<void> {
     const store = useFlowStore.getState();
-    if (store.docPath !== path || !store.round) return;
+    if (store.docPath !== path || !store.round) {
+        if (session) await endSession();
+        return;
+    }
     try {
-        await resumeSession(store.round);
+        const live = await resumeSession(store.round);
+        if (host) live?.reach(host, knownRoundRelays(store.round.id)[host]);
     } catch (err) {
         toast.error(errorMessage(err, "Could not reconnect to your partners"));
     }
@@ -524,6 +558,7 @@ export async function endSession(): Promise<void> {
     setClaimHandler(null);
     setCursorHandler(null);
     offered.clear();
+    written.clear();
     try {
         await held?.stop();
     } catch {
@@ -554,6 +589,7 @@ export async function shutdownCollab(): Promise<void> {
     setClaimHandler(null);
     setCursorHandler(null);
     offered.clear();
+    written.clear();
     try {
         await held?.stop();
     } catch {

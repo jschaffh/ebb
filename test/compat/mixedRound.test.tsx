@@ -461,6 +461,232 @@ describe.each(["ebb", "plus"] as const)("a flow both had, hosted on %s", (hostin
     });
 });
 
+/** Ends every app a test started, whether or not the test got to the end. */
+async function seated(run: (seat: typeof start) => Promise<void>): Promise<void> {
+    const apps: App[] = [];
+    try {
+        await run(async (...given) => {
+            const app = await start(...given);
+            apps.push(app);
+            return app;
+        });
+    } finally {
+        for (const app of apps.reverse())
+            if (app.at.store.useFlowStore.getState().round) await app.close();
+    }
+}
+
+const connected = (...apps: App[]) => until(() => apps.every((app) => app.peers().length > 0));
+
+/** A round two people have shared, typed in from both sides and closed again. */
+async function sharedOnce(net: Net, host: App, guest: App): Promise<[string, string]> {
+    const path = await host.create();
+    await host.type(0, 0, "perm");
+    const theirs = await guest.join(await host.share());
+    await connected(host, guest);
+    await settle(net);
+    await host.type(1, 0, "from the host");
+    await settle(net);
+    await guest.type(2, 0, "from the guest");
+    await settle(net);
+    // One made between two others, which nothing about its row gives away.
+    await host.run("cell.insert", 1, 0);
+    await host.type(1, 0, "no link");
+    await settle(net);
+    expect(guest.column(0)).toEqual(SHARED);
+    await guest.close();
+    await host.close();
+    return [path, theirs];
+}
+const SHARED = ["perm", "no link", "from the host", "from the guest"];
+
+// Installing ebb+ moves nothing but settings and recent flows, and starts with
+// sharing off. The round is still the round, on this side and on the partner's.
+describe.each(["ebb", "plus"] as const)(
+    "a round shared from ebb with a partner on %s",
+    (theirs) => {
+        describe.each(["hosts", "joins"] as const)("and opened in ebb+, which %s", (does) => {
+            it.each([
+                ["with sharing on from the start", { on: true, alone: false }],
+                ["with sharing turned on while it is open", { on: false, alone: false }],
+                ["with a line typed before sharing went on", { on: false, alone: true }],
+            ])("has every line once, %s", (_, { on, alone }) =>
+                seated(async (seat) => {
+                    const net = createNet();
+                    const old = await seat("ebb", HOST, net);
+                    const partner = await seat(theirs, GUEST, net);
+                    const [mine] = await sharedOnce(net, old, partner);
+
+                    const sam = await seat("plus", THIRD, net, old);
+                    sam.sharing(on);
+                    await sam.openAlone(mine);
+                    expect(sam.column(0)).toEqual(SHARED);
+                    if (alone) {
+                        await sam.type(4, 0, "typed alone");
+                        await sam.type(1, 0, "no link, extended");
+                    }
+                    sam.sharing(true);
+                    const all = alone
+                        ? ["perm", "no link, extended", ...SHARED.slice(2), "typed alone"]
+                        : SHARED;
+                    if (does === "hosts") {
+                        // ebb forgets who it has just joined when that opens a file,
+                        // and connects only where the round was on screen already.
+                        if (theirs === "ebb") await partner.openAlone(mine);
+                        await partner.join(await sam.share());
+                    } else {
+                        // The partner's file is on their own disk, under the same name.
+                        await partner.openAlone(mine);
+                        await sam.join(await partner.share());
+                    }
+                    await connected(sam, partner);
+                    await settle(net);
+                    expect(sam.column(0)).toEqual(all);
+                    expect(partner.column(0)).toEqual(all);
+
+                    await partner.type(all.length, 0, "and on");
+                    await settle(net);
+                    expect(sam.column(0)).toEqual([...all, "and on"]);
+                    expect(old.sidecars.size).toBe(1);
+                }),
+            );
+        });
+    },
+);
+
+describe("one flow, worked on in both apps by turns", () => {
+    it.each(["ebb", "plus"] as const)("is not doubled when it is shared again, with %s", (theirs) =>
+        seated(async (seat) => {
+            const net = createNet();
+            const ebb = await seat("ebb", HOST, net);
+            const plus = await seat("plus", THIRD, net, ebb);
+            const partner = await seat(theirs, GUEST, net);
+            const [mine] = await sharedOnce(net, plus, partner);
+
+            await ebb.openAlone(mine);
+            await ebb.type(4, 0, "typed in ebb");
+            await ebb.run("cell.insert", 0, 0);
+            await ebb.type(0, 0, "above it all, in ebb");
+            await ebb.close();
+
+            await plus.openAlone(mine);
+            await partner.join(await plus.share());
+            await connected(plus, partner);
+            await settle(net);
+            const all = ["above it all, in ebb", ...SHARED, "typed in ebb"];
+            expect(plus.column(0)).toEqual(all);
+            expect(partner.column(0)).toEqual(all);
+        }),
+    );
+});
+
+describe("a round whose cells have lost their names", () => {
+    it.each(["ebb", "plus"] as const)("is joined as a flow of its own, hosted on %s", (theirs) =>
+        seated(async (seat) => {
+            const net = createNet();
+            const old = await seat("ebb", HOST, net);
+            const partner = await seat(theirs, GUEST, net);
+            const [mine] = await sharedOnce(net, old, partner);
+            old.sidecars.clear();
+
+            const sam = await seat("plus", THIRD, net, old);
+            await sam.openAlone(mine);
+            await sam.type(4, 0, "typed alone");
+            const kept = [...SHARED, "typed alone"];
+            await partner.openAlone(mine);
+            const path = await sam.join(await partner.share());
+            expect(path).not.toBe(mine);
+            await connected(sam, partner);
+            await settle(net);
+            await sam.type(4, 0, "together again");
+            await settle(net);
+            for (const { column } of [sam, partner]) {
+                expect(column(0)).toEqual([...SHARED, "together again"]);
+            }
+            await sam.close();
+            // The first file is as it was left, and opening it reaches nobody.
+            await sam.open(mine);
+            await settle(net);
+            expect(sam.peers()).toHaveLength(0);
+            expect(sam.column(0)).toEqual(kept);
+            expect(partner.column(0)).toEqual([...SHARED, "together again"]);
+        }),
+    );
+});
+
+describe("two partners who each worked alone", () => {
+    it.each([
+        ["plus", "plus"],
+        ["plus", "ebb"],
+        ["ebb", "plus"],
+    ] as const)("keep all their lines, %s hosting %s", (hosting, joining) =>
+        seated(async (seat) => {
+            const net = createNet();
+            const host = await seat(hosting, HOST, net);
+            const guest = await seat(joining, GUEST, net);
+            const [ours, theirs] = await sharedOnce(net, host, guest);
+            const typed = new Map<App, string[]>();
+            for (const [app, path] of [
+                [host, ours],
+                [guest, theirs],
+            ] as const) {
+                await app.openAlone(path);
+                const lines = [1, 2, 3].map(
+                    (n) => `${app === host ? "host" : "guest"}, alone ${n}`,
+                );
+                for (const [i, line] of lines.entries()) await app.type(4 + i, 0, line);
+                typed.set(app, lines);
+                await app.close();
+            }
+            await host.open(ours);
+            await guest.open(theirs);
+            await connected(host, guest);
+            await settle(net);
+            const all = host.column(0);
+            expect(guest.column(0)).toEqual(all);
+            expect(all.slice(0, 4)).toEqual(SHARED);
+            expect(all.slice(4).toSorted()).toEqual([...typed.values()].flat().toSorted());
+        }),
+    );
+});
+
+describe("a round taken up again by a different host", () => {
+    it.each([
+        ["closed", "ebb"],
+        ["closed", "plus"],
+        ["open and waiting", "ebb"],
+        ["open and waiting", "plus"],
+    ] as const)("connects a guest whose copy is %s, hosted on %s", (state, hosting) =>
+        seated(async (seat) => {
+            const net = createNet();
+            const first = await seat("plus", HOST, net);
+            const guest = await seat("plus", GUEST, net);
+            const other = await seat(hosting, THIRD, net);
+            const path = await first.create();
+            await first.type(0, 0, "perm");
+            for (const app of [guest, other]) await app.join(await first.share());
+            await until(() => first.peers().length === 2);
+            await settle(net);
+            await other.close();
+            if (state === "closed") await guest.close();
+            // The laptop everyone was connected to goes.
+            await first.close();
+            await settle(net);
+
+            await other.openAlone(path);
+            await guest.join(await other.share());
+            await connected(guest, other);
+            await other.type(1, 0, "from the new host");
+            await settle(net);
+            await guest.type(2, 0, "and back");
+            await settle(net);
+            for (const { column } of [guest, other]) {
+                expect(column(0)).toEqual(["perm", "from the new host", "and back"]);
+            }
+        }),
+    );
+});
+
 describe("the first words of a session", () => {
     it("are read by ebb as they were meant", async () => {
         const ebb = await start("ebb", HOST, createNet());

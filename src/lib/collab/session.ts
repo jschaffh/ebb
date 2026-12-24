@@ -132,6 +132,12 @@ export interface CollabSession {
      */
     invite(endpointId: string, role: Role): Promise<void>;
     /**
+     * Dials a peer this round has come to know since the session started, at
+     * the relay it is known to be on, and keeps trying like any other. One this
+     * session already holds is left alone.
+     */
+    reach(endpointId: string, relayUrl?: string): void;
+    /**
      * Tells a connected peer this side has saved them, so they save this side
      * back and the pair is reachable in both directions. A no-op for a peer
      * this session is not holding: there is nowhere to say it.
@@ -852,6 +858,24 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
                 // instead of a peer. That is the invite working.
                 if (!isInvited(err)) throw err;
             }
+        },
+
+        reach(target, relayUrl) {
+            if (relayUrl) relays.set(target, relayUrl);
+            if (stopped || live.has(target)) return;
+            if (!policy.knownPeers.includes(target)) policy.knownPeers.push(target);
+            policy.roles[target] ??= knownRoundViewers(deps.roundId).includes(target)
+                ? "viewer"
+                : "editor";
+            gone.delete(target);
+            // Now, and not when a ladder already climbing next comes round.
+            retries.get(target)?.();
+            retries.delete(target);
+            void dialPeer(target).catch((err: unknown) => {
+                if (stopped || isInvited(err) || live.has(target)) return;
+                unreachable.add(target);
+                redial(target);
+            });
         },
 
         announceContact(target) {

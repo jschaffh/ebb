@@ -47,6 +47,7 @@ import {
     knownRoundPeers,
     knownRoundViewers,
     rememberRoundPeers,
+    rememberRoundRelay,
     rememberRoundRole,
     setRoundPeers,
 } from "@/lib/collab/roundPeers";
@@ -204,6 +205,15 @@ describe("the idle invite listener", () => {
 });
 
 describe("a session opened for a round", () => {
+    it("ends when another file that holds the same round is opened", async () => {
+        const first = await startForRound(round);
+        expect(await resumeSession(round)).toBeNull();
+        expect(currentSession()).toBe(first);
+        useFlowStore.setState({ docPath: "/flows/round-4-harvard.ebb" });
+        await resumeSession(round);
+        expect(currentSession()).toBeNull();
+    });
+
     it("comes up for the round that is loaded", async () => {
         const session = await startForRound(round);
         expect(session!.roundId).toBe(round.id);
@@ -272,6 +282,23 @@ describe("a session opened for a round", () => {
 });
 
 describe("a peer nobody has saved", () => {
+    // A round typed with sharing off has no sidecar, and closing it without
+    // another keystroke would lose the names the guest has just been given.
+    it("puts the round's names on disk as they arrive", async () => {
+        const files = new Map<string, string>();
+        setSidecarFs({
+            read: async (id) => files.get(id) ?? null,
+            write: async (id, text) => void files.set(id, text),
+        });
+        useFlowStore.getState().loadRound(round, { docPath: "/flows/round-3-harvard.ebb" });
+        const host = await startForRound(round);
+        expect(files.size).toBe(0);
+        await guestJoins(host!);
+        const kept = parseSidecar(files.get(round.id)!, round.id, hashText(serializeFlow(round)));
+        expect(kept!.doc).toEqual(getReplica());
+        setSidecarFs(null);
+    });
+
     /** Brings a guest onto the host's session, the way a ticket does. */
     async function guestJoins(host: CollabSession, displayName?: string): Promise<void> {
         const ticket = encodeTicket(await host.share("editor"));
@@ -639,6 +666,31 @@ describe("joining a round that is already the open flow", () => {
         await resumeJoined("/flows/round-1-yale.ebb");
         expect(currentSession()).toBeNull();
         expect(net.calls.filter((c) => c.op === "dial")).toEqual([]);
+    });
+
+    // The other file may hold this very round, filed on its own because the two
+    // would have doubled, and a session is told from another by its round.
+    it("ends a session that is up when the join landed in another file", async () => {
+        await startForRound(round);
+        await resumeJoined("/flows/round-3-harvard-2.ebb", "kim");
+        expect(currentSession()).toBeNull();
+    });
+
+    it("dials a host the running session never heard of, where the join found them", async () => {
+        await startForRound(round, ["sam"]);
+        net.reset();
+        rememberRoundPeers(round.id, ["kim"]);
+        rememberRoundRelay(round.id, "kim", "https://kim.example/");
+        await resumeJoined(PATH, "kim");
+        expect(net.calls.filter((c) => c.op === "dial")).toEqual([
+            expect.objectContaining({ endpointId: "kim", relayUrl: "https://kim.example/" }),
+        ]);
+        await vi.waitFor(() =>
+            expect(currentSession()!.pending()).toContainEqual({
+                endpointId: "kim",
+                unreachable: true,
+            }),
+        );
     });
 });
 

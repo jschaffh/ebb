@@ -303,7 +303,7 @@ function persist(path: string, round: FlowRound, force: boolean): Promise<Landed
         // Beside each save, and only once the flow itself landed: a sidecar
         // that outran the file it stamps would be discarded on the next open
         // anyway.
-        void persistReplica(round, text);
+        void persistReplica(round, text, path);
         return "file";
     });
     // A save that throws outright reports nothing landed, and must not stall

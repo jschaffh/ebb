@@ -16,8 +16,9 @@ context: prepping and organizing past flows from the dashboard between rounds.
 
 Ebb is a local-first, privacy-centric, keyboard-first tool for flowing debate
 rounds. There is no backend, no account, and no telemetry, and it works with no
-network at all. Sharing a flow with a partner is the one networked feature: it
-is opt-in, off by default, and reaches only the peers you invite. It exists to
+network at all. Sharing a flow with a partner is ebb's one networked feature: it
+is opt-in, off by default, and reaches only the peers you invite. ebb+ adds
+requests to an AI provider you bring a key for, on the same terms. It exists to
 be a purpose-built
 instrument for flowing, faster and more precise than a spreadsheet or paper,
 with debate-native structure (sides, columns per speech, response numbering,
@@ -60,7 +61,8 @@ speed, density, and correctness rather than decoration or hand-holding.
   requires a network to open, edit, or save one. The user trusts it with a round
   because it cannot lose data and never talks to anyone uninvited.
 - **Consent, not abstinence.** A flow leaves the machine only when the user
-  sends it somewhere: an export they choose, or a peer they invite. Shared
+  sends it somewhere: an export they choose, a peer they invite, or an AI
+  provider they ask. Shared
   editing sits behind a master switch that is off by default, and the off state
   is proven by test, not promised.
 - **A shared round is honest about the one loss it can cause.** Solo, nothing

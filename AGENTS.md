@@ -55,10 +55,31 @@ against it.
       config, update pings outside the signed updater, accounts, or a backend of
       our own.
     - **Permitted, behind an explicit opt-in**: sending a flow to a peer the user
-      invited. Shared editing is the only such feature, specced in
+      invited. Shared editing is ebb's only such feature, specced in
       `docs/superpowers/specs/2026-07-26-shared-editing-design.md`. It sits behind
       a master switch, `collabEnabled`, that is off by default, and off leaves
       every route dead.
+    - **ebb+ permits a second, behind an opt-in of its own**: a request to the AI
+      provider whose key the user brought, sent when they press a button and at
+      no other time. Its switch is `plus.aiEnabled`, off by default. It is
+      desktop only, because a browser has nowhere to keep a key, and off leaves
+      every route dead. Two gates rather than one here too: every route in
+      `src/lib/plus/ai/client.ts` asks `aiLive()` before it calls the shell, and
+      `src-tauri/src/ai.rs` reads `[plus] ai_enabled` out of `config.toml` before
+      it opens a `Line`, the only thing that can reach a provider.
+      `test/lib/plus/ai/optIn.test.ts` drives every route against a recording
+      shell with the switch on and again with it off, and `off_never_connects`
+      in `ai.rs` does the same at the socket: on, both recorders fill, which is
+      what makes the empty ones mean the gates held. The provider's address is
+      written in Rust and the webview names only the provider, so nothing in it
+      can point a key or a flow anywhere else. A key is a file beside
+      `identity.key`, written the same way. It never goes in `config.toml`,
+      which can sync between machines, and no command gives one back. A failure
+      crosses as one word from a closed set, so what a provider says reaches no
+      message and no log. A paste or a flow goes into a prompt as data and never
+      as instructions, and what comes back is a proposal: only the debater's
+      own press puts it in the round. A report draft carries a partner's text to
+      the provider, and the button has to go on saying so.
     - **On is not the same as reachable, and a launch is not consent.** The
       master switch unlocks Share and Join; it binds nothing on its own, so a
       cold launch with shared editing on says nothing to anyone. Staying bound

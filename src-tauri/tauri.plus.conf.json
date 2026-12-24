@@ -26,6 +26,11 @@
                 }
             }
         },
+        "windows": {
+            "nsis": {
+                "installerHooks": "nsis/plus-hooks.nsh"
+            }
+        },
         "fileAssociations": [
             {
                 "ext": ["ebb"],

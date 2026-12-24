@@ -247,7 +247,13 @@ function Preview({
                                             <ArrowRight className="text-muted-foreground size-3 shrink-0" />
                                         </>
                                     )}
-                                    <span className="font-medium break-words">{change.after}</span>
+                                    {change.after ? (
+                                        <span className="font-medium break-words">
+                                            {change.after}
+                                        </span>
+                                    ) : (
+                                        <span className="text-muted-foreground">No name</span>
+                                    )}
                                 </span>
                                 {change.doubt && (
                                     <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-[12px]">

@@ -169,6 +169,28 @@ describe("filling in", () => {
         expect(scouting().neg.second.last).toBe("B");
     });
 
+    it("shows a name the paste takes out, which can be left in", async () => {
+        const row = async (field: string) => screen.findByTestId(`pairing-${field}`);
+        useFlowStore.getState().loadRound(makeFlowRound({ event: "policy" }));
+        useFlowStore.getState().setScouting({
+            affSchool: "Michigan",
+            aff: { first: { first: "Ana", last: "Rosen" }, second: { first: "Bo", last: "Vale" } },
+        });
+        const debaters = [{ first: null, last: "Lopez" }];
+        onDesktop(answered({ aff: { school: "Kansas", debaters } }));
+        open();
+        await fillFrom("AFF Kansas Lopez");
+        expect(await row("aff.first")).toHaveTextContent("Ana RosenLopez");
+        expect(await row("aff.second")).toHaveTextContent("Bo ValeNo name");
+        await userEvent.click(await row("aff.first"));
+        await userEvent.click(screen.getByTestId("pairing-apply"));
+        expect(scouting().affSchool).toBe("Kansas");
+        expect(scouting().aff).toEqual({
+            first: { first: "Ana", last: "Rosen" },
+            second: { first: "", last: "" },
+        });
+    });
+
     it("cancels without changing anything, and keeps the paste", async () => {
         onDesktop(LD.answer);
         const before = scouting();

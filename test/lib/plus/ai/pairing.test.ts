@@ -89,7 +89,7 @@ describe("reading a pairing", () => {
 
 describe("names and codes", () => {
     const fold = (aff: object, event: "policy" | "ld" = "policy") =>
-        told(changesFor(answered({ aff }), "Harker AB Ana Bo Smith Li Vikrant", event));
+        told(changesFor(answered({ aff }), "Harker AB AA Ana Bo Smith Li Vikrant", event));
 
     it("folds a code by how many debate on a side", () => {
         expect(fold({ code: "AB" })).toEqual({ "aff.first": "A", "aff.second": "B" });
@@ -161,6 +161,22 @@ describe("names and codes", () => {
         });
     });
 
+    it("says so for both partners, since the second is the same coin", () => {
+        const debaters = [
+            { first: "Ana", last: null },
+            { first: "Bo", last: null },
+        ];
+        expect(fold({ code: "AB", debaters })).toEqual({
+            "aff.first": "Ana A (guess)",
+            "aff.second": "Bo B (guess)",
+        });
+        // With one initial between them there is nothing to get wrong.
+        expect(fold({ code: "AA", debaters })).toEqual({
+            "aff.first": "Ana A",
+            "aff.second": "Bo A",
+        });
+    });
+
     it("makes nothing of a code it cannot read", () => {
         expect(fold({ code: "ABCD" })).toEqual({});
         expect(fold({ code: "7" }, "ld")).toEqual({});
@@ -228,6 +244,40 @@ describe("what Round Info already says", () => {
         expect(changesFor(answer, pasted, "policy", scouting)).toEqual([]);
     });
 
+    /** What a code or a name does to an aff that Round Info already has names for. */
+    const over = (names: Scouting["aff"], aff: object) =>
+        told(
+            changesFor(answered({ aff }), "Harker WN NW LK Henry", "policy", named({ aff: names })),
+        );
+
+    it("marks a guess that joins a typed name to an initial, whichever was there first", () => {
+        const henry = [{ first: "Henry", last: null }];
+        expect(over(team(["", "L"], ["", "K"]), { code: "LK", debaters: henry })).toEqual({
+            "aff.first": "Henry L (guess)",
+        });
+        expect(over(team(["Ana", ""], ["Bo", ""]), { code: "WN" })).toEqual({
+            "aff.first": "Ana W (guess)",
+            "aff.second": "Bo N (guess)",
+        });
+        // An initial with a whole name of its own leaves one for Henry.
+        for (const names of [team(["", "K"], ["Sam", "L"]), team(["", ""], ["Sam", "Lee"])]) {
+            expect(over(names, { code: "LK", debaters: henry })).toEqual({
+                "aff.first": "Henry K",
+            });
+        }
+    });
+
+    it("gives a debater with no last name the initial that is not their partner's", () => {
+        for (const code of ["NW", "WN"]) {
+            expect(over(team(["Ana", ""], ["Bo", "Ng"]), { code }), code).toEqual({
+                "aff.first": "Ana W",
+            });
+            expect(over(team(["Bo", "Ng"], ["Ana", ""]), { code }), code).toEqual({
+                "aff.second": "Ana W",
+            });
+        }
+    });
+
     it("replaces another team's name whole", () => {
         const scouting = named({ aff: team(["Al", "Zed"]) });
         const debaters = [{ first: null, last: "Rosen" }];
@@ -248,7 +298,111 @@ describe("what Round Info already says", () => {
     });
 });
 
+describe("a paste that puts another team on a side", () => {
+    const michigan = named({ affSchool: "Michigan", aff: team(["Ana", "Rosen"], ["Bo", "Vale"]) });
+    const over = (aff: object, pasted: string, scouting = michigan) => {
+        const changes = changesFor(answered({ aff }), pasted, "policy", scouting);
+        return { told: told(changes), patch: applyPairing(scouting, changes) };
+    };
+
+    it("takes the old team's names off, and lists each one", () => {
+        const initials = over({ school: "Kansas", code: "RV" }, "AFF Kansas RV");
+        expect(initials.told).toEqual({
+            affSchool: "Kansas",
+            "aff.first": "R",
+            "aff.second": "V",
+        });
+        const one = over(
+            { school: "Kansas", debaters: [{ first: null, last: "Lopez" }] },
+            "AFF Kansas Lopez",
+        );
+        expect(one.told).toEqual({ affSchool: "Kansas", "aff.first": "Lopez", "aff.second": "" });
+        expect(one.patch.aff).toEqual(team(["", "Lopez"]));
+        const none = over({ school: "Kansas" }, "AFF Kansas");
+        expect(none.told).toEqual({ affSchool: "Kansas", "aff.first": "", "aff.second": "" });
+        expect(none.patch.aff).toEqual(team(["", ""]));
+    });
+
+    it.each([
+        ["GBN", "Glenbrook North"],
+        ["MBA", "Montgomery Bell"],
+        ["Bx Sci", "Bronx Science"],
+        ["Bronx Sci", "Bronx High School of Science"],
+        ["St Marks", "St. Mark's"],
+        ["Glenbrook North", "GBN"],
+    ])("knows a school typed as %s and pasted as %s for one team", (typed, school) => {
+        const scouting = { ...michigan, affSchool: typed };
+        const { told: changed } = over({ school, code: "RV" }, `AFF ${school} RV`, scouting);
+        expect(changed).toEqual({ affSchool: school });
+    });
+
+    it("does not take one school for another that it is inside of", () => {
+        const scouting = { ...michigan, affSchool: "Arkansas" };
+        const { told: changed } = over({ school: "Kansas", code: "RV" }, "AFF Kansas RV", scouting);
+        expect(changed).toMatchObject({ "aff.first": "R", "aff.second": "V" });
+    });
+
+    it("keeps the names when the paste does not say the school it answers with", () => {
+        const { told: changed } = over({ school: "Kansas", code: "RV" }, "AFF RV");
+        expect(changed).toEqual({ affSchool: "Kansas (unseen)" });
+    });
+});
+
 describe("sides", () => {
+    it("take each team's names along when the flip went the other way", () => {
+        const scouting = named({
+            affSchool: "Stuyvesant",
+            aff: team(["Ana", "Wang"], ["Bo", "Ng"]),
+            negSchool: "Bronx Science",
+            neg: team(["Cy", "Wu"], ["Di", "Tan"]),
+        });
+        const flipped = {
+            affSchool: "Bronx Science",
+            aff: scouting.neg,
+            negSchool: "Stuyvesant",
+            neg: scouting.aff,
+        };
+        const pasted = "Stuyvesant WN / Bronx Science WT";
+        const codes = readPairing(
+            answered({
+                aff: { school: "Stuyvesant", code: "WN" },
+                neg: { school: "Bronx Science", code: "WT" },
+            }),
+        )!;
+        expect(pairingChanges(codes, scouting, "pf", pasted, TODAY)).toEqual([]);
+        const changes = pairingChanges(swapSides(codes), scouting, "pf", pasted, TODAY);
+        expect(changes.map((change) => change.field)).toEqual([
+            "affSchool",
+            "aff.first",
+            "aff.second",
+            "negSchool",
+            "neg.first",
+            "neg.second",
+        ]);
+        expect(changes.every((change) => !change.doubt)).toBe(true);
+        expect(applyPairing(scouting, changes)).toEqual(flipped);
+
+        // The schools alone say as much about who is where.
+        const schools = readPairing(
+            answered({ aff: { school: "Bronx Science" }, neg: { school: "Stuyvesant" } }),
+        )!;
+        const moved = pairingChanges(schools, scouting, "pf", pasted, TODAY);
+        expect(applyPairing(scouting, moved)).toEqual(flipped);
+    });
+
+    it("do not lend a team the names of a school with one like it", () => {
+        const scouting = named({
+            negSchool: "Michigan State",
+            neg: team(["Cy", "Wu"], ["Di", "Tan"]),
+        });
+        const answer = answered({
+            aff: { school: "Michigan" },
+            neg: { school: "Michigan State" },
+        });
+        const changes = changesFor(answer, "Michigan v Michigan State", "policy", scouting);
+        expect(told(changes)).toEqual({ affSchool: "Michigan" });
+    });
+
     it("trade places on a swap, and only the teams", () => {
         const read = readPairing(PASTES[2].answer)!;
         const swapped = swapSides(read);

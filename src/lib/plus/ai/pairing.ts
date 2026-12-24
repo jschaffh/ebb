@@ -293,11 +293,18 @@ function agrees(a: string, b: string): boolean {
     return x.startsWith(y) || y.startsWith(x);
 }
 
-/** A debater out of a paste, and whether which partner they are was a guess. */
+/** A debater out of a paste, and whether their initial could be their partner's. */
 type Slot = Debater & { guess?: boolean };
 
+/** Both of a side's debaters, first speaker first. */
+type Pair = [Debater, Debater];
+
+const isEmpty = (d: Debater) => !d.first.trim() && !d.last.trim();
+const isWhole = (d: Debater) => Boolean(d.first.trim() && d.last.trim());
+const isSame = (a: Debater, b: Debater) => agrees(a.first, b.first) && agrees(a.last, b.last);
+
 /** The team's debaters. A name wins over a code, and a code fills what no name does. */
-function debatersOf(team: TeamRead, size: 1 | 2, old: Debater[]): Slot[] {
+function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
     const coded = fromCode(team.code, size);
     const named = team.debaters.slice(0, size).map((d) => {
         if (d.last || size === 1) return d;
@@ -316,36 +323,96 @@ function debatersOf(team: TeamRead, size: 1 | 2, old: Debater[]): Slot[] {
         const own = last ? left.findIndex((initial) => agrees(initial, last)) : -1;
         if (own >= 0) left.splice(own, 1);
     }
-    const slots: Slot[] = named.map((d) => {
-        if (d.last || left.length === 0) return d;
-        const guess = left.length > 1;
-        return { first: d.first, last: left.shift()!, ...(guess && { guess }) };
-    });
-    while (slots.length < 2 && left.length > 0) slots.push({ first: "", last: left.shift()! });
+    // One that Round Info has a whole name for is taken, unless the paste names two others.
+    const isTaken = (initial: string) =>
+        named.length < 2 && old.some((o) => isWhole(o) && agrees(initial, o.last));
+    const open = left.filter((initial) => !isTaken(initial));
+    const initials = [...open, ...left.filter(isTaken)];
+    // Read once, since the second of a pair is as much a guess as the first.
+    const guess = new Set((open.length > 0 ? open : left).map(plain)).size > 1;
+    const slots: Slot[] = named.map((d) =>
+        d.last || initials.length === 0 ? d : { first: d.first, last: initials.shift()!, guess },
+    );
+    while (slots.length < 2 && initials.length > 0) {
+        slots.push({ first: "", last: initials.shift()!, guess });
+    }
     return slots;
 }
 
-const isEmpty = (d: Debater) => !d.first.trim() && !d.last.trim();
-const isSame = (a: Debater, b: Debater) => agrees(a.first, b.first) && agrees(a.last, b.last);
-
 /** The fuller of two names for one person, or the new person. */
-function merged(old: Debater, next: Slot): Slot {
-    if (isEmpty(old) || !isSame(old, next)) return next;
+function merged(old: Debater, { guess, ...next }: Slot): Slot {
+    const same = !isEmpty(old) && isSame(old, next);
     const fuller = (a: string, b: string) => (b.trim().length > a.trim().length ? b : a);
-    const both = { first: fuller(old.first, next.first), last: fuller(old.last, next.last) };
-    return { ...both, ...(next.guess && !old.last.trim() && { guess: true }) };
+    const name = same
+        ? { first: fuller(old.first, next.first), last: fuller(old.last, next.last) }
+        : next;
+    // The guess is about which first name an initial goes with. Without a first
+    // name there is none, and Round Info may have had the two together already.
+    const joined = isWhole(name) && !(same && isWhole(old));
+    return guess && joined ? { ...name, guess } : name;
+}
+
+/** How sure it is that two names are one person: more for each half that both have. */
+function likeness(old: Debater, next: Slot | undefined): number {
+    if (!next || isEmpty(old) || !isSame(old, next)) return 0;
+    const both = (half: "first" | "last") => (old[half].trim() && next[half].trim() ? 2 : 0);
+    return 1 + both("first") + both("last");
 }
 
 /**
- * The paste's debaters in the order Round Info has them. A pairing does not say
- * who speaks first, so a debater who already put the partners in order keeps it.
+ * The paste's debaters in the order Round Info has them, with a gap for one it
+ * does not mention. A pairing does not say who speaks first, so a debater who
+ * already put the partners in order keeps it.
  */
-function inOrder(old: [Debater, Debater], next: Slot[]): Slot[] {
-    const fits = (a: number, b: number) =>
-        Boolean(next[b]) && !isEmpty(old[a]) && isSame(old[a], next[b]);
-    const swap = !fits(0, 0) && !fits(1, 1) && (fits(0, 1) || fits(1, 0));
-    // A lone partner who is the second debater leaves the first where they are.
-    return swap ? [next[1] ?? old[0], next[0]] : next;
+function inOrder(old: Pair, next: Slot[]): (Slot | undefined)[] {
+    const fit = (a: number, b: number) => likeness(old[0], next[a]) + likeness(old[1], next[b]);
+    return fit(1, 0) > fit(0, 1) ? [next[1], next[0]] : next;
+}
+
+// --- Teams ---------------------------------------------------------------------
+
+/**
+ * How well two names for a school agree: 2 for the same name, 1 for one that
+ * may be the other written shorter, and 0 for two schools or a blank.
+ */
+function schoolMatch(a: string, b: string | undefined): 0 | 1 | 2 {
+    const [short, long] = [wordsOf(a), wordsOf(b ?? "")].sort(
+        (x, y) => x.join("").length - y.join("").length,
+    );
+    const [brief, full] = [short.join(""), long.join("")];
+    if (!brief) return 0;
+    if (brief === full) return 2;
+    if (full.startsWith(brief)) return 1;
+    // "Bronx Sci" for "Bronx High School of Science".
+    if (short.every((word) => long.some((other) => other.startsWith(word)))) return 1;
+    if (brief.length > 5 || brief[0] !== full[0]) return 0;
+    // "MBA" for "Montgomery Bell", and "GBN" for "Glenbrook North".
+    const initials = long.map((word) => word[0]).join("");
+    if (initials.length > 1 && brief.startsWith(initials)) return 1;
+    let at = 0;
+    for (const letter of full) if (letter === brief[at]) at++;
+    return at === brief.length ? 1 : 0;
+}
+
+const NOBODY: Debater = { first: "", last: "" };
+
+/**
+ * Who Round Info has for the team a paste puts on a side, which is where a name
+ * the paste shortens can be found whole. A team that was on the other side
+ * brings its names along, and a team that was on neither has none here.
+ */
+function namesFor(side: Side, read: PairingRead, scouting: Scouting, said: boolean): Pair {
+    const other = side === "aff" ? "neg" : "aff";
+    const { school } = read[side];
+    const pair = (of: Side): Pair => [scouting[of].first, scouting[of].second];
+    const here = schoolMatch(school, scouting[`${side}School`]);
+    const there = schoolMatch(school, scouting[`${other}School`]);
+    const stays = schoolMatch(read[other].school, scouting[`${other}School`]);
+    if (there > here && there > stays) return pair(other);
+    // A school the paste does not say may be the model's mistake, and a mistake
+    // is no reason to give up a name a debater typed.
+    const replaced = said && school && scouting[`${side}School`]?.trim() && here === 0;
+    return replaced ? [NOBODY, NOBODY] : pair(side);
 }
 
 // --- Proposed changes ----------------------------------------------------------
@@ -365,6 +432,7 @@ interface ChangeBase {
     /** The side it is about, for its color. */
     side?: Side;
     before: string;
+    /** Empty where a name is taken out. */
     after: string;
     doubt?: Doubt;
 }
@@ -378,7 +446,11 @@ const fullName = (d: Debater) =>
         .filter(Boolean)
         .join(" ");
 
-/** What a paste would change in Round Info. What it does not mention is not listed. */
+/**
+ * What a paste would change in Round Info. What it does not mention is not
+ * listed, but for the names of a team it replaces: they would be left standing
+ * under the new one.
+ */
 export function pairingChanges(
     read: PairingRead,
     scouting: Scouting,
@@ -416,20 +488,22 @@ export function pairingChanges(
         const team = read[side];
         text(`${side}School`, `${label} school`, team.school, seen.words(team.school), side);
 
-        const { first, second } = scouting[side];
+        const old = namesFor(side, read, scouting, seen.words(team.school));
+        const next = inOrder(old, debatersOf(team, size, old));
         const code = seen.words(team.code) ? plain(team.code) : "";
         const known = (part: string) => seen.words(part) || code.includes(plain(part));
-        inOrder([first, second], debatersOf(team, size, [first, second])).forEach((next, i) => {
-            const old = i === 0 ? first : second;
-            const { guess, ...value } = merged(old, next);
-            if (isEmpty(value) || fullName(value) === fullName(old)) return;
-            const written = known(next.first) && known(next.last);
+        (["first", "second"] as const).forEach((seat, i) => {
+            const before = scouting[side][seat];
+            const found = next[i];
+            const { guess, ...value }: Slot = found ? merged(old[i], found) : old[i];
+            if (fullName(value) === fullName(before)) return;
+            const written = !found || (known(found.first) && known(found.last));
             const doubt = written ? (guess ? "guess" : undefined) : "unseen";
             changes.push({
-                field: `${side}.${i === 0 ? "first" : "second"}`,
+                field: `${side}.${seat}`,
                 label: speakers[i],
                 side,
-                before: fullName(old),
+                before: fullName(before),
                 after: fullName(value),
                 value,
                 ...(doubt && { doubt }),

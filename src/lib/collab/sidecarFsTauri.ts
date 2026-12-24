@@ -1,5 +1,5 @@
 /**
- * The desktop sidecar adapter: three narrow commands, no path.
+ * The desktop sidecar adapter: four narrow commands, no path.
  *
  * The shell composes the location from the round id, so this module has
  * nothing to say about where the file lives.
@@ -14,5 +14,7 @@ export function createSidecarFs(): SidecarFs {
         read: (roundId) => invoke<string | null>("read_sidecar", { roundId }),
         write: (roundId, text) => invoke<void>("write_sidecar", { roundId, contents: text }),
         readEbb: (roundId) => invoke<string | null>("read_ebb_sidecar", { roundId }),
+        writeEbb: (roundId, text) =>
+            invoke<boolean>("write_ebb_sidecar", { roundId, contents: text }),
     };
 }

@@ -692,6 +692,51 @@ describe.each(["ebb", "plus"] as const)(
     },
 );
 
+describe("a round shared from ebb+ and shared again from ebb on the same computer", () => {
+    it.each(["ebb", "plus"] as const)("has every line once, with a partner on %s", (theirs) =>
+        seated(async (seat) => {
+            const net = createNet();
+            const ebb = await seat("ebb", HOST, net);
+            const plus = await seat("plus", THIRD, net, ebb);
+            const partner = await seat(theirs, GUEST, net);
+            const mine = await plus.create();
+            await plus.type(0, 0, "perm");
+            await plus.type(1, 0, TEXT);
+            await mark(plus, 1, 0, OURS);
+            const theirFile = await partner.join(await plus.share());
+            await connected(plus, partner);
+            await partner.type(2, 0, "from the partner");
+            await plus.run("cell.insert", 1, 0);
+            await plus.type(1, 0, "between");
+            await settle(net);
+            await partner.save();
+            await plus.save();
+            await plus.toStart();
+            await partner.toStart();
+
+            await ebb.openAlone(mine);
+            // ebb forgets who it has just joined when that opens a file, and connects
+            // only where the round was on screen already.
+            if (theirs === "ebb") await partner.openAlone(theirFile);
+            await partner.join(await ebb.share());
+            await connected(ebb, partner);
+            await ebb.type(4, 0, "from ebb");
+            await settle(net);
+            const all = ["perm", "between", TEXT, "from the partner", "from ebb"];
+            expect(ebb.column(0)).toEqual(all);
+            expect(partner.column(0)).toEqual(all);
+            expect(partner.files.get(theirFile)).toBeDefined();
+            await ebb.save();
+            await ebb.toStart();
+
+            // And back again, with the marks only ebb+ knows where they were.
+            await plus.openAlone(mine);
+            expect(plus.column(0)).toEqual(all);
+            expect(plus.sheet().meta["2,0"]).toMatchObject(OURS);
+        }),
+    );
+});
+
 describe("one flow, worked on in both apps by turns", () => {
     it.each(["ebb", "plus"] as const)("is not doubled when it is shared again, with %s", (theirs) =>
         seated(async (seat) => {

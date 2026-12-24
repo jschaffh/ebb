@@ -20,6 +20,8 @@ export interface SidecarFs {
     write(roundId: string, text: string): Promise<void>;
     /** What ebb wrote about the round, on a machine that has ebb too. */
     readEbb?(roundId: string): Promise<string | null>;
+    /** Leaves one for ebb. Answers whether there is an ebb on this machine to read it. */
+    writeEbb?(roundId: string, text: string): Promise<boolean>;
 }
 
 let cached: SidecarFs | null = null;

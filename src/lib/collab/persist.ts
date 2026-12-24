@@ -15,6 +15,7 @@
 
 import type { FlowRound } from "@/lib/model/flow";
 import { serializeFlow } from "@/lib/persistence/flowFile";
+import { leaveForEbb } from "@/lib/plus/ebbSidecar";
 import { namesFor, replicaFrom } from "@/lib/plus/recovery";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
@@ -204,6 +205,7 @@ export async function persistReplica(
                 doc,
             }),
         );
+        if (knownRoundPeers(round.id).length > 0) await leaveForEbb(fs, { doc, flowText });
     } catch {
         // The flow itself is already saved. A sidecar that did not land only
         // costs a re-seed on the next open.

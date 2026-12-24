@@ -189,6 +189,10 @@ export async function start(app: AppName, id: string, net: Net, beside?: App): P
         read: async (round) => sidecars.get(round) ?? null,
         write: async (round, text) => void sidecars.set(round, text),
         readEbb: async (round) => beside?.sidecars.get(round) ?? null,
+        writeEbb: async (round, text) => {
+            beside?.sidecars.set(round, text);
+            return beside !== undefined;
+        },
     });
     at.store.useFlowStore.setState({
         collabEnabled: true,

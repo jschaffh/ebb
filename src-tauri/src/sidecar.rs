@@ -14,8 +14,9 @@
 //! the way the bridge's session token is.
 //!
 //! A round shared from ebb has its sidecar in ebb's folder and not in this
-//! app's. That one is read, by the same rule and for the same round, and never
-//! written.
+//! app's. That one is read, by the same rule and for the same round. ebb finds
+//! none for a round shared from here and would name its cells afresh, so one is
+//! left for it, where there is an ebb.
 
 use std::path::{Path, PathBuf};
 
@@ -83,6 +84,24 @@ pub fn read_ebb_sidecar(round_id: String) -> Result<Option<String>, String> {
     }
 }
 
+/// Leaves ebb a sidecar for a round shared from here. Answers whether there is
+/// an ebb to leave it for: its folder is never made, since an ebb installed later
+/// takes one that is there for its own settings.
+#[tauri::command(async)]
+pub fn write_ebb_sidecar(round_id: String, contents: String) -> Result<bool, String> {
+    match crate::brand::ebb_dir(&base_dir()?) {
+        Some(ebb) => leave_sidecar_in(&ebb, &round_id, &contents),
+        None => Ok(false),
+    }
+}
+
+fn leave_sidecar_in(ebb: &Path, round_id: &str, contents: &str) -> Result<bool, String> {
+    if !ebb.is_dir() {
+        return Ok(false);
+    }
+    write_sidecar_in(ebb, round_id, contents).map(|()| true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,6 +144,18 @@ mod tests {
             read_sidecar_in(&base, "round_a").unwrap(),
             Some("{\"v\":1}".to_string())
         );
+    }
+
+    #[test]
+    fn a_sidecar_is_left_for_an_ebb_that_is_there_and_for_no_other() {
+        let base = tmpdir("leave");
+        let ebb = base.join("ebb");
+        assert_eq!(leave_sidecar_in(&ebb, "round_a", "x"), Ok(false));
+        assert!(!ebb.exists(), "no folder was made for an ebb that is not here");
+        std::fs::create_dir_all(&ebb).unwrap();
+        assert_eq!(leave_sidecar_in(&ebb, "round_a", "x"), Ok(true));
+        assert_eq!(read_sidecar_in(&ebb, "round_a").unwrap().as_deref(), Some("x"));
+        assert!(leave_sidecar_in(&ebb, "../escape", "x").is_err());
     }
 
     #[test]

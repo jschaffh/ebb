@@ -38,8 +38,8 @@ pub fn built_as_ebb_plus<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri
 /// The folder ebb keeps its settings in, beside this app's own.
 const EBB_SLUG: &str = "ebb";
 
-/// Where ebb keeps its settings, given where this app does. Read and never
-/// written: what is in there is ebb's.
+/// Where ebb keeps its settings, given where this app does. What is in there is
+/// ebb's: it is read, and the one thing written there is `write_ebb_sidecar`'s.
 pub fn ebb_dir(dir: &Path) -> Option<PathBuf> {
     dir.parent().map(|p| p.join(EBB_SLUG))
 }

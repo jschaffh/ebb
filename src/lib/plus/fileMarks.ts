@@ -23,8 +23,9 @@ import type { CellMeta, FlowRound, FlowSheet } from "@/lib/model/flow";
 
 import { isKnownMark, split } from "./ebbCompat";
 
-const FIELD = "plusMarks";
-type InFile = FlowSheet & { [FIELD]?: unknown };
+/** The field of a sheet they are written in. */
+export const MARKS_FIELD = "plusMarks";
+type InFile = FlowSheet & { [MARKS_FIELD]?: unknown };
 
 /** One cell's marks: where it was, what was on it, and the marks. */
 type Entry = [row: number, col: number, of: string, marks: CellMeta];
@@ -57,7 +58,7 @@ function signature(sheet: FlowSheet, row: number, col: number): string {
 }
 
 function sheetApart(sheet: InFile): FlowSheet {
-    const { [FIELD]: stale, ...rest } = sheet;
+    const { [MARKS_FIELD]: stale, ...rest } = sheet;
     const entries: Entry[] = [];
     const meta: Record<string, CellMeta> = {};
     for (const [key, marks] of Object.entries(sheet.meta ?? {})) {
@@ -75,7 +76,7 @@ function sheetApart(sheet: InFile): FlowSheet {
     if (entries.length === 0 || takesTooMuch(entries)) {
         return stale === undefined ? sheet : rest;
     }
-    return { ...rest, meta, [FIELD]: entries } as FlowSheet;
+    return { ...rest, meta, [MARKS_FIELD]: entries } as FlowSheet;
 }
 
 type HoldsMarks = (marks: unknown) => boolean;
@@ -161,7 +162,7 @@ function follow(next: number[], from: number): number {
 }
 
 function sheetTogether(sheet: InFile, holds: HoldsMarks): FlowSheet {
-    const { [FIELD]: field, ...rest } = sheet;
+    const { [MARKS_FIELD]: field, ...rest } = sheet;
     if (field === undefined) return sheet;
     const meta = { ...rest.meta };
     const put = (row: number, col: number, marks: CellMeta) => {

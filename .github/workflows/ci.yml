@@ -27,6 +27,23 @@ jobs:
             - run: npm run lint
             - run: npm run build
 
+    # ebb as it was released and ebb+ as it is here, in one shared round. A job of
+    # its own because it needs a second source tree and says a different thing: red
+    # here means someone on ebb and someone on ebb+ can no longer flow together.
+    compat:
+        name: Shares a round with ebb
+        runs-on: ubuntu-22.04
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: 24
+                  cache: npm
+            - run: npm ci
+            # The commit in test/compat/ebb.json is fetched from ebb's repository
+            # when it is not in this checkout, which holds one commit.
+            - run: npm run test:compat
+
     desktop:
         name: Desktop shell
         runs-on: ubuntu-22.04

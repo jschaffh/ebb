@@ -8,6 +8,7 @@
         "build": "next build",
         "test": "vitest run",
         "test:watch": "vitest",
+        "test:compat": "vitest run --config test/compat/vitest.config.ts",
         "bench": "BENCH_STRICT=1 vitest run test/lib/collab/perf.bench.test.ts",
         "lint": "eslint .",
         "format": "oxfmt .",

@@ -17,6 +17,12 @@ export default defineConfig({
         // Nested git worktrees ship their own copies of the suite (and their
         // own node_modules, so a second React), which otherwise pollute a root
         // `vitest run` with duplicate, failing tests.
-        exclude: [...configDefaults.exclude, "**/.worktrees/**", "**/.claude/**"],
+        exclude: [
+            ...configDefaults.exclude,
+            "**/.worktrees/**",
+            "**/.claude/**",
+            // Runs ebb's own source beside this one: `npm run test:compat`.
+            "test/compat/**",
+        ],
     },
 });

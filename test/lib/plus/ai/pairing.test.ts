@@ -232,6 +232,35 @@ describe("what Round Info already says", () => {
         expect(same({ debaters: [{ first: null, last: "Rosen" }] })).toEqual([]);
     });
 
+    it.each([
+        ["Ana Wang", "Ana W."],
+        ["Ana Ng", "A. Ng"],
+        ["Ana Ng", "A Ng"],
+        ["Sean O'Brien", "O\u2019Brien"],
+        ["Sean O\u2019Brien", "Sean O'Brien"],
+        ["Sean O'Brien", "Sean OBrien"],
+        ["Lani Ka'ahumanu", "Ka\u02bbahumanu"],
+        ["Ana Garcia Lopez", "Garcia-Lopez"],
+        ["Ana Garcia-Lopez", "Ana Garcia Lopez"],
+        ["A.J. Smith", "AJ Smith"],
+        ["Ana W", "Ana W."],
+    ])("keeps %s over %s, which only punctuates it another way", (typed, pasted) => {
+        const debater = (name: string): [string, string] => {
+            const [, first = "", last] = name.match(/^(?:(\S+) )?(.+)$/)!;
+            return [first, last];
+        };
+        const [first, last] = debater(pasted);
+        const scouting = named({ aff: team(debater(typed), ["Bo", "Ng"]) });
+        for (const [event, debaters] of [
+            ["ld", [{ first, last }]],
+            ["policy", [{ first, last }]],
+            ["policy", [{ last: "Ng" }, { first, last }]],
+        ] as const) {
+            const answer = answered({ aff: { debaters } as never });
+            expect(changesFor(answer, `AFF ${pasted} & Ng`, event, scouting)).toEqual([]);
+        }
+    });
+
     it("keeps the order the partners were put in", () => {
         const scouting = named({ aff: team(["", "V"], ["Ana", "Rosen"]) });
         const debaters = [
@@ -381,6 +410,14 @@ describe("a paste that puts another team on a side", () => {
         // One initial in common is chance, and the other debater is somebody else.
         const near = over({ school: "Kansas", code: "RK" }, "AFF Kansas RK").told;
         expect(near).toEqual({ affSchool: "Kansas", "aff.first": "R", "aff.second": "K" });
+        // A period does not make an initial as long as a name of two letters.
+        const short = { ...michigan, aff: team(["Ana", "Wu"], ["Bo", "Ng"]) };
+        const debaters = [
+            { first: "Ana", last: "W." },
+            { first: "Bo", last: "N." },
+        ];
+        const cut = over({ school: "Kansas", debaters }, "AFF Kansas Ana W. & Bo N.", short);
+        expect(cut.told).toMatchObject({ ...asked, "aff.first": "Ana W. (team)" });
         // Nothing is lost by names as full as the ones there.
         const lasts = { ...michigan, aff: team(["", "Rosen"], ["", "Vale"]) };
         const kept = over({ school: "Kansas", code: "Rosen & Vale" }, "Kansas Rosen Vale", lasts);
@@ -593,6 +630,27 @@ describe("teams that trade sides", () => {
         const swapped = pairingChanges(swapSides(kept), round, "pf", pasted, TODAY);
         expect(applyPairing(round, swapped)).toEqual(turned(round));
         expect(seated(read(true), round, "pf")).toEqual(read(true));
+        // Initials with periods know a team that has no school as well.
+        const nameless = named({ neg: round.aff });
+        const listed = answered({
+            sides_known: false,
+            aff: {
+                school: "Stuyvesant",
+                debaters: [
+                    { first: "Ana", last: "W." },
+                    { first: "Bo", last: "N." },
+                ],
+            },
+            neg: { school: "Emory", code: "VK" },
+        });
+        const seats = seated(readPairing(listed)!, nameless, "pf");
+        const text = "Stuyvesant Ana W. & Bo N. / Emory VK";
+        const rows = pairingChanges(seats, nameless, "pf", text, TODAY);
+        expect(applyPairing(nameless, rows.filter(isTrusted))).toEqual({
+            affSchool: "Emory",
+            aff: team(["", "V"], ["", "K"]),
+            negSchool: "Stuyvesant",
+        });
         expect(seated(flipped, emptyScouting(), "pf")).toBe(flipped);
     });
 });

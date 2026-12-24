@@ -14,7 +14,7 @@ import type { Debater, Scouting, Side } from "@/lib/model/types";
 import type { AiObject, AiQuestion } from "./port";
 import { quoted } from "./quoted";
 import { schoolMatch } from "./schools";
-import { plain, wordsOf } from "./words";
+import { lettersOf, plain, wordsOf } from "./words";
 
 /** One round's worth of any paste, with room for the greetings around it. */
 export const MAX_PASTE_CHARS = 12_000;
@@ -267,7 +267,7 @@ function isLastName(code: string, letters: string, size: 1 | 2): boolean {
 }
 
 const isLastNameOf = (name: string, old: Pair) =>
-    old.some((o) => o.last.trim() !== "" && plain(o.last.trim()) === plain(name.trim()));
+    old.some((o) => lettersOf(o.last) !== "" && lettersOf(o.last) === lettersOf(name));
 
 /**
  * The two partners in "Wang-Ng". One debater can have that last name too, so it
@@ -305,9 +305,12 @@ function fromCode(code: string, size: 1 | 2, old: Pair): Debater[] {
     return one ? [one, two].map((last) => ({ first: "", last })) : [];
 }
 
-/** Whether one could be the other written shorter, as an initial is. */
+/**
+ * Whether one could be the other written shorter, as an initial is. A paste is
+ * copied as it is punctuated, which says nothing about who it is.
+ */
 function agrees(a: string, b: string): boolean {
-    const [x, y] = [plain(a.trim()), plain(b.trim())];
+    const [x, y] = [lettersOf(a), lettersOf(b)];
     return x.startsWith(y) || y.startsWith(x);
 }
 
@@ -317,8 +320,8 @@ type Slot = Debater & { guess?: boolean };
 /** Both of a side's debaters, first speaker first. */
 type Pair = [Debater, Debater];
 
-const isEmpty = (d: Debater) => !d.first.trim() && !d.last.trim();
-const isWhole = (d: Debater) => Boolean(d.first.trim() && d.last.trim());
+const isEmpty = (d: Debater) => !lettersOf(d.first) && !lettersOf(d.last);
+const isWhole = (d: Debater) => Boolean(lettersOf(d.first) && lettersOf(d.last));
 const isSame = (a: Debater, b: Debater) => agrees(a.first, b.first) && agrees(a.last, b.last);
 
 /** The team's debaters. A name wins over a code, and a code fills what no name does. */
@@ -335,7 +338,9 @@ function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
     const named = debaters.slice(0, size).map((d) => {
         if (d.last || size === 1) return d;
         // Whose initial is whose may be settled already, and then it is no guess.
-        const known = old.find((o) => o.last.trim() && plain(o.first.trim()) === plain(d.first));
+        const known = old.find(
+            (o) => lettersOf(o.last) && lettersOf(o.first) === lettersOf(d.first),
+        );
         const theirs = known && coded.some((c) => agrees(c.last, known.last));
         return theirs ? { first: d.first, last: known.last } : d;
     });
@@ -355,7 +360,7 @@ function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
     const open = left.filter((initial) => !isTaken(initial));
     const initials = [...open, ...left.filter(isTaken)];
     // Read once, since the second of a pair is as much a guess as the first.
-    const guess = new Set((open.length > 0 ? open : left).map(plain)).size > 1;
+    const guess = new Set((open.length > 0 ? open : left).map(lettersOf)).size > 1;
     const slots: Slot[] = named.map((d) =>
         d.last || initials.length === 0 ? d : { first: d.first, last: initials.shift()!, guess },
     );
@@ -367,7 +372,7 @@ function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
 
 /** The fuller of two names for one person, or the new person. */
 function merged(old: Debater, next: Debater): Debater {
-    const fuller = (a: string, b: string) => (b.trim().length > a.trim().length ? b : a);
+    const fuller = (a: string, b: string) => (lettersOf(b).length > lettersOf(a).length ? b : a);
     return !isEmpty(old) && isSame(old, next)
         ? { first: fuller(old.first, next.first), last: fuller(old.last, next.last) }
         : { first: next.first, last: next.last };
@@ -376,7 +381,8 @@ function merged(old: Debater, next: Debater): Debater {
 /** How sure it is that two names are one person: more for each half that both have. */
 function likeness(old: Debater, next: Slot | undefined): number {
     if (!next || isEmpty(old) || !isSame(old, next)) return 0;
-    const both = (half: "first" | "last") => (old[half].trim() && next[half].trim() ? 2 : 0);
+    const both = (half: "first" | "last") =>
+        lettersOf(old[half]) && lettersOf(next[half]) ? 2 : 0;
     return 1 + both("first") + both("last");
 }
 
@@ -402,7 +408,7 @@ function isGuess(old: Pair, next: (Slot | undefined)[], seat: 0 | 1, size: 1 | 2
     // Settled when the partner is known by a name of their own, and no question
     // when both have the same one.
     const partnerKnown = likeness(old[1 - seat], theirs) > 1;
-    const alike = Boolean(mine.last && theirs) && plain(mine.last) === plain(theirs!.last);
+    const alike = Boolean(mine.last && theirs) && lettersOf(mine.last) === lettersOf(theirs!.last);
     return size === 2 && !partnerKnown && !alike;
 }
 
@@ -526,8 +532,10 @@ function placed(
     // say that this is another team before a name that was typed goes. An initial
     // is no loss.
     const isLost = (d: Debater, i: number) =>
-        d.first.trim().length > Math.max(1, there[i]?.first.length ?? 0) ||
-        d.last.trim().length > Math.max(1, there[i]?.last.length ?? 0);
+        (["first", "last"] as const).some(
+            (half) =>
+                lettersOf(d[half]).length > Math.max(1, lettersOf(there[i]?.[half] ?? "").length),
+        );
     // A school the paste does not say may be the model's mistake, and a mistake
     // is no reason to give up a name either.
     const replaced = another && (crossed ? other : known);

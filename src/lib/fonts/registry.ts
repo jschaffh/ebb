@@ -15,8 +15,9 @@ export type FontId =
     | "cabin"
     | "lato"
     | "open-sans"
-    | "geist-sans";
-export type FontCategory = "mono" | "sans";
+    | "geist-sans"
+    | "times";
+export type FontCategory = "mono" | "sans" | "serif";
 
 export interface FontOption {
     id: FontId;
@@ -79,6 +80,13 @@ export const FONTS: FontOption[] = [
         label: "Geist Sans",
         cssVar: "var(--font-geist-sans)",
         category: "sans",
+    },
+    // The computer's own copy, since it cannot be shipped. `plus.css` names it.
+    {
+        id: "times",
+        label: "Times New Roman",
+        cssVar: "var(--font-times)",
+        category: "serif",
     },
 ];
 

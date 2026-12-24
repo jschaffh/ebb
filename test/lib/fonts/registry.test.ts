@@ -11,7 +11,7 @@ import {
 } from "@/lib/fonts/registry";
 
 describe("font registry", () => {
-    it("lists exactly the nine curated fonts in order", () => {
+    it("lists exactly the ten curated fonts in order", () => {
         expect(FONTS.map((f) => f.id)).toEqual([
             "commit-mono",
             "plex-mono",
@@ -22,6 +22,7 @@ describe("font registry", () => {
             "lato",
             "open-sans",
             "geist-sans",
+            "times",
         ]);
     });
 

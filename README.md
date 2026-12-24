@@ -1,12 +1,25 @@
 <div align="center">
 
-<img src="public/logo.svg" alt="ebb" width="180" />
+<img src="public/logo.svg" alt="ebb+" width="200" />
 
-# ebb
+# ebb+
 
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL_2.0-7c3aed.svg)](https://www.mozilla.org/MPL/2.0/)
 
 </div>
+
+**ebb+** is [ebb](https://github.com/shreerammodi/ebb) by Shreeram Modi with more
+features: shorthand that expands as you type, themes for the whole sheet, search
+across your flows, round reports, automatic argument numbers, and more. It takes
+ebb's updates as they come, and shares rounds and files with people who use ebb.
+See [what it adds](docs/EBB-PLUS.md) and [what changed](CHANGELOG-PLUS.md).
+
+ebb+ builds are on [this repository's releases
+page](https://github.com/jschaffh/ebb/releases) once one is published. Everything
+below is ebb's own README, and its instructions hold for ebb+ with the name
+changed.
+
+---
 
 **ebb** is a modern, keyboard-first editor for flowing competitive debate
 rounds. ebb is open source under the [Mozilla Public License

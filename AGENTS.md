@@ -21,6 +21,24 @@ policy is in `src-tauri/tauri.conf.json`.
 Run `npm test` and `npm run lint` before considering a change complete.
 Formatting is `oxfmt` (via `npm run format` / `format:check`), not Prettier.
 
+## ebb+
+
+This repository is **ebb+**, a fork that adds features to ebb and keeps taking
+ebb's releases. `docs/EBB-PLUS.md` is the map of what it adds, and has to stay
+true: a feature's hooks and tests are listed there because a merge is checked
+against it.
+
+- New code goes in `src/lib/plus`, `src/components/plus` or a Rust module of its
+  own, with the smallest hook that works in a file ebb owns, so ebb's next release
+  merges. New settings go in `src/lib/plus/settings.ts`.
+- Never change what ebb and ebb+ say to each other: the protocol version, the
+  connection id, the pairing salt, the ticket prefix, or the flow file's version.
+  Anything added to a flow is optional and survives a trip through ebb.
+- ebb's releases come in by `git merge`, not rebase, because ebb+'s history is
+  published. The preference for a linear history is for work inside ebb+.
+- `CHANGELOG.md` and `src-tauri/tauri.conf.json` are ebb's files. Use
+  `CHANGELOG-PLUS.md` and `src-tauri/tauri.plus.conf.json`.
+
 ## Conventions
 
 - **Tests live under `test/`**, mirroring the `src/` tree: the suite for

@@ -1,0 +1,62 @@
+name: Check for an ebb release
+
+# ebb+ carries ebb's updates by merging its releases. This looks once a week for
+# one that has not been merged and says what taking it involves. It never merges
+# and never pushes: a conflict is a choice between two features, which is a
+# person's to make.
+on:
+    schedule:
+        - cron: "17 14 * * 1"
+    workflow_dispatch:
+
+permissions: {}
+
+jobs:
+    check:
+        name: Look for a new release
+        runs-on: ubuntu-22.04
+        permissions:
+            contents: read
+            issues: write
+        steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  # Whether ebb's release is already here is a question about
+                  # history, so all of it is needed.
+                  fetch-depth: 0
+
+            - name: Install Node
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: 24
+
+            - name: Compare with ebb
+              id: compare
+              run: |
+                  node scripts/upstream-check.mjs report.md > said.txt
+                  cat said.txt
+                  # A line that is not name=value fails the step.
+                  grep '^release=' said.txt >> "$GITHUB_OUTPUT" || true
+
+            # One issue per release, however many weeks it waits. A fork starts
+            # with issues turned off, and then the run fails instead, which is
+            # the other way GitHub has of sending its owner an email.
+            - name: Say so
+              if: steps.compare.outputs.release != ''
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  RELEASE: ${{ steps.compare.outputs.release }}
+              run: |
+                  cat report.md >> "$GITHUB_STEP_SUMMARY"
+                  title="ebb $RELEASE is out"
+                  if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" != true ]; then
+                      echo "::error::$title. Read this run's summary. Turn on Issues in the repository's settings to get an issue instead."
+                      exit 1
+                  fi
+                  known=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 200 --json title --jq '.[].title')
+                  if printf '%s\n' "$known" | grep -Fxq "$title"; then
+                      echo "Already reported."
+                      exit 0
+                  fi
+                  gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file report.md

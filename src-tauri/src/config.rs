@@ -159,6 +159,7 @@ fn render_toml(existing: Option<&str>, config: &Json) -> Result<String, String> 
     if let Json::Object(obj) = config {
         merge_into(doc.as_table_mut(), obj, false);
     }
+    crate::plus_order::keep(&mut doc, config);
     Ok(doc.to_string())
 }
 
@@ -344,6 +345,29 @@ mod tests {
         let out = render_toml(Some(existing), &json!({ "theme": "dark" })).unwrap();
         assert!(out.contains("my_custom = 3"), "unknown key kept: {out}");
         assert!(out.contains("# personal"));
+    }
+
+    #[test]
+    fn shorthand_keeps_the_order_the_app_has_it_in() {
+        let list = json!({ "plus": { "abbreviations": { "z/": "1", "m/": "2", "a/": "3" } } });
+        let first = render_toml(None, &list).unwrap();
+        let renamed = json!({ "plus": { "abbreviations": { "z/": "1", "n/": "2", "a/": "3" } } });
+        let out = render_toml(Some(&first), &renamed).unwrap();
+        assert_eq!(
+            serde_json::to_string(&parse_toml_to_json(&out).unwrap()).unwrap(),
+            serde_json::to_string(&renamed).unwrap()
+        );
+    }
+
+    /// An emptied list has to read back as empty: absent is what brings the
+    /// starting list back.
+    #[test]
+    fn an_emptied_shorthand_list_stays_in_the_file() {
+        let full = json!({ "plus": { "abbreviations": { "z/": "1" } } });
+        let first = render_toml(None, &full).unwrap();
+        let empty = json!({ "plus": { "abbreviations": {} } });
+        let out = render_toml(Some(&first), &empty).unwrap();
+        assert_eq!(parse_toml_to_json(&out).unwrap(), empty);
     }
 
     /// Every read the watcher performs feeds the watcher an open event of

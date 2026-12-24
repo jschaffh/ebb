@@ -64,7 +64,7 @@ describe("ebb+ settings", () => {
         });
         expect(plus.abbreviations).toEqual({ ok: "fine" });
         expect(plus.theme).toBeNull();
-        expect(plus.themes).toEqual({ good: { name: "Good", base: "light", colors } });
+        expect(plus.themes).toEqual({ good: { name: "Good", base: "dark", colors } });
         expect(plus.aiEnabled).toBe(false);
         expect(plus.aiProvider).toBe("anthropic");
         expect(plus.aiModels).toEqual({ anthropic: "claude-opus-5-6", openrouter: "" });

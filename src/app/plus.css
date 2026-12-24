@@ -1,0 +1,231 @@
+/* ============================================================
+   EBB+ THEMES
+
+   What an ebb+ theme draws differently from ebb. A theme sets its colors as
+   custom properties on <html> (src/lib/plus/themeTokens.ts), beside a
+   data-ebb-theme attribute, and every rule here asks for that attribute: with no
+   ebb+ theme on, nothing below matches and the app is ebb's own.
+
+   ebb's tokens need no help, since the theme sets those by name. This file is for
+   what ebb fixes to paper: the flow sheet, the grid library's own menu, and the
+   few surfaces with colors of their own. Selectors carry the attribute as well as
+   ebb's classes, which is what outranks globals.css and the grid's stylesheets
+   whichever order they load in.
+
+   A theme is for the screen. Paper is white whatever the theme, so its colors
+   are not set in print and the rules for a page are ebb's.
+   ============================================================ */
+
+:root {
+    /* The computer's own Times, which cannot be shipped with the app. Liberation
+       Serif and Tinos have its widths, for a Linux machine without it. */
+    --font-times: "Times New Roman", Times, "Liberation Serif", Tinos, serif;
+}
+
+@media screen {
+    /* --- The sheet ----------------------------------------------------------- */
+
+    /* The grid wrapper nests a second element with this class inside the first,
+       and both take these. */
+    html[data-ebb-theme] .ht-theme-main {
+        color-scheme: var(--sheet-scheme);
+
+        --aff: var(--sheet-aff);
+        --neg: var(--sheet-neg);
+        --partner: var(--sheet-partner);
+        --spacer: var(--sheet-spacer);
+
+        --ht-background-color: var(--sheet);
+        --ht-background-secondary-color: var(--sheet-fill);
+        --ht-foreground-color: var(--sheet-ink);
+        --ht-foreground-secondary-color: var(--sheet-muted);
+        --ht-placeholder-color: var(--sheet-muted);
+        --ht-disabled-color: var(--sheet-muted);
+        --ht-read-only-color: var(--sheet-muted);
+        --ht-border-color: var(--sheet-line);
+        --ht-cell-vertical-border-color: var(--sheet-line);
+        --ht-cell-horizontal-border-color: var(--sheet-line);
+        --ht-cell-read-only-background-color: var(--sheet-spacer);
+
+        --ht-accent-color: var(--sheet-sel);
+        --ht-cell-selection-background-color: var(--sheet-sel);
+        --ht-cell-editor-foreground-color: var(--sheet-ink);
+
+        /* A selected column's header is tinted, not filled: the side ink it
+           keeps would be lost on a solid patch of the selection color. */
+        --ht-header-background-color: var(--sheet);
+        --ht-header-foreground-color: var(--sheet-ink);
+        --ht-header-highlighted-background-color: var(--sheet-fill);
+        --ht-header-highlighted-foreground-color: var(--sheet-ink);
+        --ht-header-active-background-color: var(--sheet-active);
+        --ht-header-active-foreground-color: var(--sheet-ink);
+        --ht-header-active-border-color: var(--sheet-sel);
+
+        --ht-scrollbar-track-color: var(--sheet-fill);
+        --ht-scrollbar-thumb-color: var(--sheet-thumb);
+    }
+
+    /* --- Marks on a cell ----------------------------------------------------- */
+
+    html[data-ebb-theme] .handsontable td.flow-card {
+        box-shadow: inset 0 -2px 0 var(--sheet-card);
+    }
+    html[data-ebb-theme] .handsontable td.flow-group {
+        box-shadow: inset 3px 0 0 var(--sheet-muted);
+    }
+    html[data-ebb-theme] .handsontable td.flow-card.flow-group {
+        box-shadow:
+            inset 0 -2px 0 var(--sheet-card),
+            inset 3px 0 0 var(--sheet-muted);
+    }
+    html[data-ebb-theme] .handsontable td.flow-kicked {
+        background-image: linear-gradient(
+            to bottom right,
+            transparent calc(50% - 0.5px),
+            var(--sheet-slash) calc(50% - 0.5px),
+            var(--sheet-slash) calc(50% + 0.5px),
+            transparent calc(50% + 0.5px)
+        );
+    }
+    html[data-ebb-theme] .handsontable td.cell-linked::before {
+        background: var(--sheet-linked);
+    }
+    html[data-ebb-theme] .handsontable td.cell-moving {
+        background: var(--sheet-moving);
+    }
+
+    html[data-ebb-theme] .handsontable .flow-extended-mark,
+    html[data-ebb-theme] .handsontable .flow-label-dropped,
+    html[data-ebb-theme] .handsontable .flow-label-reply {
+        color: var(--sheet-muted);
+    }
+    html[data-ebb-theme] .handsontable .flow-label-starred,
+    html[data-ebb-theme] .handsontable .flow-label-impact {
+        color: var(--sheet-warn);
+    }
+
+    html[data-ebb-theme] .handsontable .flow-grip {
+        background:
+            radial-gradient(circle, var(--sheet-muted) 1px, transparent 1.3px) center / 4px 4px,
+            var(--sheet);
+    }
+    html[data-ebb-theme] .flow-drop-bar {
+        background: var(--sheet-sel);
+    }
+    html[data-ebb-theme] .flow-drag-image {
+        background: var(--sheet-sel);
+        color: var(--sheet-sel-ink);
+    }
+    /* Repeats the attribute for the reason ebb's own rule does: the grid gives
+       cell (0,0) an ::after that would otherwise win. */
+    html[data-ebb-theme] .ht-theme-main .handsontable td.ebb-peer[data-peer][data-peer]::after {
+        color: var(--sheet-partner-ink);
+    }
+
+    /* A highlighted cell is yellow whatever the sheet is, so everything drawn on
+       it goes back to inks for a light page. The sheet's names are set again on
+       the cell, and the rules above read them from there. */
+    html[data-ebb-theme] .handsontable td.flow-highlight:not(.cell-moving) {
+        --aff: var(--marked-aff);
+        --neg: var(--marked-neg);
+        --partner: var(--marked-partner);
+        --ht-foreground-color: var(--marked-ink);
+        --sheet: #fff;
+        --sheet-muted: var(--marked-muted);
+        --sheet-slash: var(--marked-muted);
+        --sheet-warn: var(--marked-warn);
+        --sheet-card: var(--marked-card);
+        --sheet-linked: var(--marked-linked);
+        --sheet-partner-ink: var(--marked-partner-ink);
+    }
+
+    /* --- The grid's menu ------------------------------------------------------ */
+
+    /* It hangs off <body>, in a portal with the sheet's own class, and floats
+       over the app, so it wears the app's popover colors and not the sheet's. */
+    html[data-ebb-theme] .ht-portal.ht-theme-main {
+        --ht-background-color: var(--popover);
+        --ht-foreground-color: var(--popover-foreground);
+        --ht-disabled-color: var(--muted-foreground);
+        --ht-border-color: var(--border);
+        --ht-menu-border-color: var(--border);
+        --ht-menu-shadow-color: #000;
+        --ht-menu-item-hover-color: var(--popover-foreground);
+        --ht-menu-item-active-color: var(--sel);
+        --ht-accent-color: var(--sel);
+    }
+
+    /* --- The decision view ---------------------------------------------------- */
+
+    html[data-ebb-theme] .decision-flow td.flow-highlight {
+        background-color: var(--decision-highlight);
+    }
+    html.dark[data-ebb-theme] .decision-flow td.flow-highlight {
+        --aff: var(--marked-aff);
+        --neg: var(--marked-neg);
+        --warn: var(--marked-warn);
+        --muted-foreground: var(--marked-muted);
+        --decision-card: var(--marked-card);
+    }
+    html[data-ebb-theme] .decision-flow td.flow-card {
+        box-shadow: inset 0 -2px 0 var(--decision-card);
+    }
+    html[data-ebb-theme] .decision-flow td.flow-card.flow-group {
+        box-shadow:
+            inset 0 -2px 0 var(--decision-card),
+            inset 3px 0 0 var(--muted-foreground);
+    }
+    html[data-ebb-theme] .decision-flow .flow-label-starred,
+    html[data-ebb-theme] .decision-flow .flow-label-impact {
+        color: var(--warn);
+    }
+
+    /* --- The RFD editor -------------------------------------------------------- */
+
+    /* Its two GitHub themes bring a page of their own. The syntax colors stay
+       theirs, picked by the .dark class; the page is the panel it sits in. */
+    html[data-ebb-theme] .cm-editor.cm-editor {
+        background-color: var(--card);
+        color: var(--foreground);
+    }
+    html[data-ebb-theme] .cm-editor.cm-editor .cm-content {
+        caret-color: var(--foreground);
+    }
+    html[data-ebb-theme] .cm-editor.cm-editor .cm-cursor {
+        border-left-color: var(--foreground);
+    }
+    html[data-ebb-theme] .cm-editor.cm-editor .cm-panels {
+        background-color: var(--popover);
+        color: var(--foreground);
+        border-color: var(--border);
+    }
+
+    /* --- Elsewhere ------------------------------------------------------------- */
+
+    /* The flow font's sample is a piece of the sheet. */
+    html[data-ebb-theme] [data-testid="flow-font-sample"] {
+        border-color: var(--sheet-line);
+        background: var(--sheet);
+        color: var(--sheet-ink);
+    }
+
+    /* Corner messages, which come with a light look of their own. */
+    html[data-ebb-theme] [data-sonner-toaster][data-sonner-theme] {
+        --normal-bg: var(--popover);
+        --normal-border: var(--border);
+        --normal-text: var(--popover-foreground);
+    }
+}
+
+/* A dark theme keeps ebb's .dark class, whose backgrounds would be printed by
+   anyone who asks their browser to print backgrounds. */
+@media print {
+    html[data-ebb-theme] {
+        color-scheme: light;
+        --background: #fff;
+        --card: #fff;
+        --foreground: #000;
+        --muted-foreground: #4b5563;
+        --border: #999;
+    }
+}

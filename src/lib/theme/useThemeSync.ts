@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 
+import { usePlusTheme } from "@/lib/plus/usePlusTheme";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 import { resolveMode } from "./mode";
@@ -15,7 +16,9 @@ const DARK_MEDIA_QUERY = "(prefers-color-scheme: dark)";
  * already correct before this effect ever runs, avoiding a flash on load.
  */
 export function useThemeSync(): void {
-    const theme = useFlowStore((s) => s.theme);
+    const plusBase = usePlusTheme();
+    const mode = useFlowStore((s) => s.theme);
+    const theme = plusBase ?? mode;
 
     useEffect(() => {
         const media = window.matchMedia(DARK_MEDIA_QUERY);

@@ -1151,7 +1151,9 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
 
     setCollabName: (name) => persistDisplay(set, get, { collabName: name }),
 
-    setTheme: (mode) => persistDisplay(set, get, { theme: mode }),
+    // Choosing one of ebb's own looks is also leaving an ebb+ theme.
+    setTheme: (mode) =>
+        persistDisplay(set, get, { theme: mode, plus: { ...get().plus, theme: null } }),
 
     setSideColor: (side, color) =>
         persistDisplay(set, get, side === "aff" ? { affColor: color } : { negColor: color }),

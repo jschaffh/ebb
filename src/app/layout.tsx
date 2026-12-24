@@ -21,9 +21,11 @@ import ThemeSync from "@/components/ThemeSync";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import UpdateChip from "@/components/update/UpdateChip";
 import { UpdateProvider } from "@/components/update/UpdateProvider";
+import { THEME_STARTUP_SCRIPT } from "@/lib/plus/applyTheme";
 import { APP_NAME } from "@/lib/plus/brand";
 
 import "./globals.css";
+import "./plus.css";
 
 // Applies the persisted theme before first paint so there's no flash of the
 // wrong appearance. Kept in sync afterward by <ThemeSync>. This app is a
@@ -364,7 +366,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             suppressHydrationWarning
         >
             <head>
-                <script dangerouslySetInnerHTML={{ __html: NO_FLASH_THEME_SCRIPT }} />
+                <script
+                    dangerouslySetInnerHTML={{
+                        __html: NO_FLASH_THEME_SCRIPT + THEME_STARTUP_SCRIPT,
+                    }}
+                />
             </head>
             <body className="font-sans antialiased">
                 <DesktopMenu />

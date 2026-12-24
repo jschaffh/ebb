@@ -442,7 +442,7 @@ export function parseFlowFile(text: string): FlowRound {
     if (envelope.kind === "backup") {
         throw new Error("That is a multi-flow backup, not a single flow.");
     }
-    const round = marksTogether(checkRound(envelope.round, "round"));
+    const round = marksTogether(checkRound(envelope.round, "round"), holdsCellMeta);
     return normalizeFlow(readableByEbb(withoutBadMarks(round)));
 }
 
@@ -461,7 +461,9 @@ export function parseLegacyExport(text: string): FlowRound[] {
     const now = Date.now();
     return raw.map((r, i) => ({
         ...normalizeFlow(
-            withoutBadMarks(marksTogether(checkRound(r, backup ? `rounds[${i}]` : "round"))),
+            withoutBadMarks(
+                marksTogether(checkRound(r, backup ? `rounds[${i}]` : "round"), holdsCellMeta),
+            ),
         ),
         id: uid("round"),
         createdAt: now,

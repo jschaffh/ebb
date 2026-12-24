@@ -43,6 +43,9 @@ export const PLUS_MARKS: readonly string[] = Object.keys(KNOWN_TO).filter(
     (mark) => KNOWN_TO[mark as keyof CellMeta] === "plus",
 );
 
+/** Whether a cell can have such a mark at all, whichever app knows it. */
+export const isKnownMark = (mark: string): boolean => Object.hasOwn(KNOWN_TO, mark);
+
 /** A cell's marks split into what ebb knows and what it does not. */
 export function split<T extends Record<string, unknown>>(marks: T): { shared: T; own: T } {
     const own: Record<string, unknown> = {};

@@ -18,9 +18,10 @@
  */
 
 import { hashText } from "@/lib/collab/hash";
+import { widestRow } from "@/lib/grid/codec";
 import type { CellMeta, FlowRound, FlowSheet } from "@/lib/model/flow";
 
-import { PLUS_MARKS, split } from "./ebbCompat";
+import { isKnownMark, split } from "./ebbCompat";
 
 const FIELD = "plusMarks";
 type InFile = FlowSheet & { [FIELD]?: unknown };
@@ -34,6 +35,15 @@ type Entry = [row: number, col: number, of: string, marks: CellMeta];
  * stop sharing without a word. Marks past it stay in `meta`.
  */
 const MAX_FIELD = 256 * 1024;
+
+function takesTooMuch(field: unknown): boolean {
+    try {
+        return JSON.stringify(field).length > MAX_FIELD;
+    } catch {
+        // Nested past what can be written out, which is not something this wrote.
+        return true;
+    }
+}
 
 /**
  * What a cell is known by once its row may have changed: its text, or for a
@@ -62,55 +72,133 @@ function sheetApart(sheet: InFile): FlowSheet {
     // In the sheet's order and not in the order they were made, so that reading
     // a file and writing it again changes nothing.
     entries.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-    if (entries.length === 0 || JSON.stringify(entries).length > MAX_FIELD) {
+    if (entries.length === 0 || takesTooMuch(entries)) {
         return stale === undefined ? sheet : rest;
     }
     return { ...rest, meta, [FIELD]: entries } as FlowSheet;
 }
 
-function isEntry(value: unknown): value is Entry {
-    if (!Array.isArray(value) || value.length !== 4) return false;
-    const [row, col, of, marks] = value as unknown[];
-    const isIndex = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
-    return isIndex(row) && isIndex(col) && typeof of === "string" && isMarks(marks);
+type HoldsMarks = (marks: unknown) => boolean;
+
+/**
+ * The marks of an entry that a cell can have. Which app knows a mark says who
+ * writes it here and not who may read it: a file outlives the release of ebb
+ * that takes a mark up. One no cell can have is left out by itself, or it would
+ * take the rest of the cell's with it.
+ */
+function readable(value: unknown, holds: HoldsMarks): CellMeta | null {
+    if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+    const marks = Object.entries(value).filter(
+        ([mark, of]) => isKnownMark(mark) && holds({ [mark]: of }),
+    );
+    return marks.length > 0 ? Object.fromEntries(marks) : null;
 }
 
-function isMarks(value: unknown): value is CellMeta {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-    return Object.keys(value).every((mark) => PLUS_MARKS.includes(mark));
+/** The entries of a field, or none for one this never wrote. */
+function entriesOf(field: unknown, holds: HoldsMarks): Entry[] {
+    if (!Array.isArray(field) || takesTooMuch(field)) return [];
+    return field.flatMap((entry: unknown): Entry[] => {
+        if (!Array.isArray(entry) || entry.length !== 4) return [];
+        const [row, col, of, written] = entry as unknown[];
+        const isIndex = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
+        if (!isIndex(row) || !isIndex(col) || typeof of !== "string") return [];
+        const marks = readable(written, holds);
+        return marks ? [[row, col, of, marks]] : [];
+    });
 }
 
-function sheetTogether(sheet: InFile): FlowSheet {
+/**
+ * Rows of a column that read alike, handed out nearest first and each of them
+ * once. A flow is full of blanks, so a scan for each mark would be a scan of the
+ * whole column for each.
+ */
+class FreeRows {
+    /**
+     * By place among `rows`, where to look next for one that is free. `up` is one
+     * place ahead of the row it stands for, so that nothing is left at 0.
+     */
+    private readonly up: number[];
+    private readonly down: number[];
+
+    constructor(private readonly rows: readonly number[]) {
+        this.up = Array.from({ length: rows.length + 1 }, (_, i) => i);
+        this.down = [...this.up];
+    }
+
+    /** The first place whose row is not above this one. */
+    private placeOf(row: number): number {
+        let [low, high] = [0, this.rows.length];
+        while (low < high) {
+            const mid = (low + high) >> 1;
+            if (this.rows[mid] < row) low = mid + 1;
+            else high = mid;
+        }
+        return low;
+    }
+
+    drop(row: number): void {
+        const at = this.placeOf(row);
+        this.up[at + 1] = at;
+        this.down[at] = at + 1;
+    }
+
+    take(near: number): number | null {
+        const at = this.placeOf(near);
+        const above = this.rows[follow(this.up, at) - 1] ?? -Infinity;
+        const below = this.rows[follow(this.down, at)] ?? Infinity;
+        const row = below - near <= near - above ? below : above;
+        if (!Number.isFinite(row)) return null;
+        this.drop(row);
+        return row;
+    }
+}
+
+/** Where a trail of places ends, made shorter for whoever follows it next. */
+function follow(next: number[], from: number): number {
+    let at = from;
+    while (next[at] !== at) at = next[at] = next[next[at]];
+    return at;
+}
+
+function sheetTogether(sheet: InFile, holds: HoldsMarks): FlowSheet {
     const { [FIELD]: field, ...rest } = sheet;
     if (field === undefined) return sheet;
     const meta = { ...rest.meta };
-    const columns = new Map<number, string[]>();
-    const signatures = (col: number): string[] => {
-        const known = columns.get(col) ?? rest.data.map((_, row) => signature(rest, row, col));
-        columns.set(col, known);
-        return known;
-    };
-    const taken = new Set<string>();
     const put = (row: number, col: number, marks: CellMeta) => {
         const key = `${row},${col}`;
-        taken.add(key);
-        meta[key] = { ...meta[key], ...marks };
+        // What is on the cell was put there since, by an ebb that has the mark.
+        meta[key] = { ...marks, ...meta[key] };
     };
     // Those that are where they were go first, and keep their place from one
     // that is looking for a line like it.
-    const moved = (Array.isArray(field) ? field : []).filter(isEntry).filter((entry) => {
-        const [row, col, of, marks] = entry;
+    const kept = new Map<number, number[]>();
+    const moved = entriesOf(field, holds).filter(([row, col, of, marks]) => {
         if (signature(rest, row, col) !== of) return true;
         put(row, col, marks);
+        kept.set(col, [...(kept.get(col) ?? []), row]);
         return false;
     });
+    const width = widestRow(rest.data);
+    const columns = new Map<number, Map<string, FreeRows>>();
+    const column = (col: number): Map<string, FreeRows> => {
+        const known = columns.get(col);
+        if (known) return known;
+        const alike = new Map<string, number[]>();
+        rest.data.forEach((_, row) => {
+            const of = signature(rest, row, col);
+            const rows = alike.get(of);
+            if (rows) rows.push(row);
+            else alike.set(of, [row]);
+        });
+        const free = new Map([...alike].map(([of, rows]) => [of, new FreeRows(rows)]));
+        for (const row of kept.get(col) ?? []) free.get(signature(rest, row, col))?.drop(row);
+        columns.set(col, free);
+        return free;
+    };
     for (const [was, col, of, marks] of moved) {
-        let best = -1;
-        for (const [row, one] of signatures(col).entries()) {
-            if (one !== of || taken.has(`${row},${col}`)) continue;
-            if (best < 0 || Math.abs(row - was) <= Math.abs(best - was)) best = row;
-        }
-        if (best >= 0) put(best, col, marks);
+        // Past the last column nothing is written, and so nothing can move.
+        const row = col < width ? column(col).get(of)?.take(was) : undefined;
+        if (row !== undefined && row !== null) put(row, col, marks);
     }
     return { ...rest, meta };
 }
@@ -123,5 +211,9 @@ function mapSheets(round: FlowRound, change: (sheet: FlowSheet) => FlowSheet): F
 /** The round as the file has it, with ebb+'s marks beside the sheet's others. */
 export const marksApart = (round: FlowRound): FlowRound => mapSheets(round, sheetApart);
 
-/** The round as everything but the file has it, with every mark on its cell. */
-export const marksTogether = (round: FlowRound): FlowRound => mapSheets(round, sheetTogether);
+/**
+ * The round as everything but the file has it, with every mark on its cell.
+ * `holds` says whether a file can have those marks on one.
+ */
+export const marksTogether = (round: FlowRound, holds: HoldsMarks): FlowRound =>
+    mapSheets(round, (sheet) => sheetTogether(sheet, holds));

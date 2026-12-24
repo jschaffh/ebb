@@ -26,6 +26,9 @@ const OURS: CellMeta = {
     runs: { of: hashText("cap bad"), at: [[4, 7, "b"]] },
 };
 
+/** What a blank with nothing around it is known by. */
+const BLANK = `between ${hashText(JSON.stringify(["", ""]))}`;
+
 let round: FlowRound;
 let sheet: FlowSheet;
 
@@ -146,14 +149,49 @@ describe("a field that is not what this writes", () => {
     it.each([
         ["not a list", "starred"],
         ["not entries", [7, null, ["0", 0, "x", {}], [0, 0, "x"]]],
-        ["marks that are not ebb+'s", [[0, 0, hashText("perm"), { bold: true }]]],
+        ["marks nobody has", [[0, 0, hashText("perm"), { sparkle: true, constructor: true }]]],
         ["a mark no file can hold", [[0, 1, hashText("yes"), { starred: "very" }]]],
         ["another prototype", JSON.parse('[[0,0,"x",{"__proto__":{"starred":true}}]]')],
     ])("is passed over: %s", (_, field) => {
         const read = editedInEbb((s) => Object.assign(s, { plusMarks: field }));
         expect(read.data).toEqual(sheet.data);
         expect(read).not.toHaveProperty("plusMarks");
-        expect(read.meta["1,0"]).toEqual({ bold: true, card: true });
+        expect(read.meta).toEqual({
+            "1,0": { bold: true, card: true },
+            "0,1": { highlight: true },
+        });
+    });
+
+    it("costs a cell the mark that is wrong and none of its others", () => {
+        const marks = { num: "4", starred: "very", sparkle: true };
+        const read = editedInEbb((s) =>
+            Object.assign(s, { plusMarks: [[0, 1, hashText("yes"), marks]] }),
+        );
+        expect(read.meta["0,1"]).toEqual({ highlight: true, num: "4" });
+    });
+});
+
+// The word for a mark in `KNOWN_TO` changes when a release of ebb takes it up,
+// and every flow saved until then has it in here. `kicked` is one ebb knows.
+describe("a mark ebb has taken up since the flow was saved", () => {
+    const written = { kicked: true, num: "4" };
+    const saved = (change: (sheet: FlowSheet) => void = () => {}) =>
+        editedInEbb((s) => {
+            Object.assign(s, { plusMarks: [[3, 0, hashText("no link"), written]] });
+            change(s);
+        });
+
+    it("is still on its cell, with the others that were there", () => {
+        const read = saved();
+        expect(read.meta["3,0"]).toEqual(written);
+        round.sheets[1] = read;
+        expect(stored().meta["3,0"]).toEqual({ kicked: true });
+        expect(parseFlowFile(serializeFlow(round)).sheets[1].meta["3,0"]).toEqual(written);
+    });
+
+    it("is what ebb last made it", () => {
+        const read = saved((s) => (s.meta["3,0"] = { kicked: false }));
+        expect(read.meta["3,0"]).toEqual({ kicked: false, num: "4" });
     });
 });
 
@@ -167,6 +205,28 @@ describe("how much room it takes", () => {
         );
         expect(stored()).not.toHaveProperty("plusMarks");
         expect(parseFlowFile(serializeFlow(round))).toEqual(round);
+    });
+
+    // A flow someone sent sits in the recent flows, which the start screen reads
+    // at every launch.
+    it.each([
+        ["a mark for each of many rows, on none of them", 1, (i: number) => [i, 0, "x"]],
+        ["a mark for each of many blanks", 1, (i: number) => [i, 0, BLANK]],
+        ["a mark in each of many columns", 1, (i: number) => [0, i, "x"]],
+        ["the same over a wide sheet", 300, (i: number) => [i, i % 300, BLANK]],
+    ])("is read in no time: %s", (_, width, at) => {
+        sheet.data = Array.from({ length: 6_000 }, () => Array(width).fill(null));
+        const entries = Array.from({ length: 6_000 }, (__, i) => [...at(i), { num: "1" }]);
+        const began = performance.now();
+        const read = editedInEbb((s) => Object.assign(s, { plusMarks: entries }));
+        expect(performance.now() - began).toBeLessThan(5_000);
+        expect(read.data).toHaveLength(6_000);
+    });
+
+    it("is passed over when it is more than this ever writes", () => {
+        const entry = [0, 0, hashText("perm"), { num: "x".repeat(300_000) }];
+        const read = editedInEbb((s) => Object.assign(s, { plusMarks: [entry] }));
+        expect(read.meta["0,0"]).toBeUndefined();
     });
 
     // Every mark on it was written by someone else in the round.

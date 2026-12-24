@@ -25,7 +25,7 @@ import { gridPatchFor, type CellWrite, type GridPatch } from "@/lib/collab/gridP
 import { planRemoteApply } from "@/lib/collab/remoteApply";
 import { getReplica, recordOp } from "@/lib/collab/replica";
 import { rowOfIdentity, type CellRef } from "@/lib/collab/selection";
-import { openSpanOps, replaceSpanOps } from "@/lib/collab/spanOps";
+import { openSpanOps } from "@/lib/collab/spanOps";
 import { executeCommand } from "@/lib/commands/commands";
 import { recordMarks } from "@/lib/commands/markCommands";
 import { gridCells, sheetNumbers, type SheetNumbers } from "@/lib/grid/answerNumbers";
@@ -134,6 +134,7 @@ import { isGridEditorFocus } from "@/lib/keymap/intercept";
 import { resolveCommand } from "@/lib/keymap/resolve";
 import { isInDocument, type CellMeta, type CellSource, type FlowSheet } from "@/lib/model/flow";
 import { expandTyped } from "@/lib/plus/expandTyped";
+import { moveOps } from "@/lib/plus/moveOps";
 import { textWordCount } from "@/lib/speechTime";
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { useFilesPanel } from "@/lib/store/useFilesPanel";
@@ -1603,7 +1604,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     revertMove();
                     hot.render();
                 } else if (e.key === "Enter") {
-                    // The span the move rearranged, captured before the
+                    // The columns the move rearranged, captured before the
                     // session closes and takes the block descriptor with it.
                     const block = movingBlock();
                     hot.batch(() => commitMove());
@@ -1613,18 +1614,17 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     if (block && sid) {
                         // Expressed as ops rather than a re-derive: a re-derive
                         // re-keys every cell from its row, which a peer holding
-                        // the old keys would not agree with.
-                        for (const col of block.cols) {
-                            // A block never covers a spacer, so a null here is
-                            // a session that should not have opened rather
-                            // than a column to fold into the first one.
-                            const at = toModelCol(col, loadedSpacersRef.current);
-                            if (at === null) continue;
-                            const texts = hot
-                                .getDataAtCol(col)
-                                .map((v) => (typeof v === "string" ? v : null));
-                            for (const op of replaceSpanOps(sid, at, 0, texts)) recordOp(op);
-                        }
+                        // the old keys would not agree with. A block never
+                        // covers a spacer, so a null here is a session that
+                        // should not have opened rather than a column to fold
+                        // into the first one.
+                        const cols = block.cols
+                            .map((col) => toModelCol(col, loadedSpacersRef.current))
+                            .filter((at) => at !== null);
+                        const now = useFlowStore.getState().round?.sheets;
+                        const sheet = now?.find((s) => s.id === sid);
+                        const held = getReplica()?.sheets[sid];
+                        for (const op of moveOps(held, sheet, cols)) recordOp(op);
                     }
                 } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
                     const dr = e.key === "ArrowDown" ? 1 : -1;

@@ -146,6 +146,8 @@ export interface App {
     join(code: string): Promise<string>;
     type(row: number, col: number, text: string): Promise<void>;
     run(command: CommandId, row: number, col: number): Promise<void>;
+    /** Presses a key with the cursor wherever it is. */
+    press(key: string): Promise<void>;
     /** Saves the round to its file and answers with the text. */
     save(): Promise<string>;
 }
@@ -265,6 +267,12 @@ export async function start(app: AppName, id: string, net: Net, beside?: App): P
             await act(async () => {
                 hot().selectCell(row, col);
                 at.commands.executeCommand(command);
+            });
+        },
+        async press(key) {
+            const down = { key, bubbles: true, cancelable: true };
+            await act(async () => {
+                hot().rootElement.dispatchEvent(new KeyboardEvent("keydown", down));
             });
         },
         async save() {

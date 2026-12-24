@@ -81,8 +81,14 @@ interface Peer {
     restyle(meta: CellMeta): Promise<void>;
 }
 
-async function sit(id: string, app: "ebb" | "plus", host?: Peer, role: Role = "editor") {
-    let doc = seedDoc(round);
+async function sit(
+    id: string,
+    app: "ebb" | "plus",
+    host?: Peer,
+    role: Role = "editor",
+    kept?: CollabDoc,
+) {
+    let doc = kept ?? seedDoc(round);
     const ctx: OpContext = { actor: id, clock: createClock(id, () => 1_000 + now) };
     const ticket = host && encodeTicket(await host.session.share(role));
     const session = (await startCollabSession({
@@ -197,6 +203,28 @@ describe("a restyle on ebb", () => {
         expect(documents).toHaveLength(said);
     });
 
+    // With ebb in the middle each kept its own, and neither knew. A restyle by
+    // one would then have taken off the other's.
+    it("costs nothing later, when the two on ebb+ share the round directly", async () => {
+        const hub = await sit(ALEX, "ebb");
+        const one = await sit(RAE, "plus", hub);
+        const two = await sit(SAM, "plus", hub);
+        await one.restyle({ starred: true });
+        await two.restyle({ impact: true });
+        await hub.restyle({ bold: true });
+        for (const { session } of [hub, one, two]) await session.stop();
+
+        const host = await sit(RAE, "plus", undefined, "editor", one.doc());
+        const guest = await sit(SAM, "plus", host, "editor", two.doc());
+        const both = { bold: true, starred: true, impact: true };
+        for (const peer of [host, guest]) expect(peer.marks()).toEqual(both);
+        documents = [];
+        await run(12_000);
+        expect(documents).toEqual([]);
+        await guest.restyle({ ...guest.marks(), highlight: true });
+        expect(host.marks()).toEqual({ ...both, highlight: true });
+    });
+
     it("leaves a viewer on ebb+ with the marks it had, and sends nothing", async () => {
         const hub = await sit(ALEX, "ebb");
         round.sheets[1].meta = { "0,0": { starred: true } };
@@ -207,6 +235,21 @@ describe("a restyle on ebb", () => {
         expect(viewer.marks()).toEqual({ highlight: true, starred: true });
         expect(documents.filter(({ from }) => from === RAE)).toEqual([]);
     });
+});
+
+// What is typed with no session up is nobody's by name, and ebb answers a whole
+// document with what is later than anything in it by anybody.
+it("hears what someone on ebb typed alone, though the host typed alone later", async () => {
+    const alone = (ms: number, row: number, line: string) =>
+        applyOp(
+            seedDoc(round),
+            { kind: "cellText", sheetId, col: 0, row, text: line },
+            { actor: "", clock: createClock("", () => ms) },
+        );
+    const host = await sit(ALEX, "plus", undefined, "editor", alone(500, 0, "typed later"));
+    await sit(RAE, "ebb", host, "editor", alone(400, 1, "typed first"));
+    const lines = liveCells(host.doc().sheets[sheetId], 0).map(({ text }) => text);
+    expect(lines).toEqual(["typed later", "typed first"]);
 });
 
 it("puts nothing ebb does not know on a link to ebb", async () => {

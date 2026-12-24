@@ -9,7 +9,15 @@ import type { CollabCell, CollabDoc } from "@/lib/collab/types";
 import { formatOf } from "@/lib/grid/cellFormat";
 import { makeFlowRound, type CellMeta } from "@/lib/model/flow";
 import { PLUS_MARKS } from "@/lib/plus/ebbCompat";
-import { CAPABILITIES, forEbb, fromEbb, saysEbb, withoutStrays } from "@/lib/plus/ebbPeer";
+import {
+    bothMarks,
+    CAPABILITIES,
+    forEbb,
+    fromEbb,
+    saysEbb,
+    withoutStrays,
+    type Emptied,
+} from "@/lib/plus/ebbPeer";
 
 const TEXT = "cap bad, no link";
 const OURS: CellMeta = {
@@ -166,6 +174,18 @@ describe("what comes back from ebb", () => {
         expect(cell(now).meta).toEqual({ starred: true, bold: true });
     });
 
+    // The restyle was made first and only heard second, so it is still the later
+    // word on the cell's marks.
+    it("does not outrank a restyle made before the edit and heard after it", () => {
+        const { mine, theirs } = shared(OURS);
+        const early: OpContext = { actor: "kim", clock: createClock("kim", () => 1_500) };
+        const restyle = write(mine, early, marks({ highlight: true }));
+        for (const edit of [text(`the ${TEXT}`), text("")]) {
+            const now = after(mine, write(theirs, sam, edit));
+            expect(cell(merge(now, restyle).doc).meta).toEqual({ highlight: true });
+        }
+    });
+
     it("changes nothing where this side wrote last", () => {
         const { mine, theirs } = shared(OURS);
         const restyled = write(theirs, sam, marks({ highlight: true }), text("older"));
@@ -190,6 +210,126 @@ describe("what comes back from ebb", () => {
         const { mine, theirs } = shared({ bold: true });
         const incoming = write(theirs, sam, marks({ highlight: true }));
         expect(fromEbb(incoming, mine)).toBe(incoming);
+    });
+});
+
+describe("a cell ebb empties and fills again", () => {
+    let emptied: Emptied;
+    const hear = (mine: CollabDoc, theirs: CollabDoc) =>
+        merge(mine, fromEbb(theirs, mine, emptied)).doc;
+    beforeEach(() => (emptied = new Map()));
+
+    it("has this side's marks back when the text is what it was", () => {
+        const { mine, theirs } = shared({ ...OURS, highlight: true });
+        const gone = write(theirs, sam, text(""), marks({}));
+        const without = hear(mine, gone);
+        expect(cell(without).meta).toEqual({});
+        // An undo on ebb: the text, and what ebb had on it.
+        const back = write(gone, sam, text(TEXT), marks({ highlight: true }));
+        const now = hear(without, back);
+        expect(cell(now).meta).toEqual({ ...OURS, highlight: true });
+        // Above what ebb wrote, so another ebb+ in the round hears of it too.
+        expect(cell(merge(back, now).doc).meta).toEqual(cell(now).meta);
+    });
+
+    it("has them back when ebb only typed the text in again", () => {
+        const { mine, theirs } = shared({ ...OURS, bold: true });
+        const gone = write(theirs, sam, text(null));
+        const now = hear(hear(mine, gone), write(gone, sam, text(TEXT)));
+        expect(cell(now).meta).toEqual({ ...OURS, bold: true });
+    });
+
+    it("has none of them on any other text, then or later", () => {
+        const { mine, theirs } = shared(OURS);
+        const gone = write(theirs, sam, text(""));
+        const other = write(gone, sam, text("something else"));
+        const cleared = write(other, sam, text(""));
+        let now = mine;
+        for (const said of [gone, other, cleared, write(cleared, sam, text(TEXT))]) {
+            now = hear(now, said);
+        }
+        expect(cell(now)).toMatchObject({ text: TEXT, meta: {} });
+    });
+});
+
+describe("a block ebb moved", () => {
+    /** Every cell of the column taken out and put in again, as ebb says a move. */
+    function move(doc: CollabDoc, to: string[]): CollabDoc {
+        const held = liveCells(doc.sheets[sheetId], 0).length;
+        return write(
+            doc,
+            sam,
+            ...Array.from({ length: held }, () => ({ kind: "removeCell", ...at() }) as const),
+            ...to.map(() => ({ kind: "insertCell", ...at() }) as const),
+            ...to.map((line, row) => ({ kind: "cellText", ...at(), row, text: line }) as const),
+        );
+    }
+    const column = (doc: CollabDoc) =>
+        liveCells(doc.sheets[sheetId], 0).map(({ text: line, meta }) => [line, meta]);
+
+    it("keeps the marks of every cell in the column", () => {
+        const { mine, theirs } = shared({ ...OURS, highlight: true });
+        const now = after(mine, move(theirs, ["second", TEXT]));
+        expect(column(now)).toEqual([
+            ["second", {}],
+            [TEXT, { ...OURS, highlight: true }],
+        ]);
+    });
+
+    it("gives each of two lines alike its own marks, in order", () => {
+        const twice = write(seeded, me, { kind: "cellText", ...at(), row: 1, text: TEXT });
+        const mine = write(twice, me, marks({ num: "1" }), {
+            kind: "cellMeta",
+            ...at(),
+            row: 1,
+            meta: { num: "2" },
+        });
+        const now = after(mine, move(merge(seeded, forEbb(mine)).doc, [TEXT, "between", TEXT]));
+        expect(column(now)).toEqual([
+            [TEXT, { num: "1" }],
+            ["between", {}],
+            [TEXT, { num: "2" }],
+        ]);
+    });
+
+    it("leaves a link good on the machine it was made on", () => {
+        const { mine, theirs } = shared({ source: SOURCE });
+        const moved = liveCells(after(mine, move(theirs, [TEXT])).sheets[sheetId], 0)[0];
+        expect(moved).toMatchObject({ meta: { source: SOURCE }, metaStamp: { actor: "me" } });
+    });
+
+    it("lets a line that was deleted go", () => {
+        const { mine, theirs } = shared(OURS);
+        expect(column(after(mine, move(theirs, ["second"])))).toEqual([["second", {}]]);
+    });
+});
+
+describe("two copies of ebb+ that met through ebb", () => {
+    it("put both their marks on a cell, and settle on the same ones", () => {
+        const restyled = write(seeded, sam, marks({ highlight: true }));
+        const one = fromEbb(restyled, write(seeded, me, marks({ starred: true, num: "3" })));
+        const two = fromEbb(restyled, write(seeded, me, marks({ impact: true, num: "4" })));
+        expect(cell(one).metaStamp).toEqual(cell(two).metaStamp);
+        const both = { highlight: true, starred: true, impact: true, num: "4" };
+        const [here, there] = [bothMarks(one, two)!, bothMarks(two, one)!];
+        expect(cell(merge(two, here).doc).meta).toEqual(both);
+        expect(cell(merge(one, there).doc).meta).toEqual(both);
+        // Once, and then there is nothing left to say.
+        expect(bothMarks(merge(one, here).doc, merge(two, here).doc)).toBeNull();
+    });
+
+    it("leave a mark off that one of them took off", () => {
+        const starred = write(seeded, me, marks({ starred: true }));
+        const off = write(starred, sam, marks({}));
+        expect(bothMarks(off, starred)).toBeNull();
+    });
+
+    it("say nothing about cells neither has touched since the file", () => {
+        const round = makeFlowRound({});
+        round.sheets[1].data = [[TEXT]];
+        const plain = seedDoc(round);
+        round.sheets[1].meta = { "0,0": { starred: true } };
+        expect(bothMarks(plain, seedDoc(round))).toBeNull();
     });
 });
 

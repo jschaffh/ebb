@@ -14,7 +14,7 @@
  */
 
 import { setPresences } from "@/lib/grid/presenceBridge";
-import { CAPABILITIES, linkToEbb, saysEbb } from "@/lib/plus/ebbPeer";
+import { CAPABILITIES, linkToEbb, linkToPlus, saysEbb } from "@/lib/plus/ebbPeer";
 
 import type { Contacts } from "./contacts";
 import { collabSettings, type CollabSettings } from "./enabled";
@@ -524,7 +524,7 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
             onPosition(peer.endpointId, msg.cell, msg.type === "presence" && !readOnly, readOnly);
         });
         const sync = attachSync({
-            conn: peer.onEbb ? linkToEbb(conn, deps.doc) : conn,
+            conn: (peer.onEbb ? linkToEbb : linkToPlus)(conn, deps.doc),
             doc: deps.doc,
             apply: (incoming) => {
                 const dropped = deps.apply(incoming);

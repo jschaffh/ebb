@@ -16,16 +16,21 @@
  * What a host on ebb cannot carry it cannot pass on either: with one in the
  * middle, two copies of ebb+ do not see each other's own marks.
  *
+ * The two find that out when they next share the round directly, and
+ * `linkToPlus` puts both sets of marks on the cell before a restyle can take one
+ * of them for the other's removal.
+ *
  * Nothing here writes anything new in answer to a restyle, so there is no
- * answering back and forth for two copies of ebb+ to fall into. The one thing
- * this side sends of its own accord is `withoutStrays`, which leaves nothing
- * behind to send again.
+ * answering back and forth for two copies of ebb+ to fall into. What this side
+ * sends of its own accord is `withoutStrays` and the marks of a direct link's
+ * first message, and each leaves nothing behind to send again.
  */
 
+import { emptyVector } from "@/lib/collab/delta";
 import { hashText } from "@/lib/collab/hash";
 import type { PeerConn, WireMessage } from "@/lib/collab/peerLink";
 import { compareStamps, ORIGIN_STAMP } from "@/lib/collab/stamp";
-import type { CollabCell, CollabDoc, Json } from "@/lib/collab/types";
+import { compareCells, type CollabCell, type CollabDoc, type Json } from "@/lib/collab/types";
 import { formatOf } from "@/lib/grid/cellFormat";
 import { rebaseRuns } from "@/lib/grid/textRuns";
 import type { CellMeta } from "@/lib/model/flow";
@@ -96,37 +101,113 @@ function refitted(own: Bag, was: string, now: string): Bag {
     return (at as Json[]).length > 0 ? { ...rest, runs: { of: hashText(now), at } } : rest;
 }
 
+/**
+ * The marks that went with a text ebb emptied, by cell. ebb undoes a Delete by
+ * typing the text back, and that is the only sign of it there is.
+ */
+export type Emptied = Map<string, { text: string; own: Bag }>;
+
 /** One cell from ebb, with this side's marks kept on it. */
-function keepingOwn(theirs: CollabCell, mine: CollabCell): CollabCell {
+function keepingOwn(
+    theirs: CollabCell,
+    mine: CollabCell,
+    emptied: Emptied,
+    name: string,
+): CollabCell {
     const { shared, own } = split(mine.meta);
-    if (Object.keys(own).length === 0) return theirs;
     const restyled = compareStamps(theirs.metaStamp, mine.metaStamp) > 0;
+    const marked = Object.keys(own).length > 0;
     if (compareStamps(theirs.textStamp, mine.textStamp) <= 0) {
-        return restyled ? { ...theirs, meta: { ...theirs.meta, ...own } } : theirs;
+        return restyled && marked ? { ...theirs, meta: { ...theirs.meta, ...own } } : theirs;
     }
     const [was, now] = [mine.text ?? "", theirs.text ?? ""];
+    const before = emptied.get(name);
+    emptied.delete(name);
+    if (was === "" && before?.text === now) {
+        // Above whatever ebb put back on it, which has none of these.
+        const [meta, metaStamp] = restyled
+            ? [theirs.meta, theirs.metaStamp]
+            : [mine.meta, mine.metaStamp];
+        return { ...theirs, meta: { ...meta, ...before.own }, metaStamp: above(metaStamp) };
+    }
+    if (!marked) return theirs;
     // ebb takes its own marks off a cell it empties. It cannot take these off,
     // and left behind they would describe whatever is typed there next.
     if (now === "") {
-        return restyled ? theirs : { ...theirs, meta: shared, metaStamp: theirs.textStamp };
+        if (was !== "") emptied.set(name, { text: was, own });
+        return restyled ? theirs : { ...theirs, meta: shared, metaStamp: above(mine.metaStamp) };
     }
     const kept = refitted(own, was, now);
     if (restyled) return { ...theirs, meta: { ...theirs.meta, ...kept } };
-    // Said at the edit's own stamp, which is news to the rest of the round. A
-    // cell linked to a document is left as it is, because the link belongs to
-    // whoever stamped its marks last.
+    // Only just above what the marks were, because nobody restyled the cell: a
+    // restyle made before this edit and heard after it is still the later one.
+    // The cell goes to the rest of the round on the strength of its text. One
+    // linked to a document is left as it is, because the link belongs to whoever
+    // stamped its marks last.
     return kept === own || shared.source
         ? theirs
-        : { ...theirs, meta: { ...shared, ...kept }, metaStamp: theirs.textStamp };
+        : { ...theirs, meta: { ...shared, ...kept }, metaStamp: above(mine.metaStamp) };
+}
+
+/**
+ * The marks of the cells a move on ebb took away, by the new cells they are for.
+ *
+ * ebb moves a block by deleting every cell of the column and making new ones
+ * with the text and nothing else. All of that is in one message, so a new cell
+ * with the text of one that went is that one, taken in order where a text is
+ * there twice.
+ */
+function movedMarks(
+    cells: Record<string, CollabCell>,
+    held: Record<string, CollabCell>,
+): Map<string, CollabCell> {
+    const text = (cell: CollabCell) => `${cell.col}|${cell.text}`;
+    const gone = new Map<string, CollabCell[]>();
+    const made: [string, CollabCell][] = [];
+    for (const [key, cell] of Object.entries(cells)) {
+        if (!Object.hasOwn(held, key)) {
+            if (cell.deleted === null && cell.text) made.push([key, cell]);
+            continue;
+        }
+        const was = held[key];
+        if (cell.deleted === null || was.deleted !== null || !was.text) continue;
+        gone.set(text(was), [...(gone.get(text(was)) ?? []), was]);
+    }
+    if (gone.size === 0) return new Map();
+    for (const same of gone.values()) same.sort(compareCells);
+    const from = new Map<string, CollabCell>();
+    for (const [key, cell] of made.sort(([, a], [, b]) => compareCells(a, b))) {
+        const was = gone.get(text(cell))?.shift();
+        if (was && Object.keys(was.meta).length > 0) from.set(key, was);
+    }
+    return from;
+}
+
+/** A cell ebb made in a move, with the marks of the one it stands for. */
+function moved(cell: CollabCell, was: CollabCell): CollabCell {
+    // ebb said nothing about marks unless there are some, and then those stand.
+    const said = Object.keys(cell.meta).length > 0;
+    const meta = said ? { ...cell.meta, ...split(was.meta).own } : was.meta;
+    // A link to a document is good on the machine that stamped it.
+    const { actor } = meta.source ? was.metaStamp : cell.metaStamp;
+    return { ...cell, meta, metaStamp: { ...above(cell.metaStamp), actor } };
 }
 
 /** The document ebb sent, as this side may merge it. */
-export function fromEbb(doc: CollabDoc, mine: CollabDoc): CollabDoc {
+export function fromEbb(doc: CollabDoc, mine: CollabDoc, emptied: Emptied = new Map()): CollabDoc {
+    const held = (id: string) => (Object.hasOwn(mine.sheets, id) ? mine.sheets[id].cells : {});
+    const moves = new Map(
+        Object.entries(doc.sheets).map(([id, { cells }]) => [id, movedMarks(cells, held(id))]),
+    );
     return mapCells(doc, (cell, sheetId, key) => {
         const meta = withSourceKey(cell.meta);
         const theirs = meta === cell.meta ? cell : { ...cell, meta };
-        const held = Object.hasOwn(mine.sheets, sheetId) ? mine.sheets[sheetId].cells : {};
-        return Object.hasOwn(held, key) ? keepingOwn(theirs, held[key]) : theirs;
+        const known = held(sheetId);
+        if (Object.hasOwn(known, key)) {
+            return keepingOwn(theirs, known[key], emptied, `${sheetId}|${key}`);
+        }
+        const was = moves.get(sheetId)?.get(key);
+        return was ? moved(theirs, was) : theirs;
     });
 }
 
@@ -153,15 +234,76 @@ const holdsDoc = (msg: WireMessage) => msg.type === "state" || msg.type === "del
 
 /** A connection to a peer on ebb, for the sync to run over. `mine` is the live replica. */
 export function linkToEbb(conn: PeerConn, mine: () => CollabDoc): PeerConn {
+    const emptied: Emptied = new Map();
     return {
         ...conn,
-        send: (msg) => conn.send(holdsDoc(msg) ? { ...msg, doc: forEbb(msg.doc) } : msg),
+        send(msg) {
+            conn.send(holdsDoc(msg) ? { ...msg, doc: forEbb(msg.doc) } : msg);
+            // ebb answers the whole document with what is later than anything in
+            // it, person by person, and lines typed with no session up are
+            // nobody's: the later of two people's hides the other's. Asked by
+            // someone who has seen only the file, it sends every line it has.
+            if (msg.type === "state") conn.send({ type: "vector", seen: emptyVector() });
+        },
         onMessage: (cb) =>
             conn.onMessage((msg) => {
                 if (!holdsDoc(msg)) return cb(msg);
-                cb({ ...msg, doc: fromEbb(msg.doc, mine()) });
+                cb({ ...msg, doc: fromEbb(msg.doc, mine(), emptied) });
                 const strays = withoutStrays(msg.doc);
                 if (strays) conn.send({ type: "delta", doc: strays });
+            }),
+    };
+}
+
+/**
+ * The cells of `theirs` that carry other marks than this side's at one and the
+ * same stamp, with both sets on them, or null when there are none.
+ *
+ * Only a host on ebb leaves two copies of ebb+ like that, by passing on the
+ * restyle and not the marks. A mark taken off is stamped by whoever took it
+ * off, so one that is missing here was never seen. What a file seeded is left
+ * alone: every cell of it has the one stamp, and says nothing.
+ */
+export function bothMarks(theirs: CollabDoc, mine: CollabDoc): CollabDoc | null {
+    const sheets: CollabDoc["sheets"] = {};
+    for (const [id, sheet] of Object.entries(theirs.sheets)) {
+        const held = Object.hasOwn(mine.sheets, id) ? mine.sheets[id].cells : {};
+        const cells: Record<string, CollabCell> = {};
+        for (const [key, cell] of Object.entries(sheet.cells)) {
+            const ours = Object.hasOwn(held, key) ? held[key] : null;
+            if (!ours || compareStamps(ours.metaStamp, cell.metaStamp) !== 0) continue;
+            if (compareStamps(ours.metaStamp, ORIGIN_STAMP) === 0) continue;
+            const [a, b] = [split(ours.meta).own, split(cell.meta).own];
+            const both: Bag = { ...a };
+            for (const [mark, value] of Object.entries(b)) {
+                // Either would do, as long as both sides settle on the same one.
+                const wins = JSON.stringify(value) > (JSON.stringify(both[mark]) ?? "");
+                if (wins) both[mark] = value;
+            }
+            if (JSON.stringify(a) === JSON.stringify(b)) continue;
+            cells[key] = {
+                ...cell,
+                meta: { ...cell.meta, ...both },
+                metaStamp: above(cell.metaStamp),
+            };
+        }
+        if (Object.keys(cells).length > 0) sheets[id] = { id, fields: {}, deleted: null, cells };
+    }
+    return Object.keys(sheets).length > 0 ? { roundId: theirs.roundId, round: {}, sheets } : null;
+}
+
+/** A connection to a peer on ebb+, for the sync to run over. */
+export function linkToPlus(conn: PeerConn, mine: () => CollabDoc): PeerConn {
+    return {
+        ...conn,
+        onMessage: (cb) =>
+            conn.onMessage((msg) => {
+                const both = msg.type === "state" ? bothMarks(msg.doc, mine()) : null;
+                cb(msg);
+                if (!both) return;
+                // Heard here as if they had sent it, and sent to them.
+                cb({ type: "delta", doc: both });
+                conn.send({ type: "delta", doc: both });
             }),
     };
 }

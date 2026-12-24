@@ -350,6 +350,103 @@ describe("three in a round", () => {
         }));
 });
 
+describe("marks on a cell the partner worked on", () => {
+    async function marked(seat: typeof start, host: "ebb" | "plus", guest: "ebb" | "plus") {
+        const net = createNet();
+        const a = await seat(host, HOST, net);
+        const b = await seat(guest, GUEST, net);
+        await a.create();
+        for (const [row, line] of ["one", "two", "three"].entries()) await a.type(row, 0, line);
+        await b.join(await a.share());
+        await connected(a, b);
+        await settle(net);
+        return { net, a, b };
+    }
+
+    it("come back with the text when ebb deletes it and presses undo", () =>
+        seated(async (seat) => {
+            const { net, a: plus, b: ebb } = await marked(seat, "plus", "ebb");
+            const marks = { starred: true, highlight: true, num: "7", id: "arg-1" };
+            await mark(plus, 0, 0, marks);
+            await mark(plus, 0, 1, { replyTo: "arg-1" });
+            await settle(net);
+            await act(async () => void ebb.hot().selectCell(0, 0));
+            await ebb.press("Delete");
+            await settle(net);
+            expect(plus.column(0)[0] ?? "").toBe("");
+            expect(plus.marks(0, 0)).toEqual({ highlight: true });
+            await ebb.run("edit.undo", 0, 0);
+            await settle(net);
+            expect(plus.column(0)[0]).toBe("one");
+            expect(plus.sheet().meta["0,0"]).toEqual(marks);
+            expect(ebb.sheet().meta["0,0"]).toEqual({ highlight: true });
+        }));
+
+    it.each([
+        ["ebb+", "ebb", ["plus", "ebb"]],
+        ["ebb+", "ebb+", ["plus", "plus"]],
+        ["ebb", "ebb+", ["ebb", "plus"]],
+    ] as const)("stay when %s moves a cell in a round with %s", (_mover, _partner, [from, to]) =>
+        seated(async (seat) => {
+            const { net, a: mover, b: partner } = await marked(seat, from, to);
+            const ours = from === "plus" ? mover : partner;
+            await mark(ours, 0, 0, { highlight: true, starred: true, num: "7" });
+            await mark(ours, 2, 0, { card: true, impact: true });
+            await settle(net);
+
+            await mover.run("cell.move", 2, 0);
+            await mover.press("ArrowDown");
+            await mover.press("Enter");
+            await settle(net);
+            await partner.type(0, 1, "and an answer");
+            await settle(net);
+
+            const moved = ["one", "two", null, "three"];
+            for (const app of [mover, partner]) {
+                expect(
+                    app
+                        .column(0)
+                        .slice(0, 4)
+                        .map((text) => text || null),
+                ).toEqual(moved);
+                const { starred, num, ...first } = app.sheet().meta["0,0"];
+                const { impact, ...third } = app.sheet().meta["3,0"];
+                expect([first, third]).toEqual([{ highlight: true }, { card: true }]);
+                const own = app === ours || to === from;
+                expect([starred, num, impact]).toEqual(
+                    own ? [true, "7", true] : [undefined, undefined, undefined],
+                );
+            }
+        }),
+    );
+
+    it("are both kept when two on ebb+ met through ebb and then share directly", () =>
+        seated(async (seat) => {
+            const { net, a: ebb, b: one } = await marked(seat, "ebb", "plus");
+            const two = await seat("plus", THIRD, net);
+            const theirs = await two.join(await ebb.share());
+            await until(() => ebb.peers().length === 2);
+            await settle(net);
+            await one.run("format.toggleStarred", 1, 0);
+            await settle(net);
+            await two.run("format.toggleBold", 1, 0);
+            await settle(net);
+            for (const app of [two, one, ebb]) await app.close();
+            await one.openAlone([...one.files.keys()][0]);
+            expect(one.sheet().meta["1,0"]).toEqual({ bold: true, starred: true });
+
+            await two.join(await one.share());
+            expect(two.at.store.useFlowStore.getState().docPath).toBe(theirs);
+            await connected(one, two);
+            await settle(net);
+            await two.run("format.toggleHighlight", 1, 0);
+            await settle(net);
+            for (const { sheet } of [one, two]) {
+                expect(sheet().meta["1,0"]).toEqual({ bold: true, starred: true, highlight: true });
+            }
+        }));
+});
+
 describe("a flow file", () => {
     let plus: App;
     let ebb: App;

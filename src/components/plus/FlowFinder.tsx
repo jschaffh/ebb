@@ -97,6 +97,7 @@ export default function FlowFinder({ start = "", onOpen, onClose }: FinderProps)
     const [text, setText] = useState(start);
     const [decision, setDecision] = useState<DecisionFilter>("any");
     const [cursor, setCursor] = useState(0);
+    const sectionRef = useRef<HTMLElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
 
@@ -152,10 +153,11 @@ export default function FlowFinder({ start = "", onOpen, onClose }: FinderProps)
         // On the window, as the start screen listens, so a click on empty space
         // does not leave the finder deaf.
         function onKeyDown(e: KeyboardEvent) {
-            if (e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return;
-            const target = e.target as HTMLElement | null;
-            // Settings can open over this from the menu, and owns the keys then.
-            if (target?.closest("[role='dialog']")) return;
+            if (e.defaultPrevented || e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return;
+            // Settings, a dropdown in it, or a toast can be over this, and a
+            // key pressed in one of those is for that.
+            const target = e.target as HTMLElement;
+            if (target !== document.body && !sectionRef.current?.contains(target)) return;
 
             if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
@@ -193,6 +195,7 @@ export default function FlowFinder({ start = "", onOpen, onClose }: FinderProps)
 
     return (
         <section
+            ref={sectionRef}
             aria-label="Find a flow"
             data-testid="flow-finder"
             className="flex h-[calc(100vh-8rem)] w-full max-w-[34rem] flex-col self-start font-mono text-sm"

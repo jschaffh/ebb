@@ -156,4 +156,26 @@ describe("finding a flow from the start screen", () => {
         expect(finder()).toBeNull();
         expect(fs.listed).toEqual([]);
     });
+
+    it("leaves keys pressed in anything drawn over it to that", async () => {
+        render(<StartScreen />);
+        const over = document.createElement("div");
+        // A button on a toast, and the list of a dropdown in Settings, which is
+        // not inside its dialog.
+        over.innerHTML =
+            "<button>Join</button><div role='listbox'><div role='option' tabindex='0'></div></div>";
+        document.body.append(over);
+        const join = vi.fn();
+        const button = over.querySelector("button")!;
+        button.addEventListener("click", join);
+        act(() => button.focus());
+        await userEvent.keyboard("{Enter}ns");
+        act(() => over.querySelector<HTMLElement>("[role='option']")!.focus());
+        await userEvent.keyboard("{Enter}ns/");
+        over.remove();
+        expect(join).toHaveBeenCalledOnce();
+        expect(useFlowStore.getState().newFlowOpen).toBe(false);
+        expect(useFlowStore.getState().settingsOpen).toBe(false);
+        expect(finder()).toBeNull();
+    });
 });

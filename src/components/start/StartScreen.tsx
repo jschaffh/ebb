@@ -124,6 +124,10 @@ export default function StartScreen() {
                 }
                 return;
             }
+            // A key alone is for what has the focus when that is drawn over this
+            // screen: a toast's button, or the list a dropdown opens, which is
+            // not inside the dialog the dropdown is in.
+            if (target !== document.body && !target?.closest("main")) return;
             const action = actions.find((a) => a.key === e.key);
             if (action) {
                 e.preventDefault();

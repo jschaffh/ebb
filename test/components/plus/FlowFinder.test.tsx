@@ -215,6 +215,30 @@ describe("FlowFinder", () => {
         expect(current()).toBe(rows()[0]);
     });
 
+    it("leaves every key to what is drawn over it", async () => {
+        putThree();
+        await open();
+        const over = document.createElement("div");
+        // The list of a dropdown in Settings, which is not inside its dialog,
+        // and a button on a toast.
+        over.innerHTML =
+            "<div role='listbox'><div role='option'>Times</div></div><button>Join</button>";
+        document.body.append(over);
+        const join = vi.fn();
+        const button = over.querySelector("button")!;
+        button.addEventListener("click", join);
+        for (const key of ["ArrowDown", "Enter", "Escape", "x"]) {
+            fireEvent.keyDown(over.querySelector("[role='option']")!, { key });
+        }
+        act(() => button.focus());
+        await userEvent.keyboard("{Enter}");
+        over.remove();
+        expect(join).toHaveBeenCalledOnce();
+        expect(onOpen).not.toHaveBeenCalled();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(current()).toBe(rows()[0]);
+    });
+
     it("does not take Enter from an input method still composing", async () => {
         putThree();
         await open();

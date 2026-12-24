@@ -5,11 +5,11 @@
  * not heard of a theme or a trigger made in another would write it out of
  * storage. The desktop app tells its windows itself (`config.rs`).
  *
- * ebb's light and dark setting comes with them, since the theme picker sets the
- * two as one choice.
+ * What else the theme page sets comes with them: ebb's light and dark, which the
+ * theme picker sets as one choice with its own, and the two side colors.
  */
 
-import { useFlowStore } from "@/lib/store/useFlowStore";
+import { resolveColor, useFlowStore } from "@/lib/store/useFlowStore";
 import { resolveThemeMode } from "@/lib/theme/mode";
 import { isDesktop } from "@/lib/update/adapter";
 
@@ -21,10 +21,15 @@ export function followOtherTabs(): () => void {
     function onStorage({ key, newValue }: StorageEvent) {
         if (key !== "ebb-display-settings" || !newValue) return;
         try {
-            const { theme, plus } = JSON.parse(newValue);
+            const { theme, affColor, negColor, plus } = JSON.parse(newValue);
             if (!plus) return;
             // Not the setters, which would write it back for the other tab to hear.
-            useFlowStore.setState({ theme: resolveThemeMode(theme), plus: resolvePlus(plus) });
+            useFlowStore.setState({
+                theme: resolveThemeMode(theme),
+                affColor: resolveColor(affColor),
+                negColor: resolveColor(negColor),
+                plus: resolvePlus(plus),
+            });
         } catch {
             // Not something ebb+ wrote, so there is nothing to take from it.
         }

@@ -7,7 +7,6 @@ import { PRESET_THEMES } from "@/lib/plus/themes";
 import { useDefaultSideColors, useThemePreview } from "@/lib/plus/usePlusTheme";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 import { DEFAULT_SIDE_COLORS } from "@/lib/theme/applySideColors";
-import type { ThemeMode } from "@/lib/theme/mode";
 import { useThemeSync } from "@/lib/theme/useThemeSync";
 
 const root = document.documentElement;
@@ -95,11 +94,11 @@ describe("leaving an ebb+ theme", () => {
 
 describe("another browser tab", () => {
     /** The settings as a tab that last changed one of its own would store them. */
-    function fromAnotherTab(change: Record<string, unknown>, mode?: ThemeMode) {
+    function fromAnotherTab(change: Record<string, unknown>, ebbs: Record<string, unknown> = {}) {
         const stored = JSON.parse(localStorage.getItem("ebb-display-settings")!);
         const newValue = JSON.stringify({
             ...stored,
-            theme: mode ?? stored.theme,
+            ...ebbs,
             plus: { ...stored.plus, ...change },
         });
         localStorage.setItem("ebb-display-settings", newValue);
@@ -132,10 +131,19 @@ describe("another browser tab", () => {
 
     it("goes to Dark/White with it, and leaves the choice standing", () => {
         act(() => store().setPlus({ theme: "midnight" }));
-        fromAnotherTab({ theme: null }, "dark");
+        fromAnotherTab({ theme: null }, { theme: "dark" });
         expect([wearing(), isDark()]).toEqual([null, true]);
         act(() => store().setSideColor("aff", "#007a3d"));
         expect([all().theme, all().plus.theme]).toEqual(["dark", null]);
+    });
+
+    it("keeps a side color picked in it when a theme is picked in this one", () => {
+        fromAnotherTab({}, { affColor: "#00aa55" });
+        act(() => store().setTheme("dark"));
+        expect(all()).toMatchObject({ affColor: "#00aa55", negColor: null });
+        // One put back to the theme's own there is not brought back from here.
+        fromAnotherTab({}, { affColor: null, negColor: "not a color" });
+        expect([store().affColor, store().negColor]).toEqual([null, null]);
     });
 
     it("ignores storage that holds no ebb+ settings", () => {

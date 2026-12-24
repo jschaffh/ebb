@@ -8,7 +8,7 @@ import { copyText } from "@/lib/clipboard";
 import { isTextEntryFocus } from "@/lib/keymap/intercept";
 import type { FlowRound } from "@/lib/model/flow";
 import { isMacPlatform } from "@/lib/platform";
-import { draftReport, reportPlaceholder, reportSpeeches } from "@/lib/plus/roundReport";
+import { draftReport, reportPlaceholder, reportSpeechList } from "@/lib/plus/roundReport";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 import AiReportDraft from "./AiReportDraft";
@@ -19,12 +19,6 @@ export default function RoundReport() {
     if (!round) return null;
     // Keyed, so a draft of one round is never offered over another's report.
     return <ReportBox key={round.id} round={round} />;
-}
-
-/** "1AC, 1NC, 2NR or 2AR". */
-function speechList(round: FlowRound): string {
-    const names = reportSpeeches(round).map((speech) => speech.short);
-    return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
 }
 
 function ReportBox({ round }: { round: FlowRound }) {
@@ -92,7 +86,7 @@ function ReportBox({ round }: { round: FlowRound }) {
         setDraft(null);
         setNote(
             result.reason === "blank"
-                ? `There is no text in the ${speechList(round)} yet.`
+                ? `There is no text in the ${reportSpeechList(round)} yet.`
                 : "The sheets with text have no titles. Name them, then draft again.",
         );
     }

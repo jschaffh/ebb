@@ -35,8 +35,14 @@ export function reportSpeeches(round: FlowRound): SpeechDef[] {
     return orderOf(round).filter((speech) => ids.has(speech.id));
 }
 
+/** The speeches a report has a line for, in a sentence: "1AC, 1NC, 2NR or 2AR". */
+export function reportSpeechList(round: FlowRound): string {
+    const names = reportSpeeches(round).map((speech) => speech.short);
+    return `${names.slice(0, -1).join(", ")} or ${names[names.length - 1]}`;
+}
+
 /** One line of a report. */
-function line(speech: SpeechDef, names: Iterable<string>): string {
+export function reportLine(speech: SpeechDef, names: Iterable<string>): string {
     return `${speech.short} - ${[...names].join(", ")}`;
 }
 
@@ -50,7 +56,7 @@ export function reportPlaceholder(round: FlowRound): string {
         [aff[aff.length - 1].id]: ["Condo"],
     };
     return reportSpeeches(round)
-        .map((speech) => line(speech, examples[speech.id]))
+        .map((speech) => reportLine(speech, examples[speech.id]))
         .join("\n");
 }
 
@@ -122,7 +128,7 @@ export function draftReport(round: FlowRound): ReportDraft {
             else unnamed.add(sheet.id);
         }
         named ||= names.size > 0;
-        return line(speech, names);
+        return reportLine(speech, names);
     });
 
     if (!named) return { ok: false, reason: unnamed.size > 0 ? "unnamed" : "blank" };

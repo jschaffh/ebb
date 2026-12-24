@@ -12,7 +12,7 @@ import { heldAnswer, offDesktop, onDesktop } from "./aiDesktop";
 const onDraft = vi.fn();
 const ANSWER = {
     speeches: [
-        { speech: "1NC", arguments: ["Conditions CP", "case"] },
+        { speech: "1NC", arguments: ["Conditions CP", "Case"] },
         { speech: "1AC", arguments: ["Taiwan"] },
     ],
 };
@@ -55,7 +55,9 @@ describe("the draft button", () => {
         render(<AiReportDraft onDraft={onDraft} />);
         await press();
         await waitFor(() => expect(onDraft).toHaveBeenCalledTimes(1));
-        expect(onDraft).toHaveBeenCalledWith("1AC - Taiwan\n1NC - Conditions CP, case");
+        expect(onDraft).toHaveBeenCalledWith(
+            "1AC - Taiwan\n1NC - Conditions CP, Case\n2NR - \n2AR - ",
+        );
         expect(port.calls[0].question).not.toHaveProperty("cut");
         expect(screen.queryByTestId("ai-report-cut")).toBeNull();
     });
@@ -65,7 +67,9 @@ describe("the draft button", () => {
         load([]);
         render(<AiReportDraft onDraft={onDraft} />);
         await press();
-        expect(screen.getByRole("alert")).toHaveTextContent("nothing on the flow");
+        expect(screen.getByRole("alert")).toHaveTextContent(
+            "There is no text in the 1AC, 1NC, 2NR or 2AR yet.",
+        );
         expect(port.calls).toEqual([]);
     });
 

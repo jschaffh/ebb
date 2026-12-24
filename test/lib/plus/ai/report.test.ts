@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { columnsForFlowSheet } from "@/lib/grid/flowColumns";
 import { type FlowRound, makeFlowRound, makeFlowSheet } from "@/lib/model/flow";
 import { renderRound, reportQuestion, reportText } from "@/lib/plus/ai/report";
+import { reportSpeeches } from "@/lib/plus/roundReport";
 
 /** A policy round with an aff sheet and two offcase positions. */
 function round(patch: Partial<FlowRound> = {}): FlowRound {
@@ -122,14 +124,54 @@ describe("a cut through an emoji", () => {
 });
 
 describe("asking for a report", () => {
-    it("names the speeches with something in them, and allows no others", () => {
+    /** The speeches an answer may name. */
+    const allowed = (asked: FlowRound) => {
+        const { speeches } = reportQuestion(asked)!.schema.properties as {
+            speeches: { items: { properties: { speech: { enum: string[] } } } };
+        };
+        return speeches.items.properties.speech.enum;
+    };
+
+    it("asks about each side's first and last speech, and allows no others", () => {
         const question = reportQuestion(round())!;
-        const speeches = ["1AC", "1NC", "2AC", "Block", "1AR", "2NR"];
-        expect(question.system).toContain(speeches.join(", "));
+        // The 2AR is one of them, and nobody has flowed it.
+        const speeches = ["1AC", "1NC", "2NR"];
+        expect(question.system).toContain(
+            "Report 1AC (the first aff speech), 1NC (the first neg speech), 2NR (the last neg speech).",
+        );
         const { items } = (question.schema.properties as { speeches: { items: object } }).speeches;
         expect(items).toMatchObject({ properties: { speech: { enum: speeches } } });
         expect(question.cut).toBe(false);
         expect(question.text.startsWith("<flow>\n## Taiwan (Aff)")).toBe(true);
+    });
+
+    it.each([
+        makeFlowRound({ event: "policy" }),
+        makeFlowRound({ event: "ld" }),
+        makeFlowRound({ event: "parli" }),
+        makeFlowRound({ event: "pf" }),
+        makeFlowRound({ event: "pf", firstSide: "neg" }),
+    ])("asks about the same speeches as a draft from the flow in $event", (made) => {
+        const sheets = (["aff", "neg"] as const).map((group, order) => {
+            const sheet = makeFlowSheet({ title: "Case", group, order });
+            const width = columnsForFlowSheet(made, sheet).length;
+            return { ...sheet, data: [Array.from({ length: width }, () => "said")] };
+        });
+        const full = { ...made, sheets };
+        const reported = reportSpeeches(full).map((speech) => speech.short);
+        expect(reported).toHaveLength(4);
+        expect(allowed(full)).toEqual(reported);
+        const answer = { speeches: reported.map((s) => ({ speech: s, arguments: ["x"] })) };
+        expect(reportText(answer, full)).toBe(reported.map((s) => `${s} - x`).join("\n"));
+    });
+
+    it("sends the speeches in between, to read and not to report", () => {
+        const question = reportQuestion(round())!;
+        expect(question.text).toContain("2AC:\n- it solves");
+        expect(allowed(round())).not.toContain("2AC");
+        const middle = round();
+        middle.sheets = [{ ...middle.sheets[2], data: [[null, null, "answers", "block", "1ar"]] }];
+        expect(reportQuestion(middle)).toBeNull();
     });
 
     it("sends no names, no judge and no decision", () => {
@@ -165,17 +207,18 @@ describe("asking for a report", () => {
 describe("the draft", () => {
     const entry = (speech: unknown, args: unknown) => ({ speech, arguments: args });
 
-    it("is a line a speech, in speaking order", () => {
+    it("is a line for each side's first and last speech, in speaking order", () => {
         const answer = {
             speeches: [
                 entry("2NR", ["Conditions CP"]),
-                entry("1NC", ["Conditions CP", " Politics\nDA ", "case"]),
+                entry("2AC", ["not asked about"]),
+                entry("1NC", ["Conditions CP", " Politics\nDA ", "Case"]),
                 entry("1AC", ["Taiwan"]),
-                entry("1AR", []),
+                entry("2AR", ["nobody flowed this"]),
             ],
         };
         expect(reportText(answer, round())).toBe(
-            "1AC - Taiwan\n1NC - Conditions CP, Politics DA, case\n2NR - Conditions CP",
+            "1AC - Taiwan\n1NC - Conditions CP, Politics DA, Case\n2NR - Conditions CP\n2AR - ",
         );
     });
 
@@ -190,11 +233,12 @@ describe("the draft", () => {
                 "1AC",
             ],
         };
-        expect(reportText(answer, round())).toBe("1NC - Cap K, T");
+        expect(reportText(answer, round())).toBe("1AC - \n1NC - Cap K, T\n2NR - \n2AR - ");
     });
 
-    it("is nothing when the answer names no speech", () => {
-        for (const answer of [{}, { speeches: "none" }, { speeches: [] }]) {
+    it("is nothing when the answer says nothing about any of them", () => {
+        const silent = { speeches: [entry("1AC", []), entry("2AC", ["case"])] };
+        for (const answer of [{}, { speeches: "none" }, { speeches: [] }, silent]) {
             expect(reportText(answer, round())).toBeNull();
         }
     });

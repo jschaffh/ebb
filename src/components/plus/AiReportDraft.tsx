@@ -8,6 +8,7 @@ import { useAiLive } from "@/lib/plus/ai/live";
 import { aiMessage } from "@/lib/plus/ai/messages";
 import { PROVIDERS } from "@/lib/plus/ai/providers";
 import { reportQuestion, reportText } from "@/lib/plus/ai/report";
+import { reportSpeechList } from "@/lib/plus/roundReport";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 import { useAiRequest } from "./useAiRequest";
@@ -32,7 +33,7 @@ function Draft({ onDraft }: { onDraft: (text: string) => void }) {
         const question = round && reportQuestion(round);
         setCut(false);
         if (!round || !question) {
-            setProblem("There is nothing on the flow to report yet.");
+            if (round) setProblem(`There is no text in the ${reportSpeechList(round)} yet.`);
             return;
         }
         const { cut: shortened, ...asked } = question;

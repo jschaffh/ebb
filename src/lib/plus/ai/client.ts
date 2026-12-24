@@ -35,12 +35,14 @@ export const removeKey = (provider: AiProvider): Promise<AiAnswer<null>> =>
 export const listModels = (provider: AiProvider): Promise<AiAnswer<AiModel[]>> =>
     through((port) => port.models(provider));
 
-/** Asks the provider and model chosen in Settings. */
-export function askAi(question: AiQuestion): Promise<AiAnswer<AiObject>> {
+/** Asks the provider and model chosen in Settings, until `signal` is aborted. */
+export function askAi(question: AiQuestion, signal?: AbortSignal): Promise<AiAnswer<AiObject>> {
     return through(async (port) => {
         const { aiProvider, aiModels } = useFlowStore.getState().plus;
         const model = aiModels[aiProvider];
-        return model ? port.ask(aiProvider, model, question) : { ok: false, code: "no-model" };
+        return model
+            ? port.ask(aiProvider, model, question, signal)
+            : { ok: false, code: "no-model" };
     });
 }
 

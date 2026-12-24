@@ -8,6 +8,7 @@ import type { AiProvider } from "./settings";
 
 const MESSAGES: Record<AiCode, (provider: string, creditAt: string) => string> = {
     off: () => "AI is off. Turn it on in Settings > AI.",
+    cancelled: () => "The request was cancelled. Try again when you want it.",
     "no-key": (name) => `Add your ${name} key in Settings > AI.`,
     "bad-key": (name) => `${name} did not accept your key. Replace it in Settings > AI.`,
     "no-credit": (name, creditAt) =>

@@ -6,12 +6,18 @@
 //! file and the webview names only a provider, so a script that reaches
 //! `invoke` cannot point a key or a flow at an address of its own.
 //!
-//! A key is a file only this account can read, beside the settings and not in
-//! them, since a settings file syncs between machines. No command gives one
-//! back, and every failure is one word out of [`Code`], so what a provider says
-//! about a request never carries a key or a flow into a message or a log.
+//! A key is a file in this account's settings folder, beside the settings and not
+//! in them, since a settings file syncs between machines. On macOS and Linux the
+//! file is readable by its owner alone; on Windows it is as private as the
+//! profile folder it is in. No command gives a key back, which includes the one
+//! that opens a flow by its path ([`is_private_file`]), and every failure is one
+//! word out of [`Code`], so what a provider says about a request never carries a
+//! key or a flow into a message or a log.
 
+use std::collections::BTreeMap;
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use anthropic::transport::http::{HeaderMap, HeaderValue};
@@ -23,13 +29,16 @@ use anthropic::types::models::ModelListParams;
 use anthropic::{middleware, ApiErrorKind, CallError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as Json};
+use tokio::sync::Notify;
 
 /// How a request can fail, by what the debater can do about it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Code {
-    /// The switch is off, so nothing was sent.
+    /// The switch is off, so nothing was sent, or nothing more was.
     Off,
+    /// The debater stopped waiting for the answer.
+    Cancelled,
     NoKey,
     BadKey,
     NoCredit,
@@ -45,6 +54,15 @@ pub enum Code {
     /// The key file could not be written. The only one that is about this machine.
     NotSaved,
 }
+
+impl std::fmt::Display for Code {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+/// So a code can go through the SDK and come out as itself.
+impl std::error::Error for Code {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -181,23 +199,26 @@ fn is_private_in(dir: &Path, path: &Path) -> bool {
 
 /// An open line to one provider. Everything that reaches the network is a method
 /// on this, and [`Line::open`] is the only way to have one, so nothing connects
-/// that was not asked about the switch first.
+/// that was not asked about the switch first. A second attempt can come seconds
+/// after the first, so each one asks again.
 struct Line {
     provider: Provider,
     host: String,
     key: String,
     timeout: Duration,
+    /// [`enabled`], and a stand-in for it in the tests.
+    still_on: fn() -> bool,
 }
 
 impl Line {
     fn open(
         provider: Provider,
         host: &str,
-        enabled: bool,
+        still_on: fn() -> bool,
         key: impl FnOnce() -> Option<String>,
         timeout: Duration,
     ) -> Result<Line, Code> {
-        if !enabled {
+        if !still_on() {
             return Err(Code::Off);
         }
         // reqwest and the SDK are both built to share the TLS that iroh and the
@@ -209,6 +230,7 @@ impl Line {
             host: host.to_string(),
             key: key().ok_or(Code::NoKey)?,
             timeout,
+            still_on,
         })
     }
 
@@ -242,9 +264,14 @@ impl Line {
     /// The SDK does the one retry. A redirect is refused, since following one
     /// would hand the flow to whoever sent it.
     fn anthropic(&self) -> Result<anthropic::Client, Code> {
-        // The SDK waits out whatever delay it is told, with the debater looking
-        // at a spinner, unless the response says not to try again.
-        let impatient = middleware::from_fn(|request, next| async move {
+        // Runs once for each attempt. The SDK waits out whatever delay it is told,
+        // with the debater looking at a spinner, unless the response says not to
+        // try again.
+        let still_on = self.still_on;
+        let impatient = middleware::from_fn(move |request, next| async move {
+            if !still_on() {
+                return Err(CallError::other(Code::Off));
+            }
             let mut response = next.run(request).await?;
             if asked_wait(response.headers()).is_some_and(|wait| wait > LONGEST_WAIT) {
                 let no = HeaderValue::from_static("false");
@@ -375,6 +402,9 @@ impl Line {
             match self.openrouter_once(&client, path, body.as_ref()).await {
                 Err((_, Some(wait))) if wait <= LONGEST_WAIT => {
                     tokio::time::sleep(wait).await;
+                    if !(self.still_on)() {
+                        return Err((Code::Off, None));
+                    }
                     self.openrouter_once(&client, path, body.as_ref()).await
                 }
                 first => first,
@@ -586,6 +616,9 @@ fn fit(schema: &Json, value: Option<Json>) -> Option<Json> {
 fn code_of(error: &CallError) -> Code {
     use anthropic::{error::ErrorCode, ErrorType};
 
+    if let Some(code) = error.downcast_ref::<Code>() {
+        return *code;
+    }
     let error = match error {
         CallError::Api(error) => error,
         CallError::Timeout(_) => return Code::Timeout,
@@ -647,10 +680,37 @@ fn dir() -> Result<PathBuf, Code> {
 async fn open_line(provider: Provider, timeout: Duration) -> Result<Line, Code> {
     tauri::async_runtime::spawn_blocking(move || {
         let key = || read_key(&crate::config::config_dir()?, provider);
-        Line::open(provider, provider.host(), enabled(), key, timeout)
+        Line::open(provider, provider.host(), enabled, key, timeout)
     })
     .await
     .map_err(|_| Code::NoKey)?
+}
+
+/// What stops each question in flight, by the id its window gave it.
+///
+/// [`Notify`] keeps a stop that arrives first, so one that overtakes its question
+/// on the way here still counts.
+static STOPS: parking_lot::Mutex<BTreeMap<String, Arc<Notify>>> =
+    parking_lot::Mutex::new(BTreeMap::new());
+
+fn stop_for(id: &str) -> Arc<Notify> {
+    STOPS.lock().entry(id.to_string()).or_default().clone()
+}
+
+/// Does the work, unless `id` is stopped first. Work that is stopped is dropped
+/// where it stands, which closes its connection and forgets its second attempt.
+async fn unless_stopped<T>(
+    id: &str,
+    work: impl Future<Output = Result<T, Code>>,
+) -> Result<T, Code> {
+    let stop = stop_for(id);
+    let answer = tokio::select! {
+        biased;
+        () = stop.notified() => Err(Code::Cancelled),
+        answer = work => answer,
+    };
+    STOPS.lock().remove(id);
+    answer
 }
 
 #[tauri::command(async)]
@@ -676,16 +736,26 @@ pub async fn ai_models(provider: Provider) -> Result<Vec<Model>, Code> {
 
 #[tauri::command]
 pub async fn ai_ask(
+    id: String,
     provider: Provider,
     model: String,
     system: String,
     text: String,
     schema: Json,
 ) -> Result<Json, Code> {
-    open_line(provider, ASK_TIMEOUT)
-        .await?
-        .ask(&model, &system, &text, schema)
-        .await
+    unless_stopped(&id, async {
+        open_line(provider, ASK_TIMEOUT)
+            .await?
+            .ask(&model, &system, &text, schema)
+            .await
+    })
+    .await
+}
+
+/// Stops the question a window asked under this id.
+#[tauri::command]
+pub fn ai_cancel(id: String) {
+    stop_for(&id).notify_one();
 }
 
 #[cfg(test)]
@@ -693,7 +763,8 @@ mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::{TcpListener, TcpStream};
-    use std::sync::{Arc, Mutex};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
 
     const KEY: &str = "sk-test-0123456789";
     const PATIENCE: Duration = Duration::from_secs(20);
@@ -742,11 +813,18 @@ mod tests {
         }
 
         fn line(&self, provider: Provider) -> Line {
-            open(provider, &self.host, true)
+            open(provider, &self.host, ON)
         }
 
         fn requests(&self) -> Vec<String> {
             self.seen.lock().unwrap().clone()
+        }
+
+        /// Waits for the first request to have come in whole.
+        async fn asked(&self) {
+            while self.requests().iter().all(String::is_empty) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
         }
     }
 
@@ -774,8 +852,11 @@ mod tests {
         text + &String::from_utf8(body).unwrap()
     }
 
-    fn open(provider: Provider, host: &str, enabled: bool) -> Line {
-        Line::open(provider, host, enabled, || Some(KEY.to_string()), PATIENCE)
+    const ON: fn() -> bool = || true;
+    const OFF: fn() -> bool = || false;
+
+    fn open(provider: Provider, host: &str, switch: fn() -> bool) -> Line {
+        Line::open(provider, host, switch, || Some(KEY.to_string()), PATIENCE)
             .unwrap_or_else(|code| panic!("no line: {code:?}"))
     }
 
@@ -857,7 +938,7 @@ mod tests {
                 let key = || Some(KEY.to_string());
                 Line::open(provider, &fake.host, on, key, PATIENCE)
             };
-            let both = async |on| {
+            let both = async |on: fn() -> bool| {
                 let listed = match line(on) {
                     Ok(line) => line.models().await.map(drop),
                     Err(code) => Err(code),
@@ -869,9 +950,9 @@ mod tests {
                 [listed, asked]
             };
 
-            assert_eq!(both(false).await, [Err(Code::Off), Err(Code::Off)]);
+            assert_eq!(both(OFF).await, [Err(Code::Off), Err(Code::Off)]);
             assert_eq!(fake.requests().len(), 0, "{provider:?} connected while off");
-            let on = both(true).await;
+            let on = both(ON).await;
             assert!(!on.contains(&Err(Code::Off)), "{provider:?} {on:?}");
             assert_eq!(
                 fake.requests().len(),
@@ -886,8 +967,80 @@ mod tests {
     fn off_is_said_before_a_missing_key() {
         let host = "http://127.0.0.1:1";
         let line = |on| Line::open(Provider::Anthropic, host, on, || None, PATIENCE).err();
-        assert_eq!(line(false), Some(Code::Off));
-        assert_eq!(line(true), Some(Code::NoKey));
+        assert_eq!(line(OFF), Some(Code::Off));
+        assert_eq!(line(ON), Some(Code::NoKey));
+    }
+
+    /// A busy provider is asked again a few seconds later, and the switch can be
+    /// thrown in between. `a_passing_failure_is_tried_once_more` is the control:
+    /// the same exchange with the switch left on asks twice.
+    #[tokio::test]
+    async fn off_stops_the_second_attempt() {
+        static SWITCH: AtomicBool = AtomicBool::new(true);
+        for provider in Provider::ALL {
+            SWITCH.store(true, Ordering::SeqCst);
+            let busy = ("503 Unavailable", "retry-after: 1\r\n", json!({}));
+            let fake = Fake::new(vec![busy]);
+            let line = open(provider, &fake.host, || SWITCH.load(Ordering::SeqCst));
+            let thrown = async {
+                fake.asked().await;
+                SWITCH.store(false, Ordering::SeqCst);
+            };
+            let (answer, ()) = tokio::join!(ask(&line), thrown);
+            assert_eq!(answer, Err(Code::Off), "{provider:?}");
+            assert_eq!(fake.requests().len(), 1, "{provider:?} was asked while off");
+        }
+    }
+
+    // --- Stopping ---
+
+    #[tokio::test]
+    async fn a_stopped_question_is_not_asked_again() {
+        for provider in Provider::ALL {
+            let busy = ("503 Unavailable", "retry-after: 1\r\n", json!({}));
+            let fake = Fake::new(vec![busy]);
+            let line = fake.line(provider);
+            let id = format!("stopped-{provider:?}");
+            let stop = async {
+                fake.asked().await;
+                ai_cancel(id.clone());
+            };
+            let (answer, ()) = tokio::join!(unless_stopped(&id, ask(&line)), stop);
+            assert_eq!(answer, Err(Code::Cancelled), "{provider:?}");
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            assert_eq!(fake.requests().len(), 1, "{provider:?} was asked again");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_question_does_not_outwait_its_stop() {
+        for provider in Provider::ALL {
+            let silent = Fake::new(vec![]);
+            let line = silent.line(provider);
+            let id = format!("silent-{provider:?}");
+            let stop = async {
+                silent.asked().await;
+                ai_cancel(id.clone());
+            };
+            let asked = async { tokio::join!(unless_stopped(&id, ask(&line)), stop).0 };
+            let answer = tokio::time::timeout(Duration::from_secs(2), asked).await;
+            assert_eq!(answer, Ok(Err(Code::Cancelled)), "{provider:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stop_is_for_one_question_and_may_come_first() {
+        let work = || async { Ok::<_, Code>("done") };
+        ai_cancel("early".into());
+        assert_eq!(
+            unless_stopped("early", work()).await,
+            Err(Code::Cancelled),
+            "a stop that overtook its question"
+        );
+        assert_eq!(unless_stopped("early", work()).await, Ok("done"));
+        ai_cancel("another".into());
+        assert_eq!(unless_stopped("this one", work()).await, Ok("done"));
+        assert!(!STOPS.lock().contains_key("this one"), "nothing is kept");
     }
 
     // --- Keys ---
@@ -1219,7 +1372,7 @@ mod tests {
             let closed = TcpListener::bind("127.0.0.1:0").unwrap();
             let host = format!("http://{}", closed.local_addr().unwrap());
             drop(closed);
-            let answer = ask(&open(provider, &host, true)).await;
+            let answer = ask(&open(provider, &host, ON)).await;
             assert_eq!(answer, Err(Code::Offline), "{provider:?}");
 
             let silent = Fake::new(vec![]);
@@ -1376,10 +1529,11 @@ mod tests {
     /// The words the frontend's messages are keyed by.
     #[test]
     fn a_code_crosses_as_one_plain_word() {
-        let words: Vec<_> = [Code::Off, Code::NoKey, Code::BadAnswer, Code::NotSaved]
+        let codes = [Code::Off, Code::Cancelled, Code::NoKey, Code::NotSaved];
+        let words: Vec<_> = codes
             .iter()
             .map(|code| serde_json::to_value(code).unwrap())
             .collect();
-        assert_eq!(words, ["off", "no-key", "bad-answer", "not-saved"]);
+        assert_eq!(words, ["off", "cancelled", "no-key", "not-saved"]);
     }
 }

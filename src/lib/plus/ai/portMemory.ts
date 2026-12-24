@@ -13,7 +13,9 @@ export interface AiCall {
 export interface AiMemory extends AiPort {
     calls: AiCall[];
     /** What the next questions are answered with. */
-    answer: AiAnswer<AiObject> | ((question: AiQuestion) => Promise<AiAnswer<AiObject>>);
+    answer:
+        | AiAnswer<AiObject>
+        | ((question: AiQuestion, signal?: AbortSignal) => Promise<AiAnswer<AiObject>>);
     list: AiAnswer<AiModel[]>;
     saved: Map<AiProvider, string>;
 }
@@ -44,10 +46,10 @@ export function createAiMemory(answer: AiObject = {}): AiMemory {
             port.calls.push({ op: "models", provider });
             return port.list;
         },
-        async ask(provider, model, question) {
+        async ask(provider, model, question, signal) {
             port.calls.push({ op: "ask", provider, model, question });
             if (!saved.has(provider)) return { ok: false, code: "no-key" };
-            return typeof port.answer === "function" ? port.answer(question) : port.answer;
+            return typeof port.answer === "function" ? port.answer(question, signal) : port.answer;
         },
     };
     return port;

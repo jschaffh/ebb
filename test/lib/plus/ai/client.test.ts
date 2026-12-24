@@ -11,6 +11,11 @@ const invoke = vi.fn();
 const desktop = window as unknown as { __TAURI_INTERNALS__?: { invoke: typeof invoke } };
 const question = { system: "s", text: "t", schema: {} };
 
+function stoppable() {
+    const controller = new AbortController();
+    return { signal: controller.signal, abort: () => controller.abort() };
+}
+
 beforeEach(() => {
     invoke.mockReset().mockResolvedValue({});
     desktop.__TAURI_INTERNALS__ = { invoke };
@@ -58,9 +63,55 @@ describe("asking", () => {
     });
 });
 
+describe("stopping a question", () => {
+    const asked = () => invoke.mock.calls.map(([command]) => command);
+
+    it("tells the shell which one, once", async () => {
+        const { signal, abort } = stoppable();
+        let answer = (_code: string) => {};
+        invoke.mockImplementation((command) =>
+            command === "ai_ask" ? new Promise((_, reject) => (answer = reject)) : null,
+        );
+        const asking = askAi(question, signal);
+        await vi.waitFor(() => expect(asked()).toEqual(["ai_ask"]));
+        abort();
+        await vi.waitFor(() => expect(asked()).toEqual(["ai_ask", "ai_cancel"]));
+        const [[, sent], [, stopped]] = invoke.mock.calls;
+        expect(stopped).toEqual({ id: sent.id });
+        expect(sent.id).toMatch(/^[0-9a-f-]{36}$/);
+        answer("cancelled");
+        expect(await asking).toEqual({ ok: false, code: "cancelled" });
+        expect(asked()).toEqual(["ai_ask", "ai_cancel"]);
+    });
+
+    it("says nothing about one that was answered, and never asks one stopped first", async () => {
+        const answered = stoppable();
+        expect(await askAi(question, answered.signal)).toMatchObject({ ok: true });
+        answered.abort();
+        expect(asked()).toEqual(["ai_ask"]);
+
+        invoke.mockClear();
+        const early = stoppable();
+        early.abort();
+        expect(await askAi(question, early.signal)).toEqual({ ok: false, code: "cancelled" });
+        expect(asked()).toEqual([]);
+    });
+
+    it("does not ask again about a switch the shell had not heard of", async () => {
+        const { signal, abort } = stoppable();
+        invoke.mockImplementation(async (command) => {
+            if (command === "write_config") abort();
+            if (command === "ai_ask") throw "off";
+        });
+        expect(await askAi(question, signal)).toEqual({ ok: false, code: "cancelled" });
+        expect(asked().filter((command) => command === "ai_ask")).toHaveLength(1);
+    });
+});
+
 describe("what a failure tells the debater", () => {
     const CODES: AiCode[] = [
         "off",
+        "cancelled",
         "no-key",
         "bad-key",
         "no-credit",

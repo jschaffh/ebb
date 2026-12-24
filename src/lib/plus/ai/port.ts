@@ -13,6 +13,7 @@ import type { AiProvider } from "./settings";
 /** The shell's words for what went wrong, then the ones only this side says. */
 const AI_CODES = [
     "off",
+    "cancelled",
     "no-key",
     "bad-key",
     "no-credit",
@@ -64,7 +65,13 @@ export interface AiPort {
     saveKey(provider: AiProvider, key: string): Promise<AiAnswer<null>>;
     removeKey(provider: AiProvider): Promise<AiAnswer<null>>;
     models(provider: AiProvider): Promise<AiAnswer<AiModel[]>>;
-    ask(provider: AiProvider, model: string, question: AiQuestion): Promise<AiAnswer<AiObject>>;
+    /** Aborting `signal` stops the request, and the second attempt it may be waiting to make. */
+    ask(
+        provider: AiProvider,
+        model: string,
+        question: AiQuestion,
+        signal?: AbortSignal,
+    ): Promise<AiAnswer<AiObject>>;
 }
 
 let cached: AiPort | null = null;

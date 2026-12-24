@@ -137,6 +137,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ai::ai_ask,
+            ai::ai_cancel,
             ai::ai_keys,
             ai::ai_models,
             ai::ai_remove_key,

@@ -105,4 +105,47 @@ describe("two cells that share a rank", () => {
             liveCells(mine.sheets[sheetId], 0).map((c) => `${c.rank}|${c.actor}`),
         );
     });
+
+    it("has an exact insert land between them, with what they say where it was", () => {
+        const { doc, sheetId } = tied();
+        const kim = ctxFor("kim", 9_000);
+        const say = (from: CollabDoc, row: number, text: string) =>
+            applyOp(from, { kind: "cellText", sheetId, col: 0, row, text }, kim);
+        const said = say(say(doc, 1, "one"), 2, "two");
+        const after = say(
+            applyOp(said, { kind: "insertCell", sheetId, col: 0, row: 2, exact: true }, kim),
+            2,
+            "between",
+        );
+        const texts = (from: CollabDoc) =>
+            liveCells(from.sheets[sheetId], 0).map(({ text }) => text);
+        const [first, ...rest] = texts(said);
+        expect(texts(after)).toEqual([first, "one", "between", "two", ...rest.slice(2)]);
+        // And a peer that had both of them comes to the same.
+        expect(texts(merge(said, after).doc)).toEqual(texts(after));
+    });
+
+    it("keeps a whole row level when only one column has a pair in it", () => {
+        const { doc, sheetId } = tied();
+        const kim = ctxFor("kim", 9_000);
+        const rows = [0, 1, 2, 3, 4];
+        const texts = (from: CollabDoc, col: number) =>
+            liveCells(from.sheets[sheetId], col).map(({ text }) => text);
+        const said = [0, 1].reduce(
+            (all, col) =>
+                rows.reduce(
+                    (from, row) =>
+                        applyOp(
+                            from,
+                            { kind: "cellText", sheetId, col, row, text: `${col}${row}` },
+                            kim,
+                        ),
+                    all,
+                ),
+            doc,
+        );
+        const after = applyOp(said, { kind: "insertRow", sheetId, row: 2, exact: true }, kim);
+        expect(texts(after, 0)).toEqual(["00", "01", null, "02", "03", "04"]);
+        expect(texts(after, 1)).toEqual(["10", "11", null, "12", "13", "14"]);
+    });
 });

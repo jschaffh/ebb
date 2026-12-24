@@ -457,6 +457,76 @@ edge case; otherwise leave the code bare.
   sheet that is not in the round (`OFF_FLOW` in `dropPiece.ts`) and put down by
   the code that moves any other piece, so making room, undo and what a partner
   hears stay one implementation. Undo carries them back there.
+- **A line that could be lost or doubled is the only bug that matters in the speech
+  sync.** `src/lib/speech/syncSpeech.ts` runs it, and three rules carry it. What both
+  apps agreed on is what tells a new line from a deleted one, so it is written down
+  only once both have it, later than the flow is saved, and a start that cannot be
+  sure trusts only the lines it finds in all three. A cell's saved `id` is its line's
+  id in the doc and is never used again for another. A list that was on its way while
+  something was sent is thrown away. Change any of it with
+  `test/lib/speech/syncRandom.test.ts` and `test/components/flow/HotGridSync.test.tsx`
+  run over a few thousand seeds (`FROM` and `SEEDS`), not the handful they run by
+  default. What they forgive, in `test/support/syncChaos.ts`, is only what the flow or
+  CardMirror does without any sync.
+- **ebb's own lines in the doc are known by their ids.** Hats, headings and number
+  lines have ids hashed from the page or the answer (`lineIds.ts`), in a UUID version
+  CardMirror never makes, so ebb knows one for its own even after a crash. None of
+  them is ever a cell.
+- **A line's id in the doc is CardMirror's to change.** A paste gives every line a new
+  one, though it was only cut, and so does a merge of two docs that both had a line put
+  in. `sameLine.ts` knows a pasted line by what it says in the ten minutes after it was
+  cut, and `recognise` in `syncSpeech.ts` has it keep its cell. What went is written down
+  at once and not with the rest, since a crash can come between the cut and the paste.
+- **Two lines that say the same are two lines.** Debaters write "Conceded" under one
+  argument after another, so words alone never take a line out of the doc or keep one
+  off the flow. A pasted line stands in for one ebb put back only where the whole card
+  is the same, a line of a word or two is never paired with a cell that has no name
+  once the two have been synced (`claim` in `naming.ts`), and a copy two computers made
+  goes only where a whole run is there twice (`putInTwice`). Where ebb cannot be sure, a
+  line is there twice for the debater to see, and never gone.
+- **What comes from the speech doc arrives as a partner's change.** `writeFromDoc`
+  records ops and goes through `applyRemote`, so it is on no undo stack, a partner
+  hears of it, and an open editor is left alone. Never write it on the grid directly.
+- **On a flow others write on, the doc's lines go in new cells.** A partner can be
+  typing in any cell there is, a blank one too, so `flowEdits.ts` makes a cell for a
+  line and moves the one under it whole. Its ops count rows, so they are `exact`: two
+  cells that partners made at once can share a rank, and an insert between them would
+  otherwise land one row lower and the next write go over a line.
+- **ebb takes out of the doc only what it put in, as it put it in.** That is a card from
+  a file nobody has touched, or a line whose stamp is the one it went in with
+  (`bare` in `syncMemory.ts`). Any other stays when its cell goes, headings and number
+  lines too, and ebb offers to delete it there as well. A `remove` never goes out
+  without a stamp.
+- **A line can leave the speech and come back**: crossed out, on a page that was taken
+  out, in another speech, or undone on either side. Its cell is on the flow all along,
+  so what the doc has for it is never a new cell (`leaveOutside`), and when it is back
+  each side is compared with what the two last had alike (`withPlaces`).
+- **Which side has the newer words is known or it is not.** `lastAlike` works it out
+  from all a line is known to have said, which is written down as soon as it is agreed
+  on, so it holds after a crash and when CardMirror opens an older save. Where nothing
+  says, `keepBoth` has the two be two lines. Never settle it by how alike they are.
+- **One computer syncs a doc that partners share.** Two would each add what they see
+  on one side to the other, so the computer hosting the flow picks one
+  (`src/lib/speech/sharing.ts`) over a `sync` message on the peer link that carries
+  ids, stamps and settings and none of the words. The others keep up and write nothing but
+  the cards of their own files, and one that cannot reach the host waits. So does one
+  that takes over before its copy of the doc has the lines the last one put in, which it
+  knows by the names those cells have (`isBehind` and `notHere` in `syncSpeech.ts`):
+  putting them in as well would have each there twice once the copies meet. Two can
+  still overlap for as long as it takes to hear that a link dropped, so whatever they
+  make has to come out the same on both: names worked out from the replica's own name
+  for a cell, headings hashed from the answer, and a repeated id settled by a rule
+  that needs no asking (`oneOfEach` and `extraCopies` in `naming.ts`).
+  `test/lib/speech/syncShared.test.ts` runs two whole copies of ebb against each
+  other with both links dropping.
+- **A partner's change goes to the doc in a call of its own, with `undo: false`,** so
+  undo in CardMirror never takes back what somebody else did on the flow.
+- **A synced column has one way out.** While a speech is synced, `pushEdits.ts` and
+  Send to CardMirror pass it over, because a line that goes two ways is a line twice.
+- **ebb+ never updates itself to an ebb.** It has one address to ask, its own releases,
+  in `tauri.plus.conf.json`, and asks nothing at all until the public half of a signing
+  key is there too (`updatesLive()` in `src/lib/plus/brand.ts`). ebb's releases would
+  replace it and take away everything it adds.
 - Prefer `git rebase` over `git merge` when integrating changes to maintain a
   linear history.
 

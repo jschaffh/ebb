@@ -22,6 +22,7 @@ const STRUCTURED = [
     ["replyTo", "flowReplyTo"],
     ["extendOf", "flowExtendOf"],
     ["num", "flowNum"],
+    ["mark", "flowMark"],
     ["block", "flowBlock"],
     ["runs", "flowRuns"],
 ] as const satisfies readonly (readonly [keyof CellMeta, keyof CellBag])[];
@@ -30,7 +31,10 @@ const STRUCTURED = [
 export function marksOf(cell: CellBag): CellMeta {
     const marks = classNameToMeta((cell.className ?? "") as string) ?? {};
     for (const [mark, key] of STRUCTURED) {
-        if (cell[key]) Object.assign(marks, { [mark]: cell[key] });
+        const value = cell[key];
+        // An empty `mark` says to write nothing after a number. Any other mark
+        // that is empty is one that was cleared.
+        if (value || (value === "" && mark === "mark")) Object.assign(marks, { [mark]: value });
     }
     return marks;
 }
@@ -90,6 +94,7 @@ export function marksForCopy(marks: CellMeta): CellMeta {
         dropped: _dropped,
         replyTo: _replyTo,
         num: _num,
+        mark: _mark,
         id: _id,
         block: _block,
         ...kept

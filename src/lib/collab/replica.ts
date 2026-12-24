@@ -135,6 +135,23 @@ export function recordOp(op: CollabOp): void {
 }
 
 /**
+ * Mirrors several edits as one, unless `allow` says no to what they come to. Answers
+ * whether they were made.
+ */
+export function recordOps(
+    ops: readonly CollabOp[],
+    allow: (before: CollabDoc, after: CollabDoc) => boolean = () => true,
+): boolean {
+    if (!live) return false;
+    const { actor, clock } = live;
+    const after = ops.reduce((doc, op) => applyOp(doc, op, { actor, clock }), live.doc);
+    if (!allow(live.doc, after)) return false;
+    live.doc = after;
+    onLocalChange?.();
+    return true;
+}
+
+/**
  * Re-derives one sheet from the store's copy.
  *
  * A block move no longer comes through here: it emits ops a peer can apply.

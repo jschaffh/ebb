@@ -16,9 +16,17 @@ import { toast } from "sonner";
 
 import { isForeignSource, sourceOwner } from "@/lib/collab/foreignSource";
 import { getReplica, replicaActor } from "@/lib/collab/replica";
-import { getActiveHot, getActiveSheetId, notifyGridMutated } from "@/lib/grid/hotInstance";
+import { readMarks } from "@/lib/grid/cellMarks";
+import { gridCol, toModelCol } from "@/lib/grid/colSpace";
+import {
+    getActiveHot,
+    getActiveSheetId,
+    getActiveSpacers,
+    notifyGridMutated,
+} from "@/lib/grid/hotInstance";
 import { isInDocument, type CellSource } from "@/lib/model/flow";
 import { APP_NAME } from "@/lib/plus/brand";
+import { isSynced, syncedSource } from "@/lib/speech/speechSession";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 import type { BridgeCall, BridgeFailure, CardMirrorReply } from "./cardmirror";
@@ -190,8 +198,30 @@ export async function jumpToSource(source: CellSource | null, foreign = false): 
     if (message) toast(message);
 }
 
-export function runJumpToSource(): Promise<void> {
-    return jumpToSource(selectedSource(), selectedSourceIsForeign());
+/** Shows the line a synced speech doc has for a cell. Answers whether there was one. */
+export async function jumpToSynced(id: string | undefined): Promise<boolean> {
+    const token = cardmirrorLive() ? syncedSource(id) : null;
+    if (!token) return false;
+    const message = outcomeMessage(
+        await cardmirrorJump(token),
+        JUMP_MESSAGE,
+        "CardMirror could not open this cell's line.",
+    );
+    if (message) toast(message);
+    return true;
+}
+
+/** The focused cell's saved id, which is what its line in a synced doc goes by. */
+function selectedId(): string | undefined {
+    const hot = getActiveHot();
+    const [row, col] = hot?.getSelectedLast() ?? [];
+    if (!hot || row === undefined || col === undefined || row < 0 || col < 0) return undefined;
+    return readMarks(hot, row, gridCol(col)).id;
+}
+
+export async function runJumpToSource(): Promise<void> {
+    if (await jumpToSynced(selectedId())) return;
+    await jumpToSource(selectedSource(), selectedSourceIsForeign());
 }
 
 /**
@@ -254,6 +284,15 @@ export async function runSendToDoc(): Promise<void> {
         return;
     }
     const sheetId = getActiveSheetId();
+    const synced = cells.some(({ col }) => {
+        const at = toModelCol(gridCol(col), getActiveSpacers());
+        return sheetId !== null && at !== null && isSynced(sheetId, at);
+    });
+    if (synced) {
+        // Its line is there already, and sending it would put a second one in.
+        toast("This speech is synced, so it is already in the speech doc.");
+        return;
+    }
     const call = await cardmirrorInsert(text, useFlowStore.getState().cardmirrorTextType);
     const message = outcomeMessage(call, INSERT_MESSAGE, "CardMirror could not take that text.");
     if (message) {

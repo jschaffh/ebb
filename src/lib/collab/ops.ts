@@ -23,10 +23,10 @@ export interface OpContext {
 export type CollabOp =
     | { kind: "cellText"; sheetId: string; col: number; row: number; text: string | null }
     | { kind: "cellMeta"; sheetId: string; col: number; row: number; meta: CellMeta }
-    | { kind: "insertCell"; sheetId: string; col: number; row: number }
+    | { kind: "insertCell"; sheetId: string; col: number; row: number; exact?: boolean }
     | { kind: "removeCell"; sheetId: string; col: number; row: number }
     | ({ kind: "moveCells"; sheetId: string; col: number } & BlockMove)
-    | { kind: "insertRow"; sheetId: string; row: number }
+    | { kind: "insertRow"; sheetId: string; row: number; exact?: boolean }
     | { kind: "removeRow"; sheetId: string; row: number }
     | { kind: "sheetField"; sheetId: string; path: string; value: Json }
     | { kind: "addSheet"; sheet: FlowSheet }
@@ -135,11 +135,19 @@ function growTo(
     return { cells, target: last as CollabCell };
 }
 
+/**
+ * `exact` is for ops that were worked out by counting rows, all of them before the
+ * first was made: landing one row lower would have the next write over a cell. Where
+ * no name sorts between two neighbors with one rank, it makes the lower one anew, to
+ * have a gap there. What a peer writes in the old one at that very moment is lost, so
+ * nothing else asks for it.
+ */
 function insertInColumn(
     sheet: CollabSheet,
     col: number,
     row: number,
     ctx: OpContext,
+    exact = false,
 ): Record<string, CollabCell> {
     const live = liveCells(sheet, col);
     // A column ends at its last cell however far down the sheet runs, and a row
@@ -148,11 +156,40 @@ function insertInColumn(
     const above = live[Math.min(row, live.length) - 1];
     const taken = (c: { rank: string; actor: string }) =>
         cellKey(col, c.rank, c.actor) in sheet.cells;
-    const { rank, actor } = nameBetween(above, live[row], ctx.actor, taken) ?? {
+    const between = nameBetween(above, live[row], ctx.actor, taken);
+    if (!between && exact && isRank(above?.rank) && live[row]?.rank === above.rank) {
+        return insertInTie(sheet, live, row, ctx);
+    }
+    const { rank, actor } = between ?? {
         rank: freshRank(sheet, {}, col, above?.rank ?? null, live[row]?.rank ?? null, ctx.actor),
         actor: ctx.actor,
     };
     return { [cellKey(col, rank, actor)]: blankCell(col, rank, actor, ctx.clock.tick()) };
+}
+
+/** A cell between two that have the same rank, and the ones under it made anew. */
+function insertInTie(
+    sheet: CollabSheet,
+    live: readonly CollabCell[],
+    row: number,
+    ctx: OpContext,
+): Record<string, CollabCell> {
+    const { col, rank: tied } = live[row - 1];
+    const cells: Record<string, CollabCell> = {};
+    const past = live.findIndex((cell, i) => i > row && cell.rank !== tied);
+    const end = past === -1 ? live.length : past;
+    let last = tied;
+    const add = (cell: CollabCell) => {
+        last = freshRank(sheet, cells, col, last, live[end]?.rank ?? null, ctx.actor);
+        cells[cellKey(col, last, ctx.actor)] = { ...cell, rank: last, actor: ctx.actor };
+    };
+    add(blankCell(col, tied, ctx.actor, ctx.clock.tick()));
+    for (const cell of live.slice(row, end)) {
+        const stamp = ctx.clock.tick();
+        cells[cellKey(col, cell.rank, cell.actor)] = { ...cell, deleted: stamp };
+        add({ ...cell, textStamp: stamp, metaStamp: stamp });
+    }
+    return cells;
 }
 
 function removeInColumn(
@@ -227,7 +264,7 @@ export function applyOp(doc: CollabDoc, op: CollabOp, ctx: OpContext): CollabDoc
             return withSheet(
                 doc,
                 op.sheetId,
-                withCells(sheet, insertInColumn(sheet, op.col, op.row, ctx)),
+                withCells(sheet, insertInColumn(sheet, op.col, op.row, ctx, op.exact)),
             );
 
         case "removeCell":
@@ -246,7 +283,7 @@ export function applyOp(doc: CollabDoc, op: CollabOp, ctx: OpContext): CollabDoc
             const cells: Record<string, CollabCell> = {};
             const width = sheetWidth(sheet);
             for (let col = 0; col < width; col++) {
-                Object.assign(cells, insertInColumn(sheet, col, op.row, ctx));
+                Object.assign(cells, insertInColumn(sheet, col, op.row, ctx, op.exact));
             }
             return withSheet(doc, op.sheetId, withCells(sheet, cells));
         }

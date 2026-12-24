@@ -34,6 +34,7 @@ const KNOWN_TO: Record<keyof CellMeta, "ebb" | "plus"> = {
     replyTo: "plus",
     extendOf: "plus",
     num: "plus",
+    mark: "plus",
     block: "plus",
     runs: "plus",
 };

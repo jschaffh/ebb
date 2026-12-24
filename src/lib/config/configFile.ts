@@ -21,12 +21,16 @@ import { type PlusFileShape, plusFromFile, plusToFile } from "@/lib/plus/setting
 import {
     type AppConfig,
     bool,
+    DEFAULT_AFTER_NUMBER,
     resolveArgNumbering,
     resolveColor,
     resolveDecisionSpeeches,
     resolveSidebarPosition,
     resolveSidebarWidth,
     resolveSpeakingWpm,
+    resolveSpeechBlockName,
+    resolveSpeechHeadings,
+    resolveSpeechSync,
     resolveZoom,
     useFlowStore,
 } from "@/lib/store/useFlowStore";
@@ -85,6 +89,15 @@ export interface ConfigFileShape {
     /** Whether editing a cell that came from CardMirror rewrites that text in
      *  the document. Off by default; the master switch does not imply it. */
     cardmirror_push_edits: boolean;
+    /** When the speech doc is synced with: "key" for Mod+L, or "automatic". */
+    speech_sync: string;
+    /** What goes over a typed answer in the speech doc: its number ("number"),
+     *  the argument it answers ("argument"), or nothing ("none"). */
+    speech_headings: string;
+    /** What goes after an answer's number in the speech doc; empty for nothing. */
+    speech_after_number: string;
+    /** What headings call the block: "doc" for the doc's name, "2nc", "1nr" or "none". */
+    speech_block_name: string;
     /** Master switch for shared editing. Off by default. */
     collab_enabled: boolean;
     /** Whether a session may fall back to a relay. */
@@ -196,6 +209,10 @@ export function configFromState(s: AppConfig): ConfigFileShape {
         cardmirror_space_arguments: s.cardmirrorSpaceArguments,
         cardmirror_text_type: s.cardmirrorTextType,
         cardmirror_push_edits: s.cardmirrorPushEdits,
+        speech_sync: s.speechSync,
+        speech_headings: s.speechHeadings,
+        speech_after_number: s.speechAfterNumber,
+        speech_block_name: s.speechBlockName,
         collab_enabled: s.collabEnabled,
         collab_relay: s.collabRelayEnabled,
         collab_listen: s.collabListenEnabled,
@@ -273,6 +290,13 @@ export function toAppConfig(raw: unknown): AppConfig {
         cardmirrorSpaceArguments: bool(o.cardmirror_space_arguments, false),
         cardmirrorTextType: resolveCardMirrorTextType(o.cardmirror_text_type),
         cardmirrorPushEdits: bool(o.cardmirror_push_edits, false),
+        speechSync: resolveSpeechSync(o.speech_sync),
+        speechHeadings: resolveSpeechHeadings(o.speech_headings),
+        speechAfterNumber:
+            typeof o.speech_after_number === "string"
+                ? o.speech_after_number
+                : DEFAULT_AFTER_NUMBER,
+        speechBlockName: resolveSpeechBlockName(o.speech_block_name),
         collabEnabled: bool(o.collab_enabled, false),
         collabRelayEnabled: bool(o.collab_relay, true),
         collabListenEnabled: bool(o.collab_listen, false),

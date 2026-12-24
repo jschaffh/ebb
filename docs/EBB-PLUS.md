@@ -144,6 +144,28 @@ What follows from that:
 - Two people on ebb+ in a round **hosted by someone on ebb** do not see each other's
   ebb+ marks, because everything between them passes through ebb. Host from ebb+.
 
+#### Known problems
+
+Found by review and not fixed. ebb does the same unless it says otherwise.
+
+- **Two versions of one file.** You and a partner on ebb have the same `.ebb` and it was
+  changed on one side before anyone shared it. The two flows then differ, and typing on
+  one can go over a line on the other. A partner on ebb+ gets the round as a flow of its
+  own. With a partner on ebb, have them move or rename their copy before they join.
+- **Two rounds from one flow.** Save As keeps the round's id, so two rounds started that
+  way run together when both are shared with the same partner. Start a round with New flow.
+- **Back to ebb.** A round shared from ebb+ and then opened and shared from ebb on the same
+  computer doubles, and a partner can lose a line. ebb+ reads ebb's record of the names and
+  ebb cannot read ebb+'s, so this one is ebb+'s own. Stay in ebb+ for that round.
+- **From ebb to ebb+ in the middle of a round.** A partner on ebb who still has the flow
+  open looks connected, and nothing crosses. They press End session and type the code
+  again, or they share and you join.
+- **One blank cell, two people, no connection.** When both write in it while apart, the
+  later line stays and the other goes without a word.
+- **Undo after moving a cell two rows or more.** It takes back what a partner has written
+  since on a line the cell passed. The text of the step is all `slideOf` in `metaUndo.ts`
+  has to go by, and it reads a long move as something else.
+
 ### Abbreviations
 
 `abbreviations.ts`, `expandTyped.ts`, `abbreviationRows.ts`, `cellUndo.ts`,
@@ -218,6 +240,27 @@ above all `optIn.test.ts`, and by the tests in `ai.rs`.
 | `lib.rs`      | Six commands                                                              |
 | `flowfile.rs` | `read_flow_file` refuses a key file, through `is_private_file` in `ai.rs` |
 | `Cargo.toml`  | The Anthropic SDK, and the Rust version it needs                          |
+
+### The speech doc
+
+`src/lib/speech`, `src/components/flow/SpeechSync*.tsx`, `SpeechSyncSettings.tsx`,
+`speechCommands.ts`, `liveDoc.ts` and `syncWord.ts`. Held by the tests under
+`test/lib/speech` and `HotGridSync.test.tsx`. `AGENTS.md` has the rules it keeps to.
+
+It tells a partner which computer syncs with a `sync` message on the peer link. ebb drops
+a message it does not know, and a partner who does not answer in ten seconds is taken for
+one who cannot sync.
+
+| File                                        | Hook                                                                   |
+| ------------------------------------------- | ---------------------------------------------------------------------- |
+| `AppRoot.tsx`                               | A sync starts once the flow's replica is ready, and ends with the flow |
+| `QuitGuard.tsx`                             | What is waiting for the doc is sent before a window closes             |
+| `peerLink.ts`, `session.ts`, `runtime.ts`   | The `sync` message, who is connected, and whose change is being made   |
+| `join.ts`                                   | `joinFlow`, since the computer that hosts the flow picks who syncs     |
+| `ops.ts`, `replica.ts`                      | `exact` inserts, and `recordOps` for several at once                   |
+| `HotGrid.tsx`, `undoHome.ts`, `metaUndo.ts` | Undo keeps what somebody else has done to a cell since                 |
+| `pushEdits.ts`, `commands.ts` in `bridge`   | A synced column goes to CardMirror one way and not two                 |
+| `bridge.rs`                                 | The `watch` and `apply` routes, and which run of CardMirror answered   |
 
 ### Before this file
 

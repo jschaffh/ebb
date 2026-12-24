@@ -527,6 +527,50 @@ describe("SettingsPanel", () => {
             expect(toggle).toBeChecked();
         });
 
+        // An open list holds the pointer until it is gone, which jsdom never says it is.
+        const PATIENT = { pointerEventsCheck: 0 } as const;
+
+        it("syncs on the key until it is told to by itself", async () => {
+            const user = userEvent.setup(PATIENT);
+            renderSettingsPanel();
+            await user.click(screen.getByTestId("settings-nav-editor"));
+
+            const start = screen.getByTestId("speech-sync-select");
+            expect(start).toHaveTextContent(/^When I press (Cmd|Ctrl)-l/);
+            await user.click(start);
+            await user.click(screen.getByTestId("speech-sync-automatic"));
+            expect(useFlowStore.getState().speechSync).toBe("automatic");
+            await user.click(screen.getByTestId("cardmirror-enabled-toggle"));
+            expect(screen.queryByTestId("speech-sync-select")).toBeNull();
+            useFlowStore.setState({ speechSync: "key" });
+        });
+
+        it("says how headings and number lines read, and lets the mark be nothing", async () => {
+            const user = userEvent.setup(PATIENT);
+            renderSettingsPanel();
+            await user.click(screen.getByTestId("settings-nav-editor"));
+
+            const mark = screen.getByTestId("speech-after-number");
+            expect(mark).toHaveValue("[xxx]");
+            expect(screen.getByText("2AC 1 [xxx] No link")).toBeVisible();
+            await user.clear(mark);
+            expect(useFlowStore.getState().speechAfterNumber).toBe("");
+            expect(screen.getByText("2AC 1 No link")).toBeVisible();
+
+            expect(screen.getByTestId("speech-headings-select")).toHaveTextContent("The number");
+            await user.click(screen.getByTestId("speech-headings-select"));
+            await user.click(screen.getByTestId("speech-headings-argument"));
+            expect(useFlowStore.getState().speechHeadings).toBe("argument");
+            await user.click(screen.getByTestId("speech-block-name-select"));
+            await user.click(screen.getByTestId("speech-block-name-1nr"));
+            expect(useFlowStore.getState().speechBlockName).toBe("1nr");
+            useFlowStore.setState({
+                speechHeadings: "number",
+                speechAfterNumber: "[xxx]",
+                speechBlockName: "doc",
+            });
+        });
+
         it("drops the CardMirror shortcuts from the Keyboard pane when off", async () => {
             const user = userEvent.setup();
             renderSettingsPanel();

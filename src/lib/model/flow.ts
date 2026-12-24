@@ -73,6 +73,11 @@ export interface CellMeta {
      */
     num?: string;
     /**
+     * What goes after this answer's number in the speech doc, in place of the
+     * setting's text. Empty puts nothing there, which is not the same as unset.
+     */
+    mark?: string;
+    /**
      * Shared by every cell of one block, so its heading takes its cards along.
      * What sits between two of them is in the block too, named or not.
      */

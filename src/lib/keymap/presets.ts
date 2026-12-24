@@ -36,6 +36,7 @@ const LETTER_BINDINGS: Record<Chord, CommandId> = (() => {
         [`${mod}+p`]: "sheet.quickSwitch",
         [`${mod}+P`]: "palette.open",
         [`${mod}+f`]: "panel.files",
+        [`${mod}+l`]: "speech.sync",
         [`${mod}+A`]: "sheet.newAff",
         [`${mod}+N`]: "sheet.newNeg",
         [`${mod}+r`]: "sheet.rename",

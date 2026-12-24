@@ -16,7 +16,7 @@ import type { CellMeta } from "@/lib/model/flow";
 
 import { liveCells, sheetWidth } from "./doc";
 import type { CellRef } from "./selection";
-import type { CollabSheet } from "./types";
+import { cellKey, type CollabSheet } from "./types";
 
 export interface CellWrite {
     row: number;
@@ -78,4 +78,36 @@ export function gridPatchFor(
         }
     }
     return patch;
+}
+
+/** What was in a cell and what is, where neither is on this side's undo history. */
+export interface CellEdit {
+    row: number;
+    col: ModelCol;
+    was: { text: string | null; meta: CellMeta };
+    now: { text: string | null; meta: CellMeta };
+}
+
+/**
+ * The cells that say or wear something else after, at the rows they are on after.
+ * A cell that only moved is not one, and one that is new was blank before.
+ */
+export function cellEdits(before: CollabSheet, after: CollabSheet): CellEdit[] {
+    const edits: CellEdit[] = [];
+    for (let col = 0; col < sheetWidth(after); col++) {
+        liveCells(after, col).forEach((cell, row) => {
+            const was = before.cells[cellKey(col, cell.rank, cell.actor)];
+            if (was === cell) return;
+            const [text, meta] = [was?.text ?? null, was?.meta ?? {}];
+            const marked = JSON.stringify(meta) !== JSON.stringify(cell.meta);
+            if (text === cell.text && !marked) return;
+            edits.push({
+                row,
+                col: modelCol(col),
+                was: { text, meta: meta as CellMeta },
+                now: { text: cell.text, meta: cell.meta as CellMeta },
+            });
+        });
+    }
+    return edits;
 }

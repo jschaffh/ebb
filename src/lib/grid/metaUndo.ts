@@ -406,3 +406,121 @@ export function rebaseUndoStacks(
         }
     }
 }
+
+// --- What somebody else did to a cell --------------------------------------------
+
+/** A change to one cell that is on no history here: a partner's, or a document's. */
+export interface OutsideEdit {
+    row: number;
+    col: number;
+    was: { text: string | null; meta: CellMeta };
+    now: { text: string | null; meta: CellMeta };
+}
+
+type Change = NonNullable<UndoAction["changes"]>[number];
+
+/** Where a step keeps the text a cell has now, and the text it had on the far side. */
+const SIDES = { undo: { near: 3, far: 2 }, redo: { near: 2, far: 3 } } as const;
+
+const same = (a: unknown, b: unknown) => (a ?? "") === (b ?? "");
+
+/**
+ * How many places down a column a step slid it, or 0 where it did not. A step
+ * that opens a cell writes every cell below it with the text of the one above,
+ * and nothing on it says so but the texts themselves.
+ */
+function slideOf(column: readonly Change[], way: StepWay): number {
+    const { near, far } = SIDES[way];
+    const sign = way === "undo" ? 1 : -1;
+    for (let by = 1; by < column.length; by++) {
+        const d = by * sign;
+        const slid = column.every((change, i) => {
+            const from = column[i - d];
+            return !from || same(change[near], from[far]);
+        });
+        if (slid) return d;
+    }
+    return 0;
+}
+
+/**
+ * Puts an outside edit into one step, and answers with the row the cell was on
+ * before it, or null where the step is what put the cell's text there.
+ */
+function amendStep(action: UndoAction, way: StepWay, row: number, edit: OutsideEdit) {
+    const { near, far } = SIDES[way];
+    const { col, was, now } = edit;
+    const snap = snapshots.get(action);
+    const covered = snap && !snap.marksOnly && snap.cols.includes(col) ? snap : null;
+    const setMarks = (side: "before" | "after", at: number) => {
+        if (!covered) return;
+        const rest = covered[side].filter(([r, c]) => r !== at || c !== col);
+        const marked = Object.keys(now.meta).length > 0;
+        covered[side] = marked ? [...rest, [at, col, now.meta]] : rest;
+    };
+    const [nearSide, farSide] =
+        way === "undo" ? (["after", "before"] as const) : (["before", "after"] as const);
+
+    if (typeof action.index === "number") {
+        // A row that is put in or taken out moves what is under it.
+        const amount = action.amount ?? action.data?.length ?? 1;
+        const opens = (action.actionType === "insert_row") === (way === "undo");
+        if (row < action.index) return row;
+        if (!opens) return row + amount;
+        return row < action.index + amount ? null : row - amount;
+    }
+    // The step for a moved piece finds its rows by itself, wherever they are.
+    if (action.sheets) return null;
+    const column = (action.actionType === MARKS_ACTION ? [] : (action.changes ?? []))
+        .filter((change) => change[1] === col)
+        .sort((a, b) => a[0] - b[0]);
+    const at = column.findIndex((change) => change[0] === row);
+    if (at === -1) {
+        setMarks(nearSide, row);
+        setMarks(farSide, row);
+        return row;
+    }
+    const here = column[at];
+    if (!same(here[near], was.text)) return null;
+
+    const slide = covered ? slideOf(column, way) : 0;
+    const unmoved = same(here[far], here[near]);
+    // Read before anything is written, since a text can be on both sides.
+    let from: Change | undefined;
+    if (slide !== 0) from = column[at - slide];
+    else if (unmoved) from = here;
+    else if (was.text) {
+        const matches = column.filter((change) => same(change[far], was.text));
+        if (matches.length === 1) [from] = matches;
+    }
+    here[near] = now.text;
+    setMarks(nearSide, row);
+    if (!from) return null;
+    from[far] = now.text;
+    setMarks(farSide, from[0]);
+    return from[0];
+}
+
+/**
+ * Keeps what somebody else did to a cell through an undo of what this side did
+ * around it.
+ *
+ * A step that slides a column holds the text of every cell it slid, as it was.
+ * Undone as recorded, it would take back a tag reworded since, put back a line
+ * deleted since, and blank one that has come in. So each edit is followed back
+ * through the history, to wherever the cell was at each step, and written into
+ * what the step would put there.
+ */
+export function amendUndoStacks(plugin: UndoPluginLike, edits: readonly OutsideEdit[]): void {
+    for (const [stack, way] of [
+        [plugin.doneActions, "undo"],
+        [plugin.undoneActions, "redo"],
+    ] as const) {
+        for (const edit of edits) {
+            let row: number | null = edit.row;
+            for (let i = (stack?.length ?? 0) - 1; i >= 0 && row !== null; i--) {
+                row = amendStep(stack![i], way, row, edit);
+            }
+        }
+    }
+}

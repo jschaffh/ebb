@@ -19,6 +19,9 @@ import { rebaseHiddenSteps } from "@/lib/grid/undoHome";
 import type { FlowRound } from "@/lib/model/flow";
 import { serializeFlow } from "@/lib/persistence/flowFile";
 import { basename } from "@/lib/persistence/flowPaths";
+import { writtenBy } from "@/lib/speech/flowPort";
+import { sharing } from "@/lib/speech/sharing";
+import { hostFlow } from "@/lib/speech/syncMemory";
 import {
     useCollabStore,
     type CollabPendingView,
@@ -204,6 +207,13 @@ function publish(peers: CollabPeer[]): void {
         onEbb: p.onEbb,
     }));
     useCollabStore.getState().setPeers(view);
+    sharing.partners(
+        view.map(({ endpointId, name, role }) => ({
+            id: endpointId,
+            name,
+            editor: role === "editor",
+        })),
+    );
     // An empty list is two different situations, and the chip has a word for
     // each. A dial in flight is a partner this side lost and is going back
     // for; nothing in flight is a session waiting to be joined.
@@ -255,7 +265,7 @@ export function applyRemoteDoc(round: FlowRound, incoming: CollabDoc): DroppedCe
     const base = store.round?.id === result.doc.roundId ? store.round : round;
     // `before` is what `base` was projected from, so every sheet the merge
     // left alone is handed straight back rather than derived again.
-    store.applyRemoteRound(projectDoc(result.doc, base, before));
+    writtenBy("partner", () => store.applyRemoteRound(projectDoc(result.doc, base, before)));
     applyRemote(before, result.doc);
     // A sheet nobody is looking at reloads from the store when it is next shown,
     // and what undo would do to it has to have moved with its rows by then.
@@ -316,6 +326,8 @@ export async function startForRound(
             contacts: () => useFlowStore.getState().contacts,
             onInvite: announceInvite,
             onContact: saveBack,
+            onMet: (id) => sharing.met(id),
+            onSync: (id, word) => sharing.heard(id, word),
             editing: editingHere,
         });
     } catch (err) {
@@ -323,6 +335,7 @@ export async function startForRound(
         // read as a session that is still coming up.
         session = null;
         starting = false;
+        sharing.disconnected();
         useCollabStore.getState().reset();
         await syncInviteWatch();
         throw err;
@@ -347,6 +360,12 @@ export async function startForRound(
     }
     rememberRoundPeers(round.id, knownPeers);
     useCollabStore.getState().setEndpointId(session.endpointId);
+    const spoken = session;
+    sharing.connected({
+        me: spoken.endpointId,
+        roundId: round.id,
+        send: (id, word) => spoken.sendSync(id, word),
+    });
     publishRole(session.role());
     // Every cell written from here carries this machine's own identity, so a
     // cell it inserts can never collide with one a peer inserts at the same
@@ -359,7 +378,9 @@ export async function startForRound(
     const clean = held && dropSelfNote(held, session.endpointId);
     if (clean && clean !== held) {
         replaceReplicaDoc(clean);
-        useFlowStore.getState().applyRemoteRound(projectDoc(clean, round));
+        writtenBy("partner", () =>
+            useFlowStore.getState().applyRemoteRound(projectDoc(clean, round)),
+        );
     }
     // Push, not poll: every op the grid and the store record is offered to the
     // peers the moment it lands, coalesced a frame later by the sync.
@@ -432,6 +453,9 @@ export async function startPairing(round: FlowRound, role: Role): Promise<Hosted
     if (!collabLive()) return null;
     const active = currentSession() ?? (await startForRound(round));
     if (!active) return null;
+    // Whoever joins by this code has this computer for the one hosting the flow,
+    // unless the one that is really hosting it is here to be asked.
+    if (active.peers().length === 0) hostFlow(round.id);
     const port = active.pairing();
     const store = useFlowStore.getState();
     const label = store.docPath ? basename(store.docPath).replace(/\.ebb$/i, "") : "";
@@ -554,6 +578,7 @@ export function notifyLocalChange(): void {
 export async function endSession(): Promise<void> {
     const held = session;
     session = null;
+    sharing.disconnected();
     setLocalChangeListener(null);
     setClaimHandler(null);
     setCursorHandler(null);
@@ -585,6 +610,7 @@ export async function endSession(): Promise<void> {
 export async function shutdownCollab(): Promise<void> {
     const held = session;
     session = null;
+    sharing.disconnected();
     setLocalChangeListener(null);
     setClaimHandler(null);
     setCursorHandler(null);

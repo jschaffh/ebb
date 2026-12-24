@@ -68,6 +68,7 @@ import { cn } from "@/lib/utils";
 
 import { useUpdate } from "../update/UpdateProvider";
 import SettingRow from "./SettingRow";
+import SpeechSyncSettings from "./SpeechSyncSettings";
 
 const SIDEBAR_POSITION_OPTIONS: { id: SidebarPosition; label: string }[] = [
     { id: "left", label: "Left" },
@@ -761,6 +762,7 @@ export default function SettingsPanel() {
                                                         />
                                                     }
                                                 />
+                                                <SpeechSyncSettings />
                                             </>
                                         )}
                                     </section>

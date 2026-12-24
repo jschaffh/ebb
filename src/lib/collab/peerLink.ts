@@ -12,6 +12,7 @@ import type { ModelCol } from "@/lib/grid/colSpace";
 import { isDesktop } from "@/lib/update/adapter";
 
 import type { Stamp } from "./stamp";
+import { syncWordFrom, type SyncWord } from "./syncWord";
 import { isRole, type CollabDoc, type Role } from "./types";
 
 /** Bumped only for a change an older build cannot read. */
@@ -103,6 +104,8 @@ export type WireMessage =
      * it. Everything after this is the protocol that already exists.
      */
     | { type: "pairAck"; ticket: string; name?: string; roundLabel?: string }
+    /** Which computer syncs a speech doc the two share besides the flow. */
+    | ({ type: "sync" } & SyncWord)
     | { type: "bye" };
 
 /**
@@ -364,6 +367,10 @@ export function parseWireMessage(raw: unknown): WireMessage | null {
                           : { roundLabel: raw.roundLabel as string }),
                   }
                 : null;
+        case "sync": {
+            const word = syncWordFrom(raw);
+            return word && { type: "sync", ...word };
+        }
         case "bye":
             return { type: "bye" };
         default:

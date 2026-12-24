@@ -31,6 +31,7 @@ import { parseFlowFile } from "@/lib/persistence/flowFile";
 import type { FlowFs } from "@/lib/persistence/flowFs";
 import { createFlowFs } from "@/lib/persistence/flowFsMemory";
 import { saveRecents } from "@/lib/persistence/recents";
+import { isGuest } from "@/lib/speech/syncMemory";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 import type { RejoinAsk } from "@/lib/store/useRejoinDialog";
 
@@ -121,6 +122,8 @@ describe("joinRound", () => {
         expect(joinedHere(shared.id)).toBe(false);
         await joinRound({ ticket, createLink: net.create("sam"), appVersion: "0.11.0", fs });
         expect(joinedHere(shared.id)).toBe(true);
+        // And past a restart, that somebody else hosts it.
+        expect(isGuest(shared.id)).toBe(true);
     });
 
     // The host hears this before anything else, and offers it as the contact

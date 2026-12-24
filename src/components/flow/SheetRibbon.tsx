@@ -17,6 +17,8 @@ import { compareSheets, dropSheetRange, sheetRangeIds, type FlowSheet } from "@/
 import { focusedSheetId, useFlowStore } from "@/lib/store/useFlowStore";
 import { cn } from "@/lib/utils";
 
+import SheetMenu from "./SheetMenu";
+
 const EMPTY_SHEETS: FlowSheet[] = [];
 /** Pointer travel, in px, past which a press was a drag rather than a click. */
 const DRAG_SLOP = 4;
@@ -177,7 +179,7 @@ export default function SheetRibbon({ position }: { position: "top" | "bottom" }
 
                 <span aria-hidden className="bg-border mx-0.5 h-4 w-px shrink-0" />
 
-                <div className="flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto [&::-webkit-scrollbar]:hidden">
+                <SheetMenu className="flex min-w-0 flex-1 [scrollbar-width:none] items-center gap-0.5 overflow-x-auto [&::-webkit-scrollbar]:hidden">
                     {cxSheet && (
                         <SheetChip
                             sheet={cxSheet}
@@ -218,7 +220,7 @@ export default function SheetRibbon({ position }: { position: "top" | "bottom" }
                             ))}
                         </Reorder.Group>
                     </LazyMotion>
-                </div>
+                </SheetMenu>
 
                 <span aria-hidden className="bg-border mx-0.5 h-4 w-px shrink-0" />
                 <div className="flex shrink-0 items-center gap-0.5">
@@ -372,6 +374,7 @@ function SheetChip({
                 aria-current={active ? "true" : undefined}
                 data-testid={`sheet-${sheet.id}`}
                 data-sheet-id={sheet.id}
+                data-sheet-kind={sheet.kind}
                 data-selected={selected ? "true" : undefined}
                 className={cn(
                     // Every state shares one weight and one box, so switching

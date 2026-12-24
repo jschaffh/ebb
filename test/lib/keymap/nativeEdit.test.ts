@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { nativeEditActionFor, runNativeEditActionForChord } from "@/lib/keymap/nativeEdit";
 import { isMacPlatform } from "@/lib/platform";
+import { beginUndo } from "@/lib/plus/cellUndo";
 
 const MOD = isMacPlatform() ? "Meta" : "Ctrl";
 
@@ -68,6 +69,18 @@ describe("runNativeEditActionForChord", () => {
         const area = focusTextarea("typed", 5);
         expect(runNativeEditActionForChord(`${MOD}+Z`, area)).toBe(true);
         expect(execCommand).toHaveBeenCalledWith("redo");
+    });
+
+    it("keeps undo and redo out of a cell with nothing of its own to give", () => {
+        const area = focusTextarea("uniqueness", 10);
+        beginUndo(area);
+        expect(runNativeEditActionForChord(`${MOD}+z`, area)).toBe(true);
+        expect(runNativeEditActionForChord(`${MOD}+Z`, area)).toBe(true);
+        expect(execCommand).not.toHaveBeenCalled();
+        area.value = "uniqueness no";
+        area.dispatchEvent(new InputEvent("input", { inputType: "insertText" }));
+        expect(runNativeEditActionForChord(`${MOD}+z`, area)).toBe(true);
+        expect(execCommand).toHaveBeenCalledWith("undo");
     });
 
     it("selects the field's contents for the select-all chord", () => {

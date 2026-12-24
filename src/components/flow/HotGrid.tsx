@@ -134,6 +134,7 @@ import { liveKeymap } from "@/lib/keymap/effective";
 import { isGridEditorFocus } from "@/lib/keymap/intercept";
 import { resolveCommand } from "@/lib/keymap/resolve";
 import { isInDocument, type CellMeta, type CellSource, type FlowSheet } from "@/lib/model/flow";
+import { beginUndo } from "@/lib/plus/cellUndo";
 import { expandTyped } from "@/lib/plus/expandTyped";
 import { moveOps } from "@/lib/plus/moveOps";
 import { pauseMove } from "@/lib/plus/pauseMove";
@@ -1367,6 +1368,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             if (useFlowStore.getState().appendEdit && typeof existing === "string" && existing)
                 seedAppend(input, existing);
         }
+        if (input) beginUndo(input);
         if (hot) {
             const text = String(hot.getDataAtCell(row, col) ?? "");
             beginEdit(hot, { row, col }, text, formatOf(readMarks(hot, row, gridCol(col)), text));

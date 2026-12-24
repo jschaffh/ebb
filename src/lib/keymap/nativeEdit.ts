@@ -15,6 +15,7 @@
  */
 
 import { isMacPlatform } from "@/lib/platform";
+import { undoIsSpent } from "@/lib/plus/cellUndo";
 
 import { selectAllInElement } from "./intercept";
 
@@ -119,7 +120,7 @@ export function runNativeEditActionForChord(
         // A box beside the flow that has just put something on it: undo is for
         // that, and not for what was typed here before it.
         if (field.closest("[data-flow-undo]")) return false;
-        document.execCommand(action);
+        if (!undoIsSpent(field, action)) document.execCommand(action);
         return true;
     }
     if (action === "deleteToLineStart") {

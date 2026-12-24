@@ -291,6 +291,29 @@ describe("the browser's own undo", () => {
         expect([box().selectionStart, box().selectionEnd]).toEqual([6, 10]);
     });
 
+    it("does not reach the cell typed in before", async () => {
+        const { hot, type, down } = await mount();
+        const undo = () => !down("z", { ctrlKey: true }).defaultPrevented;
+        hot.setDataAtCell(3, 0, "extinction");
+        hot.selectCell(2, 0);
+        type("dta ");
+        expect(undo()).toBe(true);
+        down("Enter");
+
+        hot.selectCell(3, 0);
+        type(" n");
+        expect(undo()).toBe(true);
+        down("Escape");
+
+        // Opened with the text in it, and nothing typed there yet.
+        hot.selectCell(3, 0);
+        act(() => {
+            hot.getActiveEditor()!.enableFullEditMode();
+            hot.getActiveEditor()!.beginEditing();
+        });
+        expect(undo()).toBe(false);
+    });
+
     it("is one refusal and not a rule", async () => {
         browserCommand(insert);
         const { hot, box, type, down } = await mount();

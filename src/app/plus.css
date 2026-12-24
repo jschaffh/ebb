@@ -103,6 +103,7 @@
     }
 
     html[data-ebb-theme] .handsontable .flow-extended-mark,
+    html[data-ebb-theme] .handsontable .flow-label-joined,
     html[data-ebb-theme] .handsontable .flow-label-dropped,
     html[data-ebb-theme] .handsontable .flow-label-reply {
         color: var(--sheet-muted);

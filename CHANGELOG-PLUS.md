@@ -54,13 +54,16 @@ Based on ebb 1.9.2, with the changes ebb made after it.
 - **AI features, off by default (desktop only).** Settings > AI connects ebb+ to
   Anthropic or OpenRouter with your own key. Requests go straight from your computer
   to the provider and are billed to you, and nothing is sent until you press a button.
-  The key is kept in a private file apart from your settings. Many tournaments
+  The key is kept in a private file apart from your settings, and one pasted into the
+  Model box is refused. Many tournaments
   restrict AI during rounds, so check the rules first.
     - **Fill in from a pairing.** Paste a Tabroom card, a schematic row, a text blast
       or a chat message into Round Info. ebb+ shows what it found next to what you
       have, marks anything that was not in your paste, unticks a team it cannot tell
       from the one you have, and changes nothing until you press Apply. Swap sides
-      handles a flip. A pairing that names no sides keeps the ones you have.
+      handles a flip. A pairing that names no sides keeps the ones you have. A name you
+      typed stays when the paste only shortens it or writes it another way, and one that
+      may be a nickname is marked "Check the name" and left unticked.
     - **Draft with AI (experimental)** turns your flow into a round report. It sends
       the whole flow, including anything a partner typed, and shows you the draft to
       use or cancel.
@@ -242,6 +245,22 @@ Based on ebb 1.9.2, with the changes ebb made after it.
   alone and then sharing it again could leave every line of a sheet in it twice. It
   happened after sending a cell to CardMirror, and when a partner on ebb had an ebb+
   label on the sheet.
+- **A line is not lost when you open a cell between two partners' lines.** Two people who
+  typed at the same spot, or worked apart and reconnected, had lines nothing could be put
+  between, so what you typed in the new cell went over the lower one.
+- **A partner can type while you move a cell.** Pressing Enter used to wipe what they had
+  written in that column since you picked it up. The move now goes on around it, and a
+  line you move past keeps what they changed on it.
+- **Two versions of one flow no longer mix.** If you and the host each worked on your own
+  copy before sharing, the host's round now opens as a flow of its own and yours stays as
+  it was. A partner on ebb still gets the two mixed.
+- **Closing a shared flow leaves the round.** It used to stay connected with nowhere to put
+  what your partner typed, and opening the flow again did not bring it back.
+- **Unsaved work survives a file from a computer whose clock is ahead.** So does work in a
+  folder ebb+ may not write to: it is kept, you are told, and each open tries again.
+- **Undo in a cell stops at the text it opened with.** One Ctrl+Z too many could bring in
+  words from another cell, and redo then doubled them.
+- **On Windows, uninstalling ebb leaves `.ebb` files opening in ebb+.**
 - **Shortcuts can be rebound to Option keys on a Mac.** Recording one saved the
   character Option types instead of the key, so the new shortcut never fired. If
   you have one saved that way, record it again.

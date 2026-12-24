@@ -365,8 +365,9 @@ installed. They share `Documents/ebb`, where the flows are.
   own account.
 - In CardMirror, run **Choose Flow App for ebb Commands** and pick ebb+, once.
 - Both open `.ebb` files. Which one a double-click opens is the system's setting.
-- On Windows, uninstalling ebb+ gives `.ebb` files back to ebb. Uninstalling ebb can
-  leave them with no app, and installing ebb+ again puts that right.
+- On Windows, uninstalling either app leaves `.ebb` files opening in the other. The
+  exception is an ebb installed or updated twice since ebb+ last was: uninstalling that
+  one can leave them with no app, and installing ebb+ again puts that right.
 
 ## Credit
 

@@ -31,6 +31,8 @@ const OURS: CellMeta = {
     replyTo: "arg-0",
     extendOf: "arg-9",
     num: "2-3",
+    // Nothing after the number, which is not the same as no mark at all.
+    mark: "",
     block: "block-1",
 };
 

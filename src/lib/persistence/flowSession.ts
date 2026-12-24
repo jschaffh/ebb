@@ -16,6 +16,7 @@ import type { StoreApi } from "zustand";
 
 import { persistReplica } from "@/lib/collab/persist";
 import type { FlowRound } from "@/lib/model/flow";
+import { fileOlderCopy } from "@/lib/plus/olderCopy";
 
 import { parseFlowFile, parseLegacyExport, serializeFlow } from "./flowFile";
 import { getFlowFs, type FlowFs } from "./flowFs";
@@ -92,6 +93,8 @@ export interface OpenedFlow {
      * it. The caller leaves autosave unprimed so the round is written back.
      */
     recovered: boolean;
+    /** Where a recovery copy older than the file was filed, when it had more to say. */
+    older?: string;
 }
 
 /**
@@ -100,9 +103,11 @@ export interface OpenedFlow {
  * exists but does not parse throws, because that is a real problem the user
  * needs told about rather than a flow quietly vanishing from the list.
  *
- * A recovery copy that differs from the file is the newer round: it is only
- * left behind when a save reached it and not the file. A torn copy does not
- * parse and is passed over for the file.
+ * A recovery copy that differs from the file is left behind when a save reached
+ * it and not the file, and is then the newer round. It is not when the file has
+ * been written by something else since, which ebb does to the same files. The
+ * file is then what opens, and what only the copy has is filed beside it. A torn
+ * copy does not parse and is passed over for the file.
  */
 export async function readFlowAt(path: string, fs?: FlowFs): Promise<OpenedFlow | null> {
     const io = fs ?? (await getFlowFs());
@@ -113,14 +118,20 @@ export async function readFlowAt(path: string, fs?: FlowFs): Promise<OpenedFlow 
     if (snapshot === null) return null;
     remember(path, snapshot.mtimeMs);
     if (abandoned === path) abandoned = null;
-    if (swap !== null && swap !== snapshot.text) {
-        try {
-            return { round: parseFlowFile(swap), recovered: true };
-        } catch {
-            // Torn mid-write; the file holds the save before it.
-        }
+    const copy = swap !== null && swap !== snapshot.text ? parsed(swap) : null;
+    if (!copy) return { round: parseFlowFile(snapshot.text), recovered: false };
+    const file = parsed(snapshot.text);
+    if (!file || copy.updatedAt >= file.updatedAt) return { round: copy, recovered: true };
+    const older = await fileOlderCopy(io, path, copy, file).catch(() => null);
+    return { round: file, recovered: false, ...(older ? { older } : {}) };
+}
+
+function parsed(text: string): FlowRound | null {
+    try {
+        return parseFlowFile(text);
+    } catch {
+        return null;
     }
-    return { round: parseFlowFile(snapshot.text), recovered: false };
 }
 
 // --- Creating and saving -------------------------------------------------------
@@ -297,9 +308,6 @@ function persist(path: string, round: FlowRound, force: boolean): Promise<Landed
             if (isConflict(err)) return "conflict";
             return swapped ? "swap" : "none";
         }
-        // A copy that outlives this only matches the file, and a copy that
-        // matches is not restored from.
-        void io.clearSwap(path).catch(() => undefined);
         // Beside each save, and only once the flow itself landed: a sidecar
         // that outran the file it stamps would be discarded on the next open
         // anyway.
@@ -309,8 +317,17 @@ function persist(path: string, round: FlowRound, force: boolean): Promise<Landed
     // A save that throws outright reports nothing landed, and must not stall
     // every save queued behind it.
     const settled = job.catch((): Landed => "none");
-    queue = settled;
+    // The copy goes on the queue too, ahead of whatever is saved next. The shell
+    // tries again for a second where something is holding it, and a delete that
+    // late would otherwise take the copy the next save had just written.
+    queue = settled.then((landed) => (landed === "file" ? dropCopy(path) : undefined));
     return settled;
+}
+
+/** One that will not go only matches the file, and is not restored from. */
+async function dropCopy(path: string): Promise<void> {
+    const io = await getFlowFs();
+    await io.clearSwap(path).catch(() => undefined);
 }
 
 // --- Autosave --------------------------------------------------------------------

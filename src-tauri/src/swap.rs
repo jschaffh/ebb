@@ -56,8 +56,11 @@ fn write_swap_in(base: &Path, flow_path: &str, contents: &str) -> Result<(), Str
     .map_err(|e| format!("Could not write the recovery copy: {e}"))
 }
 
+/// Retried like the writes are: a scanner is as likely to hold the copy when it
+/// is dropped, and a copy that stays behind outlives the round it was made for.
 fn clear_swap_in(base: &Path, flow_path: &str) -> Result<(), String> {
-    match fs::remove_file(swap_path_in(base, flow_path)) {
+    let path = swap_path_in(base, flow_path);
+    match retry_while(windows_lock, || fs::remove_file(&path)) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(format!("Could not remove the recovery copy: {e}")),

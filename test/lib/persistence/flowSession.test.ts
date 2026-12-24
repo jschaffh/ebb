@@ -189,7 +189,7 @@ describe("the recovery copy", () => {
 
     it("is dropped once the file itself lands", async () => {
         await saveFlowNow("/a.ebb", makeFlowRound({}));
-        expect(fs.swaps.has("/a.ebb")).toBe(false);
+        await vi.waitFor(() => expect(fs.swaps.has("/a.ebb")).toBe(false));
     });
 
     it("never makes a conflict safe to leave", async () => {
@@ -218,6 +218,91 @@ describe("the recovery copy", () => {
         const opened = await readFlowAt("/a.ebb", fs);
         expect(opened?.recovered).toBe(true);
         expect(opened?.round.updatedAt).toBe(newer.updatedAt);
+    });
+
+    /** A round last typed in at `updatedAt`, holding these lines. */
+    const flowed = (round: FlowRound, updatedAt: number, lines: string[]): FlowRound => ({
+        ...round,
+        updatedAt,
+        sheets: round.sheets.map((s, i) => (i === 1 ? { ...s, data: lines.map((l) => [l]) } : s)),
+    });
+
+    // Both apps write one file and keep their own copies, so a copy that was
+    // left here can be behind what was flowed in the other since.
+    it("does not go over a file that was flowed on since, and is kept beside it", async () => {
+        const round = makeFlowRound({});
+        const file = flowed(round, 9_000, ["1AC line", "1NC line", "2AC line"]);
+        const copy = flowed(round, 2_000, ["1AC line", "typed here and refused"]);
+        fs.files.set("/flows/r3.ebb", serializeFlow(file));
+        fs.swaps.set("/flows/r3.ebb", serializeFlow(copy));
+
+        const opened = await readFlowAt("/flows/r3.ebb", fs);
+        expect(opened).toEqual({
+            round: file,
+            recovered: false,
+            older: "/flows/r3 (recovered).ebb",
+        });
+        const kept = parseFlowFile(fs.files.get(opened!.older!)!);
+        expect(kept.sheets).toEqual(copy.sheets);
+        // A flow of its own, so neither is taken for the other when it is shared.
+        expect(kept.id).not.toBe(round.id);
+        expect(fs.swaps.size).toBe(0);
+        expect((await readFlowAt("/flows/r3.ebb", fs))?.older).toBeUndefined();
+    });
+
+    it("leaves nothing behind when the file has all it had", async () => {
+        const round = makeFlowRound({});
+        const file = flowed(round, 9_000, ["1AC line, extended", "2AC line"]);
+        fs.files.set("/a.ebb", serializeFlow(file));
+        fs.swaps.set("/a.ebb", serializeFlow(flowed(round, 2_000, ["1AC line"])));
+
+        expect(await readFlowAt("/a.ebb", fs)).toEqual({ round: file, recovered: false });
+        expect(fs.files.size).toBe(1);
+        expect(fs.swaps.size).toBe(0);
+    });
+
+    it("is restored whatever its age when the file will not parse", async () => {
+        const copy = flowed(makeFlowRound({}), 2_000, ["1AC line"]);
+        fs.files.set("/a.ebb", "{ truncated");
+        fs.swaps.set("/a.ebb", serializeFlow(copy));
+        expect(await readFlowAt("/a.ebb", fs)).toEqual({ round: copy, recovered: true });
+    });
+
+    it("is kept with the other flows where its own folder takes no more", async () => {
+        const round = makeFlowRound({});
+        fs.files.set("/usb/a.ebb", serializeFlow(flowed(round, 9_000, ["1AC line"])));
+        fs.swaps.set("/usb/a.ebb", serializeFlow(flowed(round, 2_000, ["only here"])));
+        const create = fs.createFlow;
+        fs.createFlow = (dir, ...rest) =>
+            dir === "/usb" ? Promise.reject(new Error("read only")) : create(dir, ...rest);
+        const opened = await readFlowAt("/usb/a.ebb", fs);
+        expect(opened?.older).toBe(`${FLOWS_DIR}/a (recovered).ebb`);
+    });
+
+    it("still opens the file where the older copy cannot be filed", async () => {
+        const round = makeFlowRound({});
+        const file = flowed(round, 9_000, ["1AC line"]);
+        fs.files.set("/a.ebb", serializeFlow(file));
+        fs.swaps.set("/a.ebb", serializeFlow(flowed(round, 2_000, ["only here"])));
+        fs.failWrites = "access denied";
+        expect(await readFlowAt("/a.ebb", fs)).toEqual({ round: file, recovered: false });
+        expect(fs.swaps.size).toBe(1);
+    });
+
+    // A scanner holding the copy makes the shell try again for a second.
+    it("is not taken from the next save by the last one's delete", async () => {
+        const drop = fs.clearSwap;
+        fs.clearSwap = async (path) => {
+            await new Promise((done) => setTimeout(done, 30));
+            return drop(path);
+        };
+        const round = makeFlowRound({});
+        await saveFlowNow("/a.ebb", flowed(round, 1_000, ["one"]));
+        fs.failFlowWrites = "access denied";
+        const last = flowed(round, 2_000, ["one", "two"]);
+        await saveFlowNow("/a.ebb", last);
+        await new Promise((done) => setTimeout(done, 60));
+        expect(parseFlowFile(fs.swaps.get("/a.ebb")!)).toEqual(last);
     });
 
     it("is passed over when it matches the file or was torn mid-write", async () => {

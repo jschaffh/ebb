@@ -15,6 +15,7 @@ import { applyFlowFont } from "@/lib/fonts/applyFlowFont";
 import { serializeFlow } from "@/lib/persistence/flowFile";
 import { basename } from "@/lib/persistence/flowPaths";
 import { attachFlowAutosave, noteOpened, readFlowAt } from "@/lib/persistence/flowSession";
+import { olderCopyMessage } from "@/lib/plus/olderCopy";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 import { useSaveStatus } from "@/lib/store/useSaveStatus";
 import { applySideColors } from "@/lib/theme/applySideColors";
@@ -119,6 +120,9 @@ export default function AppRoot() {
                     toast.success(`Recovered unsaved changes to ${basename(path)}`);
                 } else {
                     autosave.prime();
+                }
+                if (opened.older) {
+                    toast.warning(olderCopyMessage(path, opened.older), { duration: 20_000 });
                 }
                 void noteOpened(path);
                 void reportOpenPath(path);

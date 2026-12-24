@@ -254,6 +254,9 @@ against it.
   apps. `src-tauri/src/dragout.rs` adds the one that drags
   the open flow out to another app as a native file drag; it reads nothing and
   refuses any path that is not an existing `.ebb` file.
+  `src-tauri/src/library.rs` adds the one behind Find a flow: it lists the `.ebb`
+  files under a folder by their Round Info and sheet titles, never their cells,
+  and runs only when the finder is opened.
 - **An export is filed where the debater says, never into a downloads folder.**
   Excel export is a workbook the debater hands to a judge or a partner, so it
   ends with a save panel, not with a file appearing somewhere they did not
@@ -352,8 +355,9 @@ edge case; otherwise leave the code bare.
   the start screen binds a bare `n` instead, and the command palette or the
   File menu still reach it by click.
 - **The start screen's letters are actions, and its cursor is on the arrows.**
-  `n`, `o`, `j` and `s` run New flow, Open, Join with a code and Settings, and
-  `i` takes the oldest waiting invitation. `j` used to walk the column down;
+  `n`, `o`, `/`, `j` and `s` run New flow, Open, Find a flow, Join with a code
+  and Settings, and `i` takes the oldest waiting invitation. `j` used to walk the
+  column down;
   it does not, because a debater arriving with a code has no round open and
   the start screen is the only place they can be standing. `k` still walks up,
   and the arrows walk both ways. Join is also in the File menu, click-only

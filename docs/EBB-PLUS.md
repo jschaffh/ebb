@@ -28,11 +28,143 @@ A round has to work between the two, whichever side hosts it.
 - The names the two apps say to each other are ebb's and never change here:
   `PROTOCOL_MAJOR`, the connection id in `collab.rs`, the pairing salt, the
   `ebb1:` ticket prefix, and the flow file's version. Tests hold each of them.
-- Anything ebb+ adds to a flow is optional, so ebb opens the file, ignores what it
-  does not know, and saves it back.
+- Anything ebb+ adds to a flow is optional, so ebb opens the file and ignores what
+  it does not know. Round Info comes back whole. A mark ebb has no name for is gone
+  from any sheet ebb edits.
 - `npm run test:compat` runs the real ebb release and ebb+ in one round.
 
-<!-- FEATURES -->
+## What it adds
+
+Each table lists the hooks in files ebb owns. Everything else a feature needs is in
+`src/lib/plus`, `src/components/plus`, or the Rust module named with it.
+
+### The app itself
+
+`src/lib/plus/brand.ts`, `src-tauri/src/brand.rs`, `src-tauri/tauri.plus.conf.json`.
+Held by `test/lib/plus/brand.test.ts` and the tests in `brand.rs`.
+
+| File                                      | Hook                                                          |
+| ----------------------------------------- | ------------------------------------------------------------- |
+| `config.rs`                               | The settings folder's name; `adopt_ebb_settings` on launch    |
+| `bridge.rs`, `menu.rs`, `windows.rs`      | The name and the CardMirror id come from `brand.rs`           |
+| `next.config.mjs`                         | The version and the update switch, read from the overlay      |
+| `useAutoUpdate.ts`                        | No check while `updatesLive()` is false                       |
+| `Logo.tsx`, `layout.tsx`, `manifest.ts`   | The plus, and the name                                        |
+| `StartScreen.tsx`                         | Both versions, this repository, and the credit                |
+| Messages in `src/lib/bridge`, two dialogs | `APP_NAME` where they said ebb                                |
+| `release.yml`, `release-nightly.yml`      | The overlay, `plus-v*` tags, and the `ebb-plus` binary's name |
+
+### Settings
+
+`src/lib/plus/settings.ts`. Held by `test/lib/plus/settings.test.ts`.
+
+| File                  | Hook                                                           |
+| --------------------- | -------------------------------------------------------------- |
+| `useFlowStore.ts`     | One field, `plus`, and `setPlus`                               |
+| `configFile.ts`       | One table, `[plus]`, each way                                  |
+| `SettingsPanel.tsx`   | The Abbreviations and AI pages; Updates only when there is one |
+| `config.rs`, `lib.rs` | `plus_order::keep`, so a list keeps the order it was put in    |
+| `Cargo.toml`          | `preserve_order` for `serde_json`, for the same reason         |
+
+### Sharing with ebb
+
+`ebbCompat.ts`, `ebbPeer.ts`, `healSheet.ts`, `OnEbbLine.tsx`. Held by the tests of
+those names, by `protocol.test.ts`, and by `npm run test:compat`.
+
+| File                              | Hook                                                              |
+| --------------------------------- | ----------------------------------------------------------------- |
+| `session.ts`                      | A peer on ebb is synced through `linkToEbb`                       |
+| `handshake.ts`, `peerLink.ts`     | ebb+ says so in `capabilities`, which ebb ignores                 |
+| `runtime.ts`, `useCollabStore.ts` | Which peers are on ebb                                            |
+| `SessionChip.tsx`                 | The line under a peer on ebb                                      |
+| `replica.ts`                      | A sheet that drifted is repaired in place by `healSheet`          |
+| `persist.ts`, `flowFile.ts`       | A CardMirror link without a key is repaired on the way in and out |
+| `commands.ts`, `pushEdits.ts`     | A link is written with an empty key, which ebb needs to be there  |
+| `sourceSearch.ts`                 | An empty key matches nothing                                      |
+
+A mark ebb does not know (a star, a type tag, a set number, bold on part of a cell)
+is never sent to a peer on ebb, and ebb+ puts its own back when that peer restyles
+the cell. When ebb takes one of these up, change its entry in `KNOWN_TO` in
+`ebbCompat.ts`. The compat suite fails once the pin moves to such a release.
+
+What follows from that:
+
+- An ebb user's file does not hold those marks. The text, the marks ebb has and the
+  round report are all there.
+- Two people on ebb+ in a round **hosted by someone on ebb** do not see each other's
+  ebb+ marks, because everything between them passes through ebb. Host from ebb+.
+
+### Abbreviations
+
+`abbreviations.ts`, `expandTyped.ts`, `abbreviationRows.ts`,
+`AbbreviationSettings.tsx`. Held by the tests of those names and
+`HotGridAbbreviations.test.tsx`.
+
+| File          | Hook                                                                  |
+| ------------- | --------------------------------------------------------------------- |
+| `HotGrid.tsx` | `expandTyped` on a space, where the editor is open in `beforeKeyDown` |
+
+### Round report
+
+`roundReport.ts`, `reportRow.ts`, `RoundReport.tsx`. Held by the tests of those names
+and `infoSheet.test.ts`.
+
+| File                      | Hook                                                        |
+| ------------------------- | ----------------------------------------------------------- |
+| `types.ts`, `flowFile.ts` | `scouting.report`, optional text                            |
+| `InfoPanel.tsx`           | `<RoundReport />` at the end, `<PairingPaste />` at the top |
+| `infoSheet.ts`            | One row on the Info worksheet                               |
+
+### Flow search
+
+`src-tauri/src/library.rs`, `flowListing.ts`, `flowSearch.ts`, `FlowFinder.tsx`. Held
+by the tests of those names, `findFromStart.test.tsx`, and `flowSearchBundle.test.ts`,
+which keeps the flow screen from loading any of it.
+
+| File                     | Hook                                                      |
+| ------------------------ | --------------------------------------------------------- |
+| `StartScreen.tsx`        | The row and the `/` key; the finder is loaded when opened |
+| `flowFs.ts` and adapters | `listFlows`                                               |
+| `lib.rs`                 | `list_flows`                                              |
+
+### Themes and Times
+
+`themes.ts`, `themeTokens.ts`, `color.ts`, `applyTheme.ts`, `usePlusTheme.ts`,
+`themeCommands.ts`, the three `Theme*.tsx` components, and `src/app/plus.css`. Held by
+the tests of those names and `timesFont.test.ts`.
+
+| File                                    | Hook                                                                |
+| --------------------------------------- | ------------------------------------------------------------------- |
+| `layout.tsx`                            | `plus.css`, and a startup script so a theme is there at first paint |
+| `useThemeSync.ts`                       | An ebb+ theme decides light or dark while it is on                  |
+| `useFlowStore.ts`                       | Choosing one of ebb's looks turns an ebb+ theme off                 |
+| `SettingsPanel.tsx`                     | `<ThemeSettings />` in place of ebb's Theme row                     |
+| `commandSearch.ts`, `SearchPalette.tsx` | Every theme by name                                                 |
+| `registry.ts` (commands)                | ebb's dark is labelled Dark/White                                   |
+| `registry.ts` (fonts)                   | Times New Roman                                                     |
+
+`docs/DESIGN.md` says never to theme the sheet. That is ebb's rule, and holds here for
+ebb's own looks: with Light, Dark/White or System chosen, nothing in `plus.css`
+applies. ebb+'s themes color the sheet on purpose.
+
+### AI
+
+`src-tauri/src/ai.rs`, `src/lib/plus/ai`, `AiSettings.tsx`, `PairingPaste.tsx`,
+`AiReportDraft.tsx`, `useAiRequest.ts`. Held by the tests under `test/lib/plus/ai`,
+above all `optIn.test.ts`, and by the tests in `ai.rs`.
+
+| File         | Hook                                                                      |
+| ------------ | ------------------------------------------------------------------------- |
+| `collab.rs`  | `write_identity` is shared, so a key file is as private as `identity.key` |
+| `lib.rs`     | Five commands                                                             |
+| `Cargo.toml` | The Anthropic SDK, and the Rust version it needs                          |
+
+### Before this file
+
+Automatic argument numbers, labels, type tags, dragging, bold on part of a cell and
+the CardMirror file panel were built into ebb's own files, so those are where a sync is
+most likely to conflict: `HotGrid.tsx`, `commands.ts`, `registry.ts`, `globals.css` and
+`src/lib/grid`. `CHANGELOG-PLUS.md` says what each does.
 
 ## Taking an ebb release
 
@@ -68,7 +200,9 @@ break every branch and install made from it. `--no-tags` matters, because ebb's
     cargo test --manifest-path src-tauri/Cargo.toml
     ```
 5. **Look at the themes.** A decoration ebb adds to the sheet has one fixed color,
-   which may not show on a dark one.
+   which may not show on a dark one. With `npm run dev` running,
+   `node scripts/theme-shots.mjs` takes a picture of each. It needs Playwright, which
+   is not one of the app's dependencies.
 6. Note the release under Unreleased in `CHANGELOG-PLUS.md`: "Based on ebb 1.10.0."
 
 ### Skipped

@@ -53,6 +53,12 @@ function disk(): { files: Map<string, string>; fs: FlowFs } {
         },
         reveal: async () => {},
         dragOut: async () => {},
+        listFlows: async () => ({
+            flows: [],
+            overCount: false,
+            overDepth: false,
+            unreadFolders: 0,
+        }),
     };
     return { files, fs };
 }

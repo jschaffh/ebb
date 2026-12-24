@@ -13,8 +13,55 @@ Based on ebb 1.9.2, with the changes ebb made after it.
 
 ### Added
 
-<!-- NEW Added -->
-
+- **Abbreviations.** Type a trigger and a space in a cell and ebb+ writes it out:
+  `t/` becomes `Turn:`, `nu/` becomes `Non-unique:`, `dta` becomes `drop the
+  argument`. Ten come with ebb+. Change, add or remove any of them under Settings >
+  Abbreviations, or switch the whole thing off.
+    - Only a whole word counts, so `data` and `impact/t/` are left alone. Case is
+      ignored, and a capital at the front carries over: `Dta` becomes `Drop the
+      argument`.
+    - Undo right after one brings the shorthand back, and it stays that way when you
+      type on. Enter and Tab save the cell as you typed it.
+    - It works in flow cells and not in the RFD. A partner in a shared round sees the
+      finished words.
+- **Themes that color the sheet.** Settings > Display has seven new themes: Snow,
+  Paper, Cream, Sky, Mist, Slate and Dark. They color the flow sheet as well as the
+  app around it, and Dark is dark throughout. The dark mode you had is now called
+  Dark/White, and nothing changes unless you pick a new one. Printing and Excel stay
+  black on white.
+- **Make your own theme.** New theme starts from what is on screen. Pick or type
+  eight colors, and the whole app shows the result as you go. Colors that are hard to
+  read are named, and a readable shade is used in their place. The Aff and Neg colors
+  you set yourself still win over any theme. Every theme is in the command palette.
+- **Times New Roman is a flow font.** It uses the copy on your computer. Linux falls
+  back to Liberation Serif.
+- **Find a flow.** Press `/` on the start screen and type anything you remember about
+  the round: a team, a tournament, a judge, a sheet title, or words from the RFD or
+  the round report. When the words are somewhere the result does not show, it quotes
+  that line.
+    - Narrow it with `t:` for tournament, `r:` round, `aff:` or `neg:` team, `j:`
+      judge, `won:` decision, and `sheet:`, `rfd:` or `report:` for what was written.
+      Put quotes around a value with spaces, as in `t:"harvard westlake"`.
+    - It covers your flows folder and the folders in it, and reads them only when you
+      open it. Flows that are only in iCloud or OneDrive are listed by name and not
+      downloaded.
+- **Round report.** Round Info has a box for what was read, one line per speech, in
+  the format the wiki uses, with a button to copy it. Draft from flow fills it in from
+  your sheet titles, offline. It saves with the flow, reaches your partner in a shared
+  round, and is on the Info sheet of an Excel export.
+- **AI features, off by default (desktop only).** Settings > AI connects ebb+ to
+  Anthropic or OpenRouter with your own key. Requests go straight from your computer
+  to the provider and are billed to you, and nothing is sent until you press a button.
+  The key is kept in a private file apart from your settings. Many tournaments
+  restrict AI during rounds, so check the rules first.
+    - **Fill in from a pairing.** Paste a Tabroom card, a schematic row, a text blast
+      or a chat message into Round Info. ebb+ shows what it found next to what you
+      have, marks anything that was not in your paste, and changes nothing until you
+      press Apply. Swap sides handles a flip.
+    - **Draft with AI (experimental)** turns your flow into a round report. It sends
+      the whole flow, including anything a partner typed.
+- **See who is on ebb.** The list of connected partners says who is on ebb, and that
+  automatic numbers and tags do not show there.
 - **Your files beside the flow.** Meta+F (Ctrl+F off Mac) or Files in the top bar
   opens your CardMirror files in a panel next to the flow: pinned ones first, then
   the one that goes with the sheet you are on, then recent ones. Open one for its
@@ -97,8 +144,9 @@ Based on ebb 1.9.2, with the changes ebb made after it.
 
 ### Changed
 
-<!-- NEW Changed -->
-
+- **ebb+ is an app of its own.** It has its own name, icon and settings, and installs
+  beside ebb. The first launch copies your ebb settings and recent flows. Partners
+  save it as a new contact.
 - **Bold pressed while typing belongs to the edit.** It goes on the cell when
   you leave it, in the same undo step as the text, and Esc drops it along with
   what was typed.
@@ -111,8 +159,16 @@ Based on ebb 1.9.2, with the changes ebb made after it.
 
 ### Fixed
 
-<!-- NEW Fixed -->
-
+- **Flows open in ebb after Send to CardMirror.** ebb refused a flow with a cell that
+  had been sent there. ebb+ writes that cell so ebb can read it, and repairs older
+  flows when it opens or saves them.
+- **Your labels survive a partner on ebb.** Stars, type tags, numbers and bold words
+  stay on your flow when a partner on ebb restyles or edits the cell. They go only if
+  the cell is emptied.
+- **A sheet is not doubled when a round is shared again.** Working on a shared round
+  alone and then sharing it again could leave every line of a sheet in it twice. It
+  happened after sending a cell to CardMirror, and when a partner on ebb had an ebb+
+  label on the sheet.
 - **Shortcuts can be rebound to Option keys on a Mac.** Recording one saved the
   character Option types instead of the key, so the new shortcut never fired. If
   you have one saved that way, record it again.

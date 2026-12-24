@@ -3,7 +3,6 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-// @ts-expect-error A plain script with no types of its own.
 import * as check from "../../scripts/upstream-check.mjs";
 
 const read = (file: string) => readFileSync(join(__dirname, "../..", file), "utf8");

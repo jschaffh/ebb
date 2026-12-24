@@ -67,7 +67,7 @@ function blankCell(col: number, rank: string, actor: string, stamp: Stamp): Coll
  * that cannot exist. One row lower than asked for, on a pair that is already
  * one row apart, and the alternative is throwing mid-keystroke.
  */
-function freshRank(
+export function freshRank(
     sheet: CollabSheet,
     pending: Record<string, CollabCell>,
     col: number,

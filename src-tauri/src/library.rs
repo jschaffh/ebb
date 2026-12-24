@@ -57,6 +57,9 @@ pub struct FlowListing {
     /// Folders inside the flows folder that were passed over: ones the OS would
     /// not open, and ones whose own listing is still in the cloud.
     unread_folders: usize,
+    /// There is no such folder. A first launch looks like this, and so does a
+    /// folder on a drive that is not connected.
+    missing: bool,
 }
 
 #[derive(Serialize)]
@@ -67,6 +70,9 @@ pub struct ListedFlow {
     mtime_ms: f64,
     /// Contents that are not on this computer, so nothing here read them.
     cloud_only: bool,
+    /// Cloud-only, and with no file at `path` either: another name stands in for
+    /// it, so opening the path finds nothing and downloads nothing.
+    placeholder: bool,
     /// None when the file was not read or is not a flow this build can open.
     header: Option<FlowHeader>,
 }
@@ -215,6 +221,7 @@ struct Found {
     modified: Option<SystemTime>,
     size: u64,
     cloud_only: bool,
+    placeholder: bool,
 }
 
 #[derive(Default)]
@@ -223,6 +230,7 @@ struct Walk {
     over_count: bool,
     over_depth: bool,
     unread_folders: usize,
+    missing: bool,
 }
 
 /// Every flow under `root`, nearest folders first, so a walk that hits its
@@ -233,7 +241,10 @@ fn walk(root: &Path, limits: &Limits) -> std::io::Result<Walk> {
     let mut passed = 0;
     let mut folders = VecDeque::from([(root.to_path_buf(), 0)]);
     let mut entries = match fs::read_dir(root) {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(out),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            out.missing = true;
+            return Ok(out);
+        }
         opened => Some(opened?),
     };
 
@@ -288,6 +299,7 @@ fn walk(root: &Path, limits: &Limits) -> std::io::Result<Walk> {
                 modified: meta.modified().ok(),
                 size: meta.len(),
                 cloud_only: placeholder.is_some() || in_cloud(&meta),
+                placeholder: placeholder.is_some(),
             });
         }
     }
@@ -398,6 +410,7 @@ fn list(
                 .and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok())
                 .map_or(0.0, |since| since.as_secs_f64() * 1000.0),
             cloud_only: file.cloud_only,
+            placeholder: file.placeholder,
             path: file.path,
         })
         .collect();
@@ -406,6 +419,7 @@ fn list(
         over_count: walked.over_count,
         over_depth: walked.over_depth,
         unread_folders: walked.unread_folders,
+        missing: walked.missing,
     };
     Ok((listing, keep))
 }
@@ -534,6 +548,7 @@ mod tests {
                     "path": path,
                     "mtimeMs": since.as_secs_f64() * 1000.0,
                     "cloudOnly": false,
+                    "placeholder": false,
                     "header": {
                         "event": "policy",
                         "createdAt": 1_790_000_000_000.0,
@@ -562,15 +577,19 @@ mod tests {
                 "overCount": false,
                 "overDepth": false,
                 "unreadFolders": 0,
+                "missing": false,
             })
         );
     }
 
     #[test]
-    fn a_missing_folder_holds_no_flows() {
-        let dir = tmpdir("missing").join("never-made");
-        let listing = list_flows(dir.to_string_lossy().into_owned()).unwrap();
+    fn a_missing_folder_holds_no_flows_and_an_empty_one_is_not_missing() {
+        let dir = tmpdir("missing");
+        let list = |dir: PathBuf| list_flows(dir.to_string_lossy().into_owned()).unwrap();
+        let listing = list(dir.join("never-made"));
         assert!(listing.flows.is_empty());
+        assert!(listing.missing);
+        assert!(!list(dir).missing);
     }
 
     #[test]
@@ -670,6 +689,7 @@ mod tests {
         let listing = listed(&dir);
         assert_eq!(names(&listing), ["Round 1.ebb"]);
         assert!(listing.flows[0].cloud_only);
+        assert!(listing.flows[0].placeholder);
         assert!(listing.flows[0].header.is_none());
     }
 

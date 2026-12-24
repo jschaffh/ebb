@@ -25,6 +25,7 @@ function flow(
         path: `${DIR}/${name}.ebb`,
         mtimeMs: createdAt,
         cloudOnly: false,
+        placeholder: false,
         header: {
             event,
             createdAt,
@@ -44,6 +45,7 @@ const unread = (name: string, cloudOnly = false): ListedFlow => ({
     path: `${DIR}/${name}.ebb`,
     mtimeMs: 1,
     cloudOnly,
+    placeholder: false,
     header: null,
 });
 

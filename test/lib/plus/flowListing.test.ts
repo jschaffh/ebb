@@ -41,6 +41,7 @@ describe("listingOf", () => {
                     path: `${DIR}/round.ebb`,
                     mtimeMs: 7,
                     cloudOnly: false,
+                    placeholder: false,
                     header: {
                         event: "policy",
                         createdAt: 1_790_000_000_000,
@@ -60,6 +61,7 @@ describe("listingOf", () => {
             overCount: false,
             overDepth: false,
             unreadFolders: 0,
+            missing: false,
         });
     });
 

@@ -12,6 +12,9 @@ import { useFlowStore } from "@/lib/store/useFlowStore";
 
 import { FLOWS_DIR, installFakeFlowFs, type FakeFlowFs } from "../../support/fakeFlowFs";
 
+const { toast } = vi.hoisted(() => ({ toast: { error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast }));
+
 let fs: FakeFlowFs;
 const onOpen = vi.fn();
 const onClose = vi.fn();
@@ -28,6 +31,7 @@ beforeEach(() => {
     fs = installFakeFlowFs();
     onOpen.mockReset();
     onClose.mockReset();
+    toast.error.mockReset();
     useFlowStore.setState({ flowsDir: null });
 });
 
@@ -259,6 +263,19 @@ describe("FlowFinder", () => {
         expect(onOpen).toHaveBeenCalledExactlyOnceWith(away);
     });
 
+    it("does not open a flow iCloud keeps under another name, and says what to do", async () => {
+        fs.placeholders.add(put("Round 1", { tournament: "Berkeley" }));
+        await open();
+        expect(rows()[0]).toHaveTextContent("Only in the cloud");
+        await userEvent.keyboard("{Enter}");
+        await userEvent.click(rows()[0]);
+        expect(onOpen).not.toHaveBeenCalled();
+        expect(toast.error.mock.calls).toEqual(
+            Array(2).fill(["Round 1.ebb is only in iCloud. Download it in Finder first."]),
+        );
+        expect(input()).toHaveFocus();
+    });
+
     it("draws fifty rows of a long list and says how many there are", async () => {
         for (let n = 0; n < 53; n++) put(`r${n}`, { tournament: "Berkeley" });
         await open();
@@ -275,6 +292,23 @@ describe("FlowFinder", () => {
         expect(screen.getByText("No flows in ~/Documents/ebb yet.")).toBeInTheDocument();
         await userEvent.keyboard("{Enter}{ArrowDown}x{Enter}");
         expect(onOpen).not.toHaveBeenCalled();
+        expect(screen.getByText("No flows in ~/Documents/ebb yet.")).toBeInTheDocument();
+    });
+
+    it("does not call a folder the debater chose empty when it is not there", async () => {
+        const usb = "/Volumes/usb/rounds";
+        fs.missingDirs.add(usb).add(FLOWS_DIR);
+        useFlowStore.setState({ flowsDir: usb });
+        const { unmount } = render(<FlowFinder onOpen={onOpen} onClose={onClose} />);
+        expect(
+            await screen.findByText(`${usb} was not found. Is the drive connected?`),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(/yet\./)).toBeNull();
+        unmount();
+
+        // The default one is not made until a first flow is saved in it.
+        useFlowStore.setState({ flowsDir: null });
+        await open();
         expect(screen.getByText("No flows in ~/Documents/ebb yet.")).toBeInTheDocument();
     });
 
@@ -301,6 +335,7 @@ describe("FlowFinder", () => {
             overCount: true,
             overDepth: true,
             unreadFolders: 2,
+            missing: false,
         };
         fs.listFlows = () => Promise.resolve(listing);
         await open();

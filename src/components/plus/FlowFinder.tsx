@@ -2,13 +2,14 @@
 
 import { MagnifyingGlass } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 
 import { Kbd } from "@/components/ui/kbd";
 import { segmentedTabClass } from "@/components/ui/segmented-tab";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/errorMessage";
 import { getFlowFs } from "@/lib/persistence/flowFs";
-import { displayPath } from "@/lib/persistence/flowPaths";
+import { basename, displayPath } from "@/lib/persistence/flowPaths";
 import { resolveFlowsDir } from "@/lib/persistence/flowsDir";
 import { APP_NAME } from "@/lib/plus/brand";
 import type { FlowListing } from "@/lib/plus/flowListing";
@@ -21,6 +22,7 @@ import {
     type SearchableFlow,
     type Snippet,
 } from "@/lib/plus/flowSearch";
+import { useFlowStore } from "@/lib/store/useFlowStore";
 import { cn } from "@/lib/utils";
 
 /** Rows drawn at once. Past this a debater narrows the list, not reads it. */
@@ -47,7 +49,14 @@ const PREFIXES = [
 type Folder =
     | { state: "loading" }
     | { state: "failed"; reason: string }
-    | { state: "ready"; shownDir: string; flows: SearchableFlow[]; notes: string[] };
+    | {
+          state: "ready";
+          shownDir: string;
+          flows: SearchableFlow[];
+          notes: string[];
+          /** The folder chosen in Settings is not there, unlike one not made yet. */
+          lost: boolean;
+      };
 
 async function readFolder(): Promise<Folder> {
     try {
@@ -59,6 +68,7 @@ async function readFolder(): Promise<Folder> {
             shownDir: displayPath(dir, home),
             flows: prepareFlows(dir, listing.flows),
             notes: notesOn(listing),
+            lost: listing.missing && useFlowStore.getState().flowsDir !== null,
         };
     } catch (err) {
         return { state: "failed", reason: errorMessage(err, "Could not read your flows folder") };
@@ -145,6 +155,15 @@ export default function FlowFinder({ start = "", onOpen, onClose }: FinderProps)
         restart();
     }
 
+    function choose(flow: SearchableFlow) {
+        if (flow.placeholder) {
+            const name = basename(flow.path);
+            toast.error(`${name} is only in iCloud. Download it in Finder first.`);
+        } else {
+            onOpen(flow.path);
+        }
+    }
+
     useEffect(() => {
         document.getElementById(`flow-hit-${cursor}`)?.scrollIntoView?.({ block: "nearest" });
     }, [cursor]);
@@ -165,7 +184,7 @@ export default function FlowFinder({ start = "", onOpen, onClose }: FinderProps)
                 setCursor((c) => (rows.length ? (c + by + rows.length) % rows.length : 0));
             } else if (e.key === "Enter") {
                 e.preventDefault();
-                if (rows[cursor]) onOpen(rows[cursor].flow.path);
+                if (rows[cursor]) choose(rows[cursor].flow);
             } else if (e.key === "Escape") {
                 e.preventDefault();
                 if (text) search("");
@@ -302,7 +321,7 @@ export default function FlowFinder({ start = "", onOpen, onClose }: FinderProps)
                             snippet={snippet}
                             active={cursor === i}
                             onHover={() => setCursor(i)}
-                            onSelect={() => onOpen(flow.path)}
+                            onSelect={() => choose(flow)}
                         />
                     ))}
                 </div>
@@ -335,7 +354,8 @@ function countText(found: number, total: number): string {
 function said(folder: Exclude<Folder, { state: "loading" }>, found: number): string[] {
     if (folder.state === "failed") return [folder.reason];
     const lines = [...folder.notes];
-    if (folder.flows.length === 0) lines.unshift(`No flows in ${folder.shownDir} yet.`);
+    if (folder.lost) lines.unshift(`${folder.shownDir} was not found. Is the drive connected?`);
+    else if (folder.flows.length === 0) lines.unshift(`No flows in ${folder.shownDir} yet.`);
     else if (found === 0) lines.unshift("No flows match.");
     else if (found > ROWS) {
         lines.unshift(`${found - ROWS} more. Keep typing to narrow the list.`);

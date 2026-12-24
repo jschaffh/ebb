@@ -28,6 +28,8 @@ export interface ListedFlow {
     mtimeMs: number;
     /** The contents are not on this computer, so nothing read them. */
     cloudOnly: boolean;
+    /** Cloud-only, and nothing at `path` to open: iCloud has to bring it back first. */
+    placeholder: boolean;
     /** Null when the file was not read, or is not a flow this build can open. */
     header: FlowHeader | null;
 }
@@ -40,6 +42,8 @@ export interface FlowListing {
     overDepth: boolean;
     /** Folders that could not be read, or are only in the cloud. */
     unreadFolders: number;
+    /** There is no such folder: none was made yet, or its drive is not connected. */
+    missing: boolean;
 }
 
 /** The set fields alone, so an unset one is absent the way the shell sends it. */
@@ -84,10 +88,12 @@ export function listingOf(
             path,
             mtimeMs,
             cloudOnly: false,
+            placeholder: false,
             header: headerOf(text),
         })),
         overCount: false,
         overDepth: false,
         unreadFolders: 0,
+        missing: false,
     };
 }

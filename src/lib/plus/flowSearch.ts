@@ -38,6 +38,8 @@ export interface SearchableFlow {
     /** Where it is below the flows folder, as "2026/finals/"; "" at the top. */
     folder: string;
     cloudOnly: boolean;
+    /** Its path leads nowhere until iCloud has downloaded it. */
+    placeholder: boolean;
     /** Nothing was read, so its row can only be a name. */
     unread: boolean;
     /** Lowercase text per field a prefix can name. */
@@ -95,7 +97,8 @@ function winnerOf(header: FlowHeader | null): SearchableFlow["winner"] {
     return side ? { side, label: sideLabels(header.event)[side].label } : null;
 }
 
-function prepare(dir: string, { path, cloudOnly, header }: ListedFlow, day: string) {
+function prepare(dir: string, listed: ListedFlow, day: string) {
+    const { path, cloudOnly, placeholder, header } = listed;
     const sc = header?.scouting;
     const summary = header && buildSummary({ id: "", ...header });
     const people = (side: Side) =>
@@ -116,6 +119,7 @@ function prepare(dir: string, { path, cloudOnly, header }: ListedFlow, day: stri
         winner: winnerOf(header),
         folder: folderBelow(dir, path),
         cloudOnly,
+        placeholder,
         unread: header === null,
     };
 

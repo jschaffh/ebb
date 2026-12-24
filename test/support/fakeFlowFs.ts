@@ -44,6 +44,10 @@ export interface FakeFlowFs extends FlowFs {
     failLists: string | null;
     /** Flows whose contents are only in the cloud, so a listing reads nothing. */
     cloudOnly: Set<string>;
+    /** Those of them that iCloud keeps under another name, with nothing at the path. */
+    placeholders: Set<string>;
+    /** Folders that are not there, as on a drive that is not connected. */
+    missingDirs: Set<string>;
 }
 
 /**
@@ -71,6 +75,8 @@ export function installFakeFlowFs(): FakeFlowFs {
         listed: [],
         failLists: null,
         cloudOnly: new Set(),
+        placeholders: new Set(),
+        missingDirs: new Set(),
 
         locations: () => Promise.resolve<FlowLocations>({ flowsDir: FLOWS_DIR, home: HOME }),
 
@@ -154,9 +160,13 @@ export function installFakeFlowFs(): FakeFlowFs {
             const listing = listingOf(dir, held);
             return Promise.resolve({
                 ...listing,
-                flows: listing.flows.map((f) =>
-                    fs.cloudOnly.has(f.path) ? { ...f, cloudOnly: true, header: null } : f,
-                ),
+                flows: listing.flows.map((f) => {
+                    const placeholder = fs.placeholders.has(f.path);
+                    return placeholder || fs.cloudOnly.has(f.path)
+                        ? { ...f, cloudOnly: true, placeholder, header: null }
+                        : f;
+                }),
+                missing: fs.missingDirs.has(dir),
             });
         },
     };

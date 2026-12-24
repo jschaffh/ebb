@@ -69,6 +69,7 @@ function disk(beside?: Disk): Disk {
             overCount: false,
             overDepth: false,
             unreadFolders: 0,
+            missing: false,
         }),
     };
     return { files, sidecars, fs };

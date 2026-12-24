@@ -9,6 +9,7 @@
 
 import { toast } from "sonner";
 
+import { endSession } from "@/lib/collab/runtime";
 import { errorMessage } from "@/lib/errorMessage";
 import { saveXlsx } from "@/lib/export/xlsx";
 import { commitOpenEdit } from "@/lib/grid/hotInstance";
@@ -172,9 +173,16 @@ export async function resolveUnsaved(): Promise<boolean> {
     }
 }
 
-/** Leave the flow, once it is written or the debater has said what to do. */
+/**
+ * Leave the flow, once it is written or the debater has said what to do.
+ *
+ * A session would outlive it with nowhere to put what a partner types. They
+ * would go on being told it had arrived, and opening the flow again would not
+ * bring it back.
+ */
 export async function closeOpenFlow(): Promise<void> {
     if (!(await saveBeforeLeaving()) && !(await resolveUnsaved())) return;
+    await endSession();
     useFlowStore.getState().closeRound();
     navigateToStart();
 }

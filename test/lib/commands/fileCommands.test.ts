@@ -16,6 +16,9 @@ vi.mock("@/lib/commands/flowNav", () => ({
 const saveXlsx = vi.fn();
 vi.mock("@/lib/export/xlsx", () => ({ saveXlsx: (...a: unknown[]) => saveXlsx(...a) }));
 
+const endSession = vi.fn();
+vi.mock("@/lib/collab/runtime", () => ({ endSession: () => endSession() }));
+
 import {
     closeOpenFlow,
     dragOpenFlow,
@@ -35,6 +38,7 @@ beforeEach(() => {
     fs = installFakeFlowFs();
     toastError.mockReset();
     navigateToStart.mockReset();
+    endSession.mockReset();
     const round = makeFlowRound({});
     fs.files.set("/a.ebb", serializeFlow(round));
     useFlowStore.setState({ round, docPath: "/a.ebb" });
@@ -92,6 +96,17 @@ describe("closeOpenFlow", () => {
         expect(navigateToStart).toHaveBeenCalled();
     });
 
+    // With the round gone there is nowhere to put what a partner types, and they
+    // would be told it had arrived.
+    it("hangs up on a partner while the round is still there to hang up from", async () => {
+        endSession.mockImplementation(() => {
+            expect(useFlowStore.getState().round).not.toBeNull();
+            expect(fs.writes).toContain("/a.ebb");
+        });
+        await closeOpenFlow();
+        expect(endSession).toHaveBeenCalledOnce();
+    });
+
     /** Close with the flows folder refusing writes, answering the question. */
     async function closeAnswering(...choices: LeaveChoice[]) {
         const closing = closeOpenFlow();
@@ -111,6 +126,7 @@ describe("closeOpenFlow", () => {
 
         expect(useFlowStore.getState().docPath).toBe("/a.ebb");
         expect(navigateToStart).not.toHaveBeenCalled();
+        expect(endSession).not.toHaveBeenCalled();
         expect(fs.swaps.has("/a.ebb")).toBe(true);
     });
 

@@ -165,3 +165,22 @@ describe("a flow that was sent over and flowed on before it was shared", () => {
         }),
     );
 });
+
+describe("a flow closed to the start screen and opened again", () => {
+    it.each(["plus", "ebb"] as const)("has what a partner on %s typed meanwhile", (other) =>
+        seated(async (seat) => {
+            const { net, a, b, mine } = await together(seat, "plus", other);
+            await a.toStart();
+            await settle(net);
+            expect(b.peers()).toHaveLength(0);
+            await b.type(4, 0, "typed while A was out");
+            await a.open(mine);
+            await connected(a, b);
+            await settle(net);
+            await b.type(5, 0, "and after");
+            await settle(net);
+            const all = [...LINES, "typed while A was out", "and after"];
+            for (const app of [a, b]) expect(lines(app)).toEqual(all);
+        }),
+    );
+});

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeFlowRound } from "@/lib/model/flow";
 import { serializeFlow } from "@/lib/persistence/flowFile";
@@ -92,11 +92,109 @@ describe("finding a flow from the start screen", () => {
         });
     });
 
+    describe("while it is slow to load", () => {
+        const FINDER = "@/components/plus/FlowFinder";
+        let land: () => void;
+
+        beforeEach(() => {
+            const gate = new Promise<void>((resolve) => (land = resolve));
+            vi.doMock(FINDER, () => gate.then(() => vi.importActual(FINDER)));
+        });
+        afterEach(() => vi.doUnmock(FINDER));
+
+        /** The finder's file arrives, and is on screen if it is still wanted. */
+        async function arrive() {
+            land();
+            await settle();
+        }
+
+        it("says that it is on its way", async () => {
+            render(<StartScreen />);
+            const row = screen.getByTestId("start-find");
+            await userEvent.keyboard("/");
+            expect(row).toHaveTextContent("/Opening Find a flow");
+            await arrive();
+            await userEvent.keyboard("{Escape}");
+            expect(row).toHaveTextContent("/Find a flow");
+        });
+
+        it("leaves the keyboard with a dialog opened in the meantime", async () => {
+            render(<StartScreen />);
+            await userEvent.keyboard("/ab");
+            const dialog = document.createElement("div");
+            dialog.innerHTML = '<div role="dialog"><input /></div>';
+            document.body.append(dialog);
+            const name = dialog.querySelector("input")!;
+            act(() => name.focus());
+            await userEvent.keyboard("Ro");
+            await arrive();
+            await userEvent.keyboard("und 3");
+            expect(name).toHaveValue("Round 3");
+            expect(finder()).toBeNull();
+
+            dialog.remove();
+            await userEvent.keyboard("/cd");
+            expect(screen.getByTestId("flow-finder-input")).toHaveValue("cd");
+        });
+
+        it("gives way to another row that is clicked", async () => {
+            render(<StartScreen />);
+            await userEvent.keyboard("/");
+            await userEvent.click(screen.getByTestId("start-new"));
+            await arrive();
+            expect(finder()).toBeNull();
+            expect(useFlowStore.getState().newFlowOpen).toBe(true);
+        });
+    });
+
+    describe("when it cannot be loaded", () => {
+        const FINDER = "@/components/plus/FlowFinder";
+        beforeEach(() => {
+            vi.doMock(FINDER, () => {
+                throw new Error("Failed to load chunk");
+            });
+        });
+        afterEach(() => vi.doUnmock(FINDER));
+
+        it("says so, and runs none of the start screen's keys", async () => {
+            render(<StartScreen />);
+            await userEvent.keyboard("/nor");
+            expect(await screen.findByRole("alert")).toHaveTextContent(
+                "Find a flow could not be loaded.",
+            );
+            await userEvent.keyboard("thwestern 1{Enter}");
+            expect(useFlowStore.getState().newFlowOpen).toBe(false);
+            expect(useFlowStore.getState().settingsOpen).toBe(false);
+            expect(replace).not.toHaveBeenCalled();
+        });
+
+        it("goes back on one Escape or on a click, and can be tried again", async () => {
+            render(<StartScreen />);
+            await userEvent.keyboard("/northwestern");
+            await screen.findByRole("alert");
+            await userEvent.keyboard("{Escape}");
+            expect(screen.queryByRole("alert")).toBeNull();
+            expect(screen.getByTestId("start-new")).toBeVisible();
+
+            await userEvent.keyboard("/");
+            await userEvent.click(await screen.findByTestId("flow-finder-back"));
+            expect(screen.queryByRole("alert")).toBeNull();
+
+            vi.doUnmock(FINDER);
+            await userEvent.keyboard("/ab");
+            await screen.findByTestId("flow-finder");
+            expect(screen.getByTestId("flow-finder-input")).toHaveValue("ab");
+        });
+    });
+
     it("opens from its row, which carries the key", async () => {
         render(<StartScreen />);
         const row = screen.getByTestId("start-find");
         expect(row).toHaveTextContent("/Find a flow");
-        await userEvent.click(row);
+        // A second click, on a start screen that has not answered yet, is no
+        // less a request for it.
+        fireEvent.click(row);
+        fireEvent.click(row);
         expect(await screen.findByTestId("flow-finder")).toBeInTheDocument();
     });
 

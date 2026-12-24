@@ -79,7 +79,12 @@ export default function StartScreen() {
         ...inviteRows,
         { id: "new", key: "n", label: "New flow", run: () => setNewFlowOpen(true) },
         { id: "open", key: "o", label: "Open", run: () => void openFlowFromPicker() },
-        { id: "find", key: "/", label: "Find a flow", run: find },
+        {
+            id: "find",
+            key: "/",
+            label: finding ? "Opening Find a flow" : "Find a flow",
+            run: find,
+        },
         // A guest with a code has no flow open, so this screen is the only
         // place they can be standing: the sidebar's sharing controls need a
         // round and the palette only mounts on the flow screen. Desktop only,

@@ -133,6 +133,15 @@ function Paste() {
     );
 }
 
+type Choices = Partial<Record<PairingChange["field"], boolean>>;
+
+/**
+ * The choices that outlive a swap. One about a team was about what that row said
+ * then, and a swap puts another team there.
+ */
+const withoutTeams = (choices: Choices): Choices =>
+    Object.fromEntries(Object.entries(choices).filter(([field]) => !/^(?:aff|neg)/.test(field)));
+
 /**
  * What the paste would change, each with a box to leave it out. A value the
  * paste does not say starts left out, since a model can make one up.
@@ -154,7 +163,7 @@ function Preview({
     const round = useFlowStore((s) => s.round);
     const setScouting = useFlowStore((s) => s.setScouting);
     // By field, and only the boxes a debater has touched.
-    const [choices, setChoices] = useState<Partial<Record<PairingChange["field"], boolean>>>({});
+    const [choices, setChoices] = useState<Choices>({});
     // The day the paste was read on, so a preview left open past midnight keeps its dates.
     const [today] = useState(() => new Date());
     if (!round) return null;
@@ -186,7 +195,7 @@ function Preview({
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                        setChoices({});
+                        setChoices(withoutTeams(choices));
                         onSwap();
                     }}
                     data-testid="pairing-swap"

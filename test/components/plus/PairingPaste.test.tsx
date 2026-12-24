@@ -169,6 +169,33 @@ describe("filling in", () => {
         expect(scouting().neg.second.last).toBe("B");
     });
 
+    it("keeps what was unticked across a swap, but for the teams", async () => {
+        const ticked = (field: string) =>
+            screen.getByTestId(`pairing-${field}`).querySelector("input")!.checked;
+        const flip = PASTES.find((p) => p.sidesKnown === false && p.event === "pf")!;
+        const note = "Ari Davidson (lay, hates speed)";
+        useFlowStore.getState().loadRound(makeFlowRound({ event: "pf" }));
+        useFlowStore.getState().setScouting({ judge: note, round: "R2, bubble" });
+        onDesktop(flip.answer);
+        open();
+        await fillFrom(flip.pasted);
+        for (const field of ["judge", "round", "affSchool"]) {
+            await userEvent.click(await screen.findByTestId(`pairing-${field}`));
+            expect(ticked(field)).toBe(false);
+        }
+        await userEvent.click(screen.getByTestId("pairing-swap"));
+        expect(ticked("judge")).toBe(false);
+        expect(ticked("round")).toBe(false);
+        // Another school is on that row now, and nobody has turned it down.
+        expect(ticked("affSchool")).toBe(true);
+        await userEvent.click(screen.getByTestId("pairing-apply"));
+        expect(scouting()).toMatchObject({
+            judge: note,
+            round: "R2, bubble",
+            affSchool: "Bronx Science",
+        });
+    });
+
     it("shows a name the paste takes out, which can be left in", async () => {
         const row = async (field: string) => screen.findByTestId(`pairing-${field}`);
         useFlowStore.getState().loadRound(makeFlowRound({ event: "policy" }));

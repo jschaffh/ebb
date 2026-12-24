@@ -156,6 +156,8 @@ export interface App {
     press(key: string): Promise<void>;
     /** Saves the round to its file and answers with the text. */
     save(): Promise<string>;
+    /** Saves the round as another file and goes on in that one. */
+    saveAs(path: string): Promise<void>;
 }
 
 /** Starts an app on a machine of its own, or on the one `beside` is on. */
@@ -290,6 +292,12 @@ export async function start(app: AppName, id: string, net: Net, beside?: App): P
             const path = store().docPath!;
             if (!(await at.session.saveFlowNow(path, round()))) throw new Error("not saved");
             return files.get(path)!;
+        },
+        async saveAs(path) {
+            const { pickSavePath } = fs;
+            fs.pickSavePath = async () => path;
+            await act(() => at.files.saveOpenFlowAs());
+            fs.pickSavePath = pickSavePath;
         },
     };
     return me;

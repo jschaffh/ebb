@@ -19,6 +19,7 @@ import { rebaseHiddenSteps } from "@/lib/grid/undoHome";
 import type { FlowRound } from "@/lib/model/flow";
 import { serializeFlow } from "@/lib/persistence/flowFile";
 import { basename } from "@/lib/persistence/flowPaths";
+import { roundToShare } from "@/lib/plus/ownRound";
 import { writtenBy } from "@/lib/speech/flowPort";
 import { sharing } from "@/lib/speech/sharing";
 import { hostFlow } from "@/lib/speech/syncMemory";
@@ -449,8 +450,9 @@ const CODE_ATTEMPTS = 3;
  * session comes up first: the ticket the code hands over names this install's
  * real endpoint and the relay it is homed on, so there has to be one.
  */
-export async function startPairing(round: FlowRound, role: Role): Promise<HostedCode | null> {
+export async function startPairing(open: FlowRound, role: Role): Promise<HostedCode | null> {
     if (!collabLive()) return null;
+    const round = roundToShare(open);
     const active = currentSession() ?? (await startForRound(round));
     if (!active) return null;
     // Whoever joins by this code has this computer for the one hosting the flow,
@@ -653,11 +655,12 @@ export async function disconnectPeer(endpointId: string): Promise<void> {
  * that arrived after that dial would be too late to apply to it.
  */
 export async function inviteContact(
-    round: FlowRound,
+    open: FlowRound,
     endpointId: string,
     role: Role,
 ): Promise<void> {
     const live = session;
+    const round = roundToShare(open);
     rememberRoundRole(round.id, endpointId, role);
     const held = live ?? (await startForRound(round, [endpointId]));
     if (!held) throw new Error("Turn on shared editing in Settings first");

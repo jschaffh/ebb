@@ -184,3 +184,57 @@ describe("a flow closed to the start screen and opened again", () => {
         }),
     );
 });
+
+describe("two rounds started from one flow", () => {
+    it.each(["plus", "ebb"] as const)("stay two with one partner, who is on %s", (other) =>
+        seated(async (seat) => {
+            const net = createNet();
+            const a = await seat("plus", HOST, net);
+            const b = await seat(other, GUEST, net);
+            const start = await a.create();
+            await a.type(0, 0, "Same shell every round");
+            await a.save();
+
+            const paths = ["/flows/round 1.ebb", "/flows/round 2.ebb"];
+            for (const [i, path] of paths.entries()) {
+                await a.openAlone(start);
+                await a.saveAs(path);
+                await a.type(1, 0, `Typed in round ${i + 1}`);
+                const theirs = await b.join(await a.share());
+                await connected(a, b);
+                await b.type(2, 0, `By B in round ${i + 1}`);
+                await settle(net);
+                for (const app of [a, b]) {
+                    const words = [`Typed in round ${i + 1}`, `By B in round ${i + 1}`];
+                    expect(lines(app)).toEqual(["Same shell every round", ...words]);
+                }
+                await b.close();
+                await a.close();
+                paths[i] = theirs;
+            }
+            expect(paths[0]).not.toBe(paths[1]);
+            expect(b.files.get(paths[0])).not.toContain("round 2");
+            expect(a.files.get(start)).not.toContain("Typed in");
+        }),
+    );
+
+    it("stay two where both files had one id to begin with", () =>
+        seated(async (seat) => {
+            const { net, a, b, mine } = await together(seat, "plus", "ebb");
+            await b.close();
+            await a.close();
+            // A copy made in Finder, or by an ebb, which is then worked on by itself.
+            const copy = "/flows/copy.ebb";
+            a.files.set(copy, a.files.get(mine)!.replace("three", "third, in the copy"));
+            await a.open(copy);
+            await a.type(4, 0, "only in the copy");
+            await b.join(await a.share());
+            await connected(a, b);
+            await settle(net);
+            const all = ["one", "two", "third, in the copy", "four", "only in the copy"];
+            for (const app of [a, b]) expect(lines(app)).toEqual(all);
+            await a.close();
+            await a.open(mine);
+            expect(lines(a)).toEqual(LINES);
+        }));
+});

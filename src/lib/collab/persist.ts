@@ -42,6 +42,9 @@ import type { CollabDoc } from "./types";
  */
 const sidecarIs = new Map<string, "ours" | "another" | "filed">();
 
+/** Whether the open flow has the id of a round that another file was shared as. */
+export const sidecarIsAnothers = (roundId: string): boolean => sidecarIs.get(roundId) === "another";
+
 /** The file each round was last joined in, which is the one a join opens. */
 const joinedIn = new Map<string, string>();
 

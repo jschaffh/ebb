@@ -326,6 +326,11 @@ export function remember(roundId: string, memory: DocMemory): boolean {
     }
 }
 
+/** Has what is remembered of a flow's docs known for another flow that is made from it. */
+export function copySyncMemory(from: string, to: string): void {
+    for (const memory of docsOf(from).toReversed()) remember(to, memory);
+}
+
 /**
  * Keeps what went from a doc, what its lines were last agreed on to say and which of
  * them are ebb's headings, and nothing else that has changed since the rest was kept.

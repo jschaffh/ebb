@@ -111,7 +111,8 @@ describe("saveFlowAs", () => {
         const round = makeFlowRound({});
         fs.nextSave = "/elsewhere/copy.ebb";
 
-        expect(await saveFlowAs(round, fs)).toBe("/elsewhere/copy.ebb");
+        const path = "/elsewhere/copy.ebb";
+        expect(await saveFlowAs(round, fs)).toEqual({ path, id: round.id });
         expect(parseFlowFile(fs.files.get("/elsewhere/copy.ebb")!).id).toBe(round.id);
         expect((await loadRecents(fs)).map((r) => r.path)).toEqual(["/elsewhere/copy.ebb"]);
     });

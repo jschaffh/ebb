@@ -17,6 +17,7 @@ import type { StoreApi } from "zustand";
 import { persistReplica } from "@/lib/collab/persist";
 import type { FlowRound } from "@/lib/model/flow";
 import { fileOlderCopies, type OlderCopies } from "@/lib/plus/olderCopy";
+import { savedAs } from "@/lib/plus/ownRound";
 
 import { parseFlowFile, parseLegacyExport, serializeFlow } from "./flowFile";
 import { getFlowFs, type FlowFs } from "./flowFs";
@@ -197,18 +198,23 @@ async function importLegacyExport(path: string, io: FlowFs): Promise<string> {
 
 /**
  * Save the open round to a location the user picks, and continue editing there.
- * Resolves to the new path, or null when the picker was cancelled.
+ * Resolves to the new path and the id the round has in it, or null when the picker
+ * was cancelled.
  */
-export async function saveFlowAs(round: FlowRound, fs?: FlowFs): Promise<string | null> {
+export async function saveFlowAs(
+    round: FlowRound,
+    fs?: FlowFs,
+): Promise<{ path: string; id: string } | null> {
     const io = fs ?? (await getFlowFs());
     const path = await io.pickSavePath(suggestFilename(round));
     if (!path) return null;
-    const text = serializeFlow(round);
+    const saved = savedAs(round, path);
+    const text = serializeFlow(saved);
     // A path the user just chose is theirs to claim, so the write is forced.
     remember(path, await io.writeFlow(path, text, null));
     await noteOpened(path, io);
-    void persistReplica(round, text);
-    return path;
+    void persistReplica(saved, text);
+    return { path, id: saved.id };
 }
 
 /**

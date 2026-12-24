@@ -22,6 +22,7 @@ import {
     saveFlowAs,
     saveFlowNow,
 } from "@/lib/persistence/flowSession";
+import { goBy } from "@/lib/plus/ownRound";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 import { askToLeave } from "@/lib/store/useLeaveDialog";
 import { useSaveStatus } from "@/lib/store/useSaveStatus";
@@ -76,11 +77,14 @@ export async function saveOpenFlowAs(): Promise<void> {
     const { round, setDocPath } = useFlowStore.getState();
     if (!round) return;
     try {
-        const path = await saveFlowAs(round);
-        if (!path) return;
+        const saved = await saveFlowAs(round);
+        if (!saved) return;
+        const { path, id } = saved;
         // Keep editing the new file, and keep the URL in step so a reload
         // reopens the copy the user is now looking at rather than the original.
         setDocPath(path);
+        // After the path, so a save of the file that was left cannot have this id.
+        goBy(id);
         navigateToFlow(path);
         toast.success(`Saved to ${path}`);
     } catch (err) {

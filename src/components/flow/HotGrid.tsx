@@ -133,6 +133,7 @@ import { liveKeymap } from "@/lib/keymap/effective";
 import { isGridEditorFocus } from "@/lib/keymap/intercept";
 import { resolveCommand } from "@/lib/keymap/resolve";
 import { isInDocument, type CellMeta, type CellSource, type FlowSheet } from "@/lib/model/flow";
+import { expandTyped } from "@/lib/plus/expandTyped";
 import { textWordCount } from "@/lib/speechTime";
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { useFilesPanel } from "@/lib/store/useFilesPanel";
@@ -1561,6 +1562,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 // one in the same dispatch, and the flush waits behind it so
                 // it finds the editor gone.
                 if (e.key === "Escape") queueMicrotask(flushDeferred);
+                if (e.key === " ") expandTyped(e);
                 // Tab commits the edit and steps sideways, and at an edge
                 // column there is no step to take: Handsontable deselects and
                 // lets the browser tab focus out of the grid, which wraps to

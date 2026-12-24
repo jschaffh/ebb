@@ -54,3 +54,76 @@ export function resolveAbbreviations(raw: unknown): Abbreviations {
 export function isTrigger(text: string): boolean {
     return text.length > 0 && text.length <= MAX_TRIGGER && !/\s/.test(text);
 }
+
+/** What a trigger is written over with, and where in the text it stands. */
+export interface Expansion {
+    from: number;
+    to: number;
+    words: string;
+}
+
+/** Brackets and curly quotes that can only open, so a word may follow them. */
+const OPENERS = "([{\u2018\u201c\u00ab";
+
+/**
+ * What the word ending at the caret becomes, or null when it is no trigger.
+ *
+ * The trigger has to be the whole word, so `data` keeps its `dta`-shaped
+ * letters and the slash in `impact/t/` starts nothing. A word also begins after
+ * an opening bracket or quote, and the longest one in the table wins, which is
+ * what lets a trigger hold a bracket of its own.
+ */
+export function expansionAt(text: string, caret: number, table: Abbreviations): Expansion | null {
+    let found: Expansion | null = null;
+    for (let from = caret - 1; from >= 0 && caret - from <= MAX_TRIGGER; from--) {
+        if (/\s/.test(text[from])) break;
+        if (!startsWord(text, from)) continue;
+        const typed = text.slice(from, caret);
+        const words = wordsFor(typed, table);
+        if (words === null) continue;
+        // Words already spelled as they come out leave the box, and undo, alone.
+        found = words === typed ? null : { from, to: caret, words };
+    }
+    return found;
+}
+
+/** Whether a word can begin at `at`: the start, or after a space or an opener. */
+function startsWord(text: string, at: number): boolean {
+    if (at === 0) return true;
+    const before = text[at - 1];
+    if (/\s/.test(before) || OPENERS.includes(before)) return true;
+    // A straight quote opens only where a word could begin. After a letter it
+    // closes one, or is the apostrophe in "don't".
+    return (before === '"' || before === "'") && startsWord(text, at - 1);
+}
+
+/**
+ * What `typed` stands for. An entry spelled in the same case is the one meant
+ * when two differ only by case. A capital typed at the front carries over to
+ * words that begin with a small letter.
+ */
+function wordsFor(typed: string, table: Abbreviations): string | null {
+    // The table is keyed by what a debater types, and `constructor` is a word.
+    let key: string | undefined = Object.hasOwn(table, typed) ? typed : undefined;
+    if (key === undefined) {
+        const folded = typed.toLowerCase();
+        key = Object.keys(table).find((trigger) => trigger.toLowerCase() === folded);
+    }
+    if (key === undefined) return null;
+    // The space that asked for the words lands after them.
+    const words = table[key].trimEnd();
+    if (words === "") return null;
+    return startsCapital(typed) ? capitalized(words) : words;
+}
+
+const firstLetter = (text: string) => String.fromCodePoint(text.codePointAt(0)!);
+
+function startsCapital(text: string): boolean {
+    const first = firstLetter(text);
+    return first !== first.toLowerCase();
+}
+
+function capitalized(text: string): string {
+    const first = firstLetter(text);
+    return first.toUpperCase() + text.slice(first.length);
+}

@@ -14,6 +14,7 @@ import { CARDMIRROR_APP, marksForKind } from "@/lib/bridge/flowPlan";
 import type { CollabOp } from "@/lib/collab/ops";
 import { gridCells } from "@/lib/grid/answerNumbers";
 import { DEFAULT_ARG_MARKER, formatArgMarker } from "@/lib/grid/argNumber";
+import { isJoined } from "@/lib/grid/autoNumber";
 import { formatOf, withFormat } from "@/lib/grid/cellFormat";
 import { readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import { gridWidth } from "@/lib/grid/codec";
@@ -368,12 +369,12 @@ export function editFlow(edit: FlowEdit): FlowEdited {
         for (const key of BY_ANSWER) {
             const value = first.marks[key] ?? marks[key];
             // One that only went along with the cell above has no number to say.
-            if (value !== undefined && !(key === "num" && value === "=")) {
+            if (value !== undefined && !(key === "num" && isJoined(value))) {
                 Object.assign(next, { [key]: value });
             }
         }
         const own = marks.num;
-        if (own && own !== "=") next.num = own;
+        if (own && !isJoined(own)) next.num = own;
         const said = head && bare(page, { text, marks }).head === "" ? head + text : text;
         page.write(row, { text: said, marks: refitted(next, text, said) });
     };
@@ -533,7 +534,13 @@ export function editFlow(edit: FlowEdit): FlowEdited {
             const head = page.numbers()?.headOf(text, marks) ?? 0;
             const typed = withTextFromDoc(text, marks, change.text, head);
             const said = head ? typed : unnumbered(page, typed);
-            page.write(row, { text: said, marks: refitted(marks, text, said) });
+            const after = refitted(marks, text, said);
+            // It opens with its answer's number since, which is words there. Set by hand,
+            // the cell has that number, and does not go by what it opens with.
+            const { headOf, of } = page.numbers() ?? {};
+            const isRead = !head && !after.num && (headOf?.(said, after) ?? 0) > 0;
+            const num = isRead ? of?.[row] : undefined;
+            page.write(row, { text: said, marks: num ? { ...after, num } : after });
         } else if (change.do === "move") {
             const off = lift(change.line.id);
             if (!off) continue;

@@ -21,6 +21,8 @@ export interface DocLine {
     label?: string;
     /** What ebb last wrote there itself, where that is known. */
     made?: string;
+    /** What somebody else has written in it. */
+    added?: string;
     /** All that the line says, where a label was cut off it. */
     raw?: string;
     cite?: string;
@@ -107,6 +109,43 @@ export function readDoc(
         const line = known.get(id);
         if (line?.role && !left.has(id)) marked.add(line.parent);
     }
+    /**
+     * The lines that say where an answer starts that has no line of ebb's own: the header
+     * it is under, or the one with its number in front. One of those can have been moved by
+     * itself, and is no start of anything then. So it counts where most of what follows is
+     * of its answer, up to where the next one starts, or where it is all there is of it, or
+     * where nothing follows and it was not only put under the rest of its own.
+     */
+    const starts = new Set<string>();
+    const answerOf = (line: DocLine): SpeechLine | undefined => {
+        const was = known.get(line.id);
+        return was && !left.has(line.id) && was.parent !== was.page ? was : undefined;
+    };
+    const canStart = (line: DocLine): boolean => {
+        const was = answerOf(line);
+        if (!was || was.role || marked.has(was.parent)) return false;
+        if (opens.get(line.id) === was.parent) return true;
+        // Its header says where it starts, for as long as that is there.
+        const isHeaded = doc.some(({ id }) => opens.get(id) === was.parent && !left.has(id));
+        return line.label !== undefined && !isHeaded;
+    };
+    const candidates = doc.map(canStart);
+    doc.forEach((line, at) => {
+        if (!candidates[at]) return;
+        const { parent } = answerOf(line)!;
+        let [own, others] = [0, 0];
+        for (let i = at + 1; i < doc.length; i++) {
+            const was = answerOf(doc[i]);
+            if (was?.role || known.get(doc[i].id)?.role === "hat") break;
+            if (candidates[i] && was!.parent !== parent) break;
+            if (was) was.parent === parent ? own++ : others++;
+        }
+        const above = doc.slice(0, at).findLast((one) => known.has(one.id) && !left.has(one.id));
+        const isUnder = above !== undefined && answerOf(above)?.parent === parent;
+        const isAll = doc.every((one) => one === line || answerOf(one)?.parent !== parent);
+        if (isAll || (own + others === 0 ? !isUnder : own >= others)) starts.add(line.id);
+    });
+    for (const line of doc) if (starts.has(line.id)) marked.add(answerOf(line)!.parent);
     const isOpener = (at: number, answer: string) => {
         if (!marked.has(answer)) return false;
         for (const { id } of doc.slice(at + 1)) {
@@ -124,9 +163,10 @@ export function readDoc(
         return { ...line, parent, page, ...(num && { num }) };
     };
     /** What is in front of a cell's words is as the doc has it, whatever was known of it. */
-    const inFront = ({ label, made }: DocLine) => ({
+    const inFront = ({ label, made, added }: Pick<DocLine, "label" | "made" | "added">) => ({
         ...(label !== undefined && { label }),
         ...(made !== undefined && { made }),
+        ...(added !== undefined && { added }),
     });
     const reading = {
         lines: [] as SpeechLine[],
@@ -163,15 +203,23 @@ export function readDoc(
         }
         const home = { parent: was.parent, page: was.page };
         if (!was.role && !both.has(line.id)) reading.fresh.push(line.id);
-        if (was.role || (opens.get(line.id) === was.parent && isOpener(at, was.parent))) {
+        const isStart =
+            starts.has(line.id) || (opens.get(line.id) === was.parent && isOpener(at, was.parent));
+        if (was.role || isStart) {
             here = { ...home, soft: false };
+        } else if (candidates[at] && here && here.page !== was.page && marked.has(here.page)) {
+            // One with a number starts nothing here, and is under the hat of another page.
         } else if (!marked.has(was.parent) || !here || here.soft) {
             // No heading says where this is, so it is where it was.
             here = { ...home, soft: true };
         }
         if (!text) reading.blank.add(line.id);
-        const { label: _label, made: _made, ...rest } = was;
-        const front = was.role ? { ...(was.made && { made: was.made }) } : inFront(line);
+        const { label: _label, made: _made, added: _added, ...rest } = was;
+        // One that is being typed afresh is read as it was, with what was in front of it.
+        const isEmpty = !text && line.label === undefined;
+        const front = was.role
+            ? { ...(was.made && { made: was.made }) }
+            : inFront(isEmpty ? was : line);
         const said = { ...rest, ...front, kind: kindIn[line.kind], text: text || was.text };
         reading.lines.push(placed(said, here));
     });

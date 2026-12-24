@@ -76,6 +76,8 @@ export interface SyncWord {
     tookOut?: string[];
     /** The stamps of the ones it put in that are still as it did, while another syncs. */
     plain?: Record<string, string>;
+    /** Whether it knows that a cell's line can have the answer's number in front. */
+    labels?: true;
 }
 
 /** More lines than a speech could have, and few enough to read at once. */
@@ -201,5 +203,6 @@ export function syncWordFrom(value: unknown): SyncWord | null {
     const plain = stampsFrom(value.plain);
     if (!plain) return null;
     if (Object.keys(plain).length > 0) word.plain = plain;
+    if (value.labels === true) word.labels = true;
     return word;
 }

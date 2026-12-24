@@ -63,55 +63,112 @@ function alike(said: string, label: string): number {
     return label.split(" ").filter((word, i) => word === words[i]).length;
 }
 
-/** Everything ebb knows to have been in front of a line, or would put there. */
-function labelsOf(id: string, { written, was, flow }: KnownLabels): Label[] {
-    const lines = [was.get(id), flow.get(id)].flatMap((l) => (l && !l.role ? [l] : []));
-    return [
-        ...(written[id] ?? []),
-        ...lines.flatMap(({ label, made }): Label[] => {
-            if (made === undefined) return [];
-            return [...(label === undefined ? [] : [{ label, made }]), { label: made, made }];
-        }),
-    ];
+/** The line with `front` taken for its label, or null where it does not open with that. */
+function under(said: string, front: Label | undefined): Cut | null {
+    const text = front && after(said, front.label);
+    return front && text !== null && text !== undefined ? { ...front, text } : null;
 }
 
-function cut(line: DocLine, said: string, known: KnownLabels): Cut | null {
-    const { id } = line;
-    const { written, was, flow, reader, isOld, isShared } = known;
-    // The longest, since one with nothing after the number starts the ones that have.
-    const [exact] = labelsOf(id, known)
+/** The labels a line is known to have had, the one that opens it for longest first. */
+const longest = (said: string, labels: readonly Label[]): Label[] =>
+    labels
         .filter(({ label }) => after(said, label) !== null)
         .sort((a, b) => b.label.length - a.label.length);
-    if (exact) return { ...exact, text: after(said, exact.label)! };
 
-    const last = was.get(id);
-    const mine = [last, flow.get(id)].flatMap((l) => (l && !l.role ? [l] : []));
-    // Reworded in front, or in the words, or both. What it was reworded from is the one that
-    // is most like it, since CardMirror can have refused the last one ebb wrote.
-    const fronts = [last, ...(written[id] ?? []).toReversed()].flatMap((one) =>
-        one?.label === undefined ? [] : [{ label: one.label, made: one.made }],
-    );
-    const [front] = fronts.sort((a, b) => alike(said, b.label) - alike(said, a.label));
-    if (last && !last.role && front) {
-        const { label, text } = unlabelled(front.label, last.text, said);
+/**
+ * A line that is known in the doc. What is in front of it is looked for by what ebb has
+ * written there, and is only taken for a label where that can not be the debater's own
+ * words. `isTwice` says whether another line opens with the same.
+ */
+function cutKnown(
+    said: string,
+    last: SpeechLine,
+    now: SpeechLine | undefined,
+    wrote: readonly Label[],
+    { reader, isOld, isShared }: KnownLabels,
+    isTwice: (label: string) => boolean,
+): Cut {
+    const front: Label | undefined =
+        last.label === undefined ? undefined : { label: last.label, made: last.made ?? last.label };
+    const words = [last.text, ...(now ? [now.text] : [])];
+    const isKnown = (one: Cut | null): one is Cut => one !== null && words.includes(one.text);
+    /** Whether a label can be there again that was not when the line was last looked at. */
+    const isBack = ({ label }: Label) =>
+        front !== undefined || reader.isMarked(label) || !isTwice(label);
+
+    if (words.includes(said)) return { text: said };
+    const as = under(said, front);
+    if (isKnown(as)) return as;
+    const latest = wrote.at(-1);
+    const sent = latest && isBack(latest) ? under(said, latest) : null;
+    if (isKnown(sent)) return sent;
+    const before = longest(said, wrote.filter(isBack))
+        .map((label) => under(said, label))
+        .find(isKnown);
+    if (isOld && before) return before;
+    if (as) return as;
+    if (before) return before;
+    if (front !== undefined && sent) return sent;
+
+    if (front !== undefined) {
+        // Reworded in front, or in the words, or both. What it was reworded from is the one
+        // that is most like it, since CardMirror can have refused the last one ebb wrote.
+        const [from] = [front, ...wrote.toReversed()].sort(
+            (a, b) => alike(said, b.label) - alike(said, a.label),
+        );
+        // Only the space between the two went, or some of the label's end before that.
+        const whole = words.find((one) => one !== "" && said.endsWith(one));
+        const before = said.slice(0, said.length - (whole ?? said).length).trim();
+        if (whole && [front, ...wrote].some((one) => one.label.startsWith(before))) {
+            return { ...(before && { label: before, made: from.made }), text: whole };
+        }
+        const { label, text } = unlabelled(from.label, last.text, said);
+        // The number was typed over with words, and those are the cell's.
+        const isNumber = reader.opening(from.made) !== null;
+        const isWords = label && !/\d/.test(label) && !from.label.includes(label);
+        if (isNumber && isWords) return { text: said };
+        const opening = reader.opening(said);
+        // All of it was typed over, and the new line opens with a number as well.
+        if (opening !== null && !label?.startsWith(opening)) {
+            return { label: opening, made: from.made, text: said.slice(opening.length).trim() };
+        }
         if (label === undefined) return { text };
-        // It can be a number from before the doc was last saved.
-        const made = isOld && reader.plain(label) === label ? label : front.made;
-        return { label, text, ...(made !== undefined && { made }) };
+        // It can be a number from before the doc was last saved, or one that a partner's ebb
+        // has just put there.
+        const isEbbs = (isOld || isShared) && reader.plain(label) === label;
+        return { label, made: isEbbs ? label : from.made, text };
     }
+    // Sent and reworded before ebb heard that it went in, or put there by a partner's ebb.
+    const over = frontOf(said, words);
+    if (over === null || reader.plain(over) === null) return { text: said };
+    const isSent = latest && reader.opening(over) === reader.opening(latest.label);
+    if (isSent) return { label: over, made: latest.made, text: said.slice(over.length + 1) };
+    if (!(isShared && reader.isSure(over))) return { text: said };
+    return { label: over, made: over, text: said.slice(over.length + 1) };
+}
 
-    // Another computer put it in front of a cell that is known here. Where the line was
-    // known to have nothing there, that can as well be somebody's own number.
-    for (const { text } of mine) {
-        const front = said === text ? null : before(said, text);
-        if (front === null || (last && !(isShared && reader.isSure(front)))) continue;
-        const plain = reader.plain(front);
-        if (plain !== null) return { label: front, made: plain, text };
+/** What is in front of any of these words at the end of a line, or null. */
+function frontOf(said: string, words: readonly string[]): string | null {
+    for (const text of words) {
+        const front = before(said, text);
+        if (front !== null) return front;
     }
-    if (mine.length > 0) return null;
+    return null;
+}
 
+/** A line that is not known to have been in the doc. */
+function cutUnknown(id: string, said: string, known: KnownLabels): Cut | null {
+    const { written, flow, reader } = known;
+    const now = flow.get(id);
+    if (now && !now.role) {
+        // Another computer put it in, and what the cell says is known.
+        const front = said === now.text ? null : before(said, now.text);
+        const made = front === null ? null : reader.plain(front);
+        if (front !== null && made !== null) return { label: front, made, text: now.text };
+        if (said === now.text) return null;
+    }
     // Copied or pasted, a line has another id and says just what it did.
-    for (const { id: of, role, label, text } of [...known.ever, ...flow.values()]) {
+    for (const { id: of, role, label, text } of now ? [] : [...known.ever, ...flow.values()]) {
         const here = role ? null : before(said, text);
         if (here === null) continue;
         const labels = [label, ...(written[of] ?? []).map((one) => one.label)];
@@ -133,15 +190,24 @@ function cut(line: DocLine, said: string, known: KnownLabels): Cut | null {
 /** The doc with what ebb put in front of each line's words apart from them. */
 export function cutLabels(doc: readonly DocLine[], known: KnownLabels): DocLine[] {
     return doc.map((line) => {
-        const { label: _label, made: _made, raw: _raw, ...rest } = line;
+        const { label: _label, made: _made, raw: _raw, added: _added, ...rest } = line;
         const raw = rawText(line);
         const whole = { ...rest, text: raw };
         if (line.kind !== "analytic" && line.kind !== "tag") return whole;
-        if (known.was.get(line.id)?.role || madeFor(line.id) === "heading") return whole;
-        const { label, made, text } = cut(line, oneLine(raw), known) ?? { text: raw };
-        return label === undefined
-            ? whole
-            : { ...rest, text, raw, label, ...(made !== undefined && { made }) };
+        const last = known.was.get(line.id);
+        if (last?.role || madeFor(line.id) === "heading") return whole;
+        const said = oneLine(raw);
+        const isTwice = (label: string) =>
+            doc.some((other) => other !== line && after(oneLine(rawText(other)), label) !== null);
+        const now = known.flow.get(line.id);
+        const wrote = known.written[line.id] ?? [];
+        const { label, made, text } = (last
+            ? cutKnown(said, last, now?.role ? undefined : now, wrote, known, isTwice)
+            : cutUnknown(line.id, said, known)) ?? { text: raw };
+        if (label === undefined) return whole;
+        const added = label === made ? "" : known.reader.added(label);
+        const front = { label, ...(made !== undefined && { made }), ...(added && { added }) };
+        return { ...rest, text, raw, ...front };
     });
 }
 

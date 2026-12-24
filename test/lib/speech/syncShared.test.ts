@@ -164,6 +164,6 @@ async function work(seed: number): Promise<void> {
 
 describe("a flow and a speech doc shared by two", () => {
     it("end up the same on both, with no line lost or doubled", async () => {
-        await everySeed(FROM, SEEDS, work);
+        await everySeed(FROM, SEEDS, work, [1128, 6203139]);
     });
 });

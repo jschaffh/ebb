@@ -9,11 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 import { cardmirrorLive } from "@/lib/bridge/enabled";
+import { sharing } from "@/lib/speech/sharing";
 import type { SpeechSync } from "@/lib/speech/syncSpeech";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 import { useSpeechSync } from "@/lib/store/useSpeechSync";
 
 import type { FakeCardMirror } from "../../support/fakeCardMirror";
+import { TYPED } from "../../support/speechRound";
 import { column, line, loadPages, marksAt, settle, startSync, write } from "../../support/syncing";
 
 vi.mock("@/lib/bridge/enabled", () => ({ cardmirrorLive: vi.fn(() => true) }));
@@ -336,6 +338,76 @@ describe("a doc from before", () => {
         await settle();
         expect(fake.texts()).toContain("analytic: 2AC #5 Empirics prove");
         expect(column("DA")).toHaveLength(3);
+    });
+});
+
+describe("a partner whose ebb knows nothing of numbers in front of words", () => {
+    it("has the number on a line of its own for as long as they have the doc", async () => {
+        const older = vi.spyOn(sharing, "hasOlder").mockReturnValue(true);
+        const { fake } = await synced();
+        expect(fake.texts()).toContain("analytic: 2AC #1 No link");
+        expect(fake.texts()).toContain("analytic: Signal, not intent");
+        older.mockRestore();
+        write("DA", 2, "Empirics prove it");
+        await settle();
+        expect(fake.texts()).toContain("analytic: 2AC #1 Signal, not intent");
+        expect(fake.texts()).toContain("analytic: 2AC #2 Empirics prove it");
+        expect(fake.texts()).not.toContain("analytic: 2AC #1 No link");
+        expect(column("DA")).toEqual([
+            "Signal, not intent",
+            "It turns the case",
+            "Empirics prove it",
+        ]);
+    });
+});
+
+describe("numbers that are typed", () => {
+    const typed = (rows: string) => synced(off(rows), TYPED);
+
+    it("are in the doc as they are in the cell, naming either speech", async () => {
+        const { fake } = await typed(`| 2AC #1 No link   | 2AC #1 Signal, not intent
+                                      | 2AC #2 No impact | Block #2 Empirics prove`);
+        expect(fake.texts()).toContain("analytic: 2AC #1 Signal, not intent");
+        expect(fake.texts()).toContain("analytic: Block #2 Empirics prove");
+        expect(fake.texts()).toContain("block: AT: 2AC #2---2NC");
+    });
+
+    it("have a header made on the flow in place of the heading over them", async () => {
+        const { fake } = await typed(`| 2AC #1 No link | Link block {block=own-1} {block}
+                                      |                | 2AC #1 Signal, not intent {block=own-1}`);
+        expect(fake.texts()).toEqual([
+            "hat: DA",
+            "block: Link block",
+            "analytic: 2AC #1 Signal, not intent",
+        ]);
+    });
+});
+
+describe("what goes after one answer's number", () => {
+    it("goes over what the doc was given before that", async () => {
+        const { fake } = await synced(PAGE, { speechAfterNumber: "[xxx]" });
+        retype(fake, "2AC #1 [xxx] Signal, not intent", "2AC #1 [slow] Signal, not intent");
+        await settle();
+        write("DA", 0, "Signal, not intent", { ...marksAt("DA", 0), mark: "[fast]" });
+        await settle();
+        expect(fake.texts()).toContain("analytic: 2AC #1 [fast] Signal, not intent");
+        // And what the doc is given after that stays.
+        retype(fake, "2AC #1 [fast] Signal, not intent", "2AC #1 [slower] Signal, not intent");
+        await settle();
+        write("DA", 2, "Empirics prove it", marksAt("DA", 2));
+        await settle();
+        expect(fake.texts()).toContain("analytic: 2AC #1 [slower] Signal, not intent");
+    });
+
+    it("is known for ebb's in a copy of the line", async () => {
+        const { fake } = await synced(
+            off("| No link | Signal, not intent {mark=slowly}\n| No impact | Empirics prove"),
+            { speechAfterNumber: "[xxx]" },
+        );
+        const copy = "2AC #1 slowly Signal matters the most";
+        fake.edit((lines) => void lines.push(line(crypto.randomUUID(), copy)));
+        await settle();
+        expect(column("DA")).toContain("Signal matters the most");
     });
 });
 

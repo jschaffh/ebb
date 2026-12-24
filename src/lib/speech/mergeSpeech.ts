@@ -56,6 +56,7 @@ export function mergeSpeech(
     }
 
     const over = new Map([...base, ...doc, ...flow].map((line) => [line.parent, line]));
+    const sides = { numbered: numberedIn(doc), carried: flow };
     const lines = order.flatMap((parent) => {
         const { page, num } = over.get(parent)!;
         return merged
@@ -64,6 +65,7 @@ export function mergeSpeech(
                 settled(line, was.get(line.id), onFlow.get(line.id), inDoc.get(line.id), {
                     page,
                     num,
+                    ...sides,
                 }),
             );
     });
@@ -103,24 +105,65 @@ function oneToANumber(
     });
 }
 
+/** The answers that have their number somewhere, in front of a cell's words or by itself. */
+const numberedIn = (lines: readonly SpeechLine[]): Set<string> =>
+    new Set(
+        lines.flatMap(({ parent, role, label }) =>
+            role === "num" || (!role && label !== undefined) ? [parent] : [],
+        ),
+    );
+
+/** Which answers have their number in the doc, and the lines the flow has them on. */
+interface Sides {
+    numbered: ReadonlySet<string>;
+    carried: readonly SpeechLine[];
+}
+
 /**
  * What goes in front of a cell's words, from what ebb would put there now and what the
  * doc has. Rewording it there is kept, and so is taking it out. But one that went along
- * with all the words of its line, which were typed afresh, is put back.
+ * with all the words of its line, which were typed afresh, is put back, and so is one that
+ * is on another line of the answer, as when an undo there has it back where it was.
  */
 function frontOf(
     base: SpeechLine | undefined,
     flow: SpeechLine | undefined,
     doc: SpeechLine | undefined,
+    { numbered }: Sides,
 ): string | undefined {
     if (!flow) return doc?.label;
     if (flow.made === undefined) return undefined;
     if (!doc) return flow.label;
     if (doc.label !== undefined) {
+        // As it was when the two last had it alike, so what the flow has of it is newer.
+        if (base?.made !== undefined && doc.label === base.label) return flow.label;
         return reworded(flow.made, doc.made ?? base?.made, doc.label);
     }
     if (base?.made === undefined || base.label === undefined) return flow.label;
-    return doc.text === base.text ? undefined : flow.label;
+    // What is in no answer has the page there, and is not a line of one with the others.
+    const isElsewhere = doc.parent !== doc.page && numbered.has(doc.parent);
+    return doc.text === base.text && !isElsewhere ? undefined : flow.label;
+}
+
+/**
+ * What somebody wrote after an answer's number, where that goes and nothing else of the
+ * answer has it: the cell is part of another by now, or has no number any more. It is
+ * their words, so it stays in front of the cell's.
+ */
+function leftBehind(
+    base: SpeechLine | undefined,
+    flow: SpeechLine | undefined,
+    doc: SpeechLine | undefined,
+    { carried }: Sides,
+): string {
+    const added = doc?.added;
+    if (!flow || flow.made !== undefined || !added) return "";
+    const answer = (base ?? doc!).parent;
+    const isThere = carried.some(
+        ({ parent, role, label, text }) =>
+            parent === answer && (role ? text : (label ?? "")).endsWith(added),
+    );
+    return isThere ? "" : `${added} `;
 }
 
 /** A merged line with what each side alone knows of it. */
@@ -129,13 +172,14 @@ function settled(
     base: SpeechLine | undefined,
     flow: SpeechLine | undefined,
     doc: SpeechLine | undefined,
-    { page, num }: { page: string; num: string | undefined },
+    { page, num, ...sides }: { page: string; num: string | undefined } & Sides,
 ): SpeechLine {
     // Two edits can leave no words between them, and a line has to have some.
-    const text = merged.trim() || doc?.text || flow!.text;
-    const { num: _num, label: _label, ...rest } = flow ?? doc!;
+    const own = merged.trim() || doc?.text || flow!.text;
+    const text = `${leftBehind(base, flow, doc, sides)}${own}`;
+    const { num: _num, label: _label, added: _added, ...rest } = flow ?? doc!;
     const line = { ...rest, id, parent, page, text, kind: doc?.kind ?? rest.kind };
-    const label = rest.role ? undefined : frontOf(base, flow, doc);
+    const label = rest.role ? undefined : frontOf(base, flow, doc, sides);
     return { ...line, ...(num && { num }), ...(label && { label }) };
 }
 

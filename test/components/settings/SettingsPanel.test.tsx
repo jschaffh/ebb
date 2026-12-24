@@ -581,6 +581,7 @@ describe("SettingsPanel", () => {
             await user.click(screen.getByTestId("speech-block-name-select"));
             await user.click(screen.getByTestId("speech-block-name-1nr"));
             expect(useFlowStore.getState().speechBlockName).toBe("1nr");
+            expect(heading).toHaveTextContent("AT: 2AC #1---1NR");
             useFlowStore.setState({
                 speechHeadings: "number",
                 speechAfterNumber: "[xxx]",

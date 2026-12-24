@@ -13,7 +13,7 @@ import { prettyChord } from "@/lib/keymap/displayChord";
 import { effectiveKeymap } from "@/lib/keymap/effective";
 import {
     DEFAULT_HEADING,
-    headingFrom,
+    headingOver,
     MOST_HEADING,
     numberMark,
     numberTitle,
@@ -107,14 +107,15 @@ export default function SpeechSyncSettings() {
     ];
 
     // The 2NC's answer to the 2AC's first argument, since Settings has no round to ask.
-    const said = { argument: "No link", block: "2NC" };
-    const heading = {
-        number: `AT: ${numberTitle(argMarker, "2AC", "1")}---2NC`,
-        argument: `AT: ${said.argument}---2NC`,
-        custom: headingFrom(headingText, { speech: "2AC", number: "1", ...said }),
-        none: "",
-    }[headings];
-    const words = { own: "Signal, not intent", argument: said.argument, none: "" }[numberLine];
+    const argument = "No link";
+    const block = { doc: "2NC", "2nc": "2NC", "1nr": "1NR", none: "" }[blockName];
+    const isOwn = headings === "custom";
+    const heading = headingOver(
+        isOwn ? { headings: "number", headingText } : { headings },
+        numberTitle(argMarker, "2AC", "1"),
+        { speech: "2AC", number: "1", argument, block },
+    );
+    const words = { own: "Signal, not intent", argument, none: "" }[numberLine];
     const line = [numberMark(argMarker, "2AC", "1"), afterNumber.trim(), words];
 
     return (

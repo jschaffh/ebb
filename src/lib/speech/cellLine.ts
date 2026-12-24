@@ -3,7 +3,7 @@
  *
  * The two do not hold quite the same text. A line has no breaks in it, and a
  * cell can. A card's cite is under its tag in the cell and in the card in the
- * doc. A number typed at the head of an answer is in the number line there. So
+ * doc. A number typed at the head of an answer is no part of its words there. So
  * a cell is cut into what the doc has of it and what is the flow's alone, and a
  * change to the first leaves the second as it was.
  */

@@ -1183,7 +1183,7 @@ function NumberSwitches() {
             id: "enter-keeps-number",
             title: "Enter stays on the same number",
             description:
-                "After you press Enter under an answer, what you type there is more of that answer, even beside their next argument. The down arrow goes on to the next number.",
+                "After you press Enter under an answer, what you type there is more of that answer, even beside their next argument. The down arrow goes on to the next number. Under a block header, Enter always stays.",
             on: enterKeepsNumber,
             set: setEnterKeepsNumber,
         },

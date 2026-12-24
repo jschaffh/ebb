@@ -27,7 +27,9 @@ export const numberMark = (format: string, speech: string, num: string): string 
 /** The same without what sets it off from the words after it, for a heading. */
 export function numberTitle(format: string, speech: string, num: string): string {
     const mark = numberMark(format, speech, num);
-    return mark.replace(/[\s.:;,-]+$/, "") || mark;
+    // One that is not closed was never opened, as the bracket of "1)".
+    const ends = mark.includes("(") ? /[\s.:;,-]+$/ : /[\s.:;,)-]+$/;
+    return mark.replace(ends, "") || mark;
 }
 
 export interface HeadingWords {
@@ -52,6 +54,26 @@ export function headingFrom(template: string, words: HeadingWords): string {
     return oneLine(kept.replace(/^[\s:|/-]+/, ""));
 }
 
+/** How headings are written, by the kinds there are and the debater's own words for one. */
+export interface HeadingRules {
+    headings: "number" | "argument" | "none";
+    headingText?: string;
+}
+
+/** The heading over an answer that was typed, or null for none. `title` is its number. */
+export function headingOver(
+    { headings, headingText }: HeadingRules,
+    title: string,
+    words: HeadingWords,
+): string | null {
+    const { argument, block } = words;
+    if (headingText !== undefined) {
+        return headingFrom(headingText, { ...words, argument: argument || title }) || null;
+    }
+    if (headings === "none") return null;
+    return `AT: ${(headings === "argument" && argument) || title}${block && `---${block}`}`;
+}
+
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const NUMBER = "\\d{1,3}(?:-\\d{1,3})?";
 /** The first number, and nothing that only starts with one. */
@@ -71,8 +93,12 @@ export interface NumberStyle {
     format: string;
     /** What the speech being answered is called, or null where none is. */
     speech: string | null;
+    /** What the speech a number is in is called, which one that is typed can name. */
+    own?: string;
     /** What goes between an answer's number and its words. */
     after: string;
+    /** What goes there for one answer or another. */
+    marks?: readonly string[];
     /** The template of a heading, or null for one that ebb writes. */
     heading: string | null;
 }
@@ -97,18 +123,21 @@ export class NumberWords {
     private readonly headings: { pattern: RegExp; isNamed: boolean }[];
 
     constructor(private readonly style: NumberStyle) {
-        const { format, speech, heading } = style;
+        const { format, speech, own, heading } = style;
         const formats = speech === null ? [] : [...new Set([format, ...OTHER_FORMATS])];
+        const speeches = speech === null ? [] : [speech, ...(own ? [own] : [])];
         // A format that was set some time can have had anything set the number off.
         const loose = (one: string) => (one === format ? "" : "[.:;,)-]*");
         const isNamed = (template: string) => /%speech%/i.test(template || DEFAULT_ARG_MARKER);
-        this.patterns = formats.map((one) => ({
-            pattern: new RegExp(
-                `^${patternOf(numberMark(one, speech!, HERE))}${loose(one)}(?= |$)`,
-                "di",
-            ),
-            isNamed: isNamed(one),
-        }));
+        this.patterns = formats.flatMap((one) =>
+            speeches.map((name) => ({
+                pattern: new RegExp(
+                    `^${patternOf(numberMark(one, name, HERE))}${loose(one)}(?= |$)`,
+                    "di",
+                ),
+                isNamed: isNamed(one),
+            })),
+        );
         this.headings = formats.map((one) => {
             const title = patternOf(numberTitle(one, speech!, HERE));
             return {
@@ -157,8 +186,21 @@ export class NumberWords {
         const found = this.read(front, this.patterns);
         if (!found) return null;
         const rest = front.slice(found.text.length).trim();
-        if (rest === "" || OTHER_AFTER.includes(rest) || rest === this.style.after) return front;
-        return [found.text, this.style.after].filter(Boolean).join(" ");
+        const { after, marks = [] } = this.style;
+        if (["", after, ...OTHER_AFTER, ...marks].includes(rest)) return front;
+        return [found.text, after].filter(Boolean).join(" ");
+    }
+
+    /** The number a line opens with and what is around it, "2AC #1:", or null for none. */
+    opening(text: string): string | null {
+        return this.read(text, this.patterns)?.text ?? null;
+    }
+
+    /** What somebody has written after the number in what ebb put in front of a line. */
+    added(front: string): string {
+        const opening = this.opening(front);
+        if (opening === null || this.plain(front) === front) return "";
+        return front.slice(opening.length).trim();
     }
 
     /** Whether this is a number with just what ebb puts after one, which nobody types. */

@@ -436,7 +436,11 @@ edge case; otherwise leave the code bare.
   subpoint, a line under a header and one typed after Meta+Enter get their mark as the
   key is pressed or the words are typed (`typedUnder.ts`, `blockHeader.ts`), so opening
   a flow made before never renumbers it. Nothing is written on a blank cell that the
-  cursor was only sent to.
+  cursor was only sent to. A block made on the flow has a name that starts with
+  `OWN_BLOCK`, and only that kind is taken apart again.
+- **An older ebb takes a number in front of words for words.** So the word a computer
+  says over the peer link has `labels` in it, and while anybody on the doc leaves that
+  out (`hasOlder` in `sharing.ts`) every number goes on a line of its own.
 - **A line's id in the doc is CardMirror's to change.** A paste gives every line a new
   one, though it was only cut, and so does a merge of two docs that both had a line put
   in. `sameLine.ts` knows a pasted line by what it says in the ten minutes after it was

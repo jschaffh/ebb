@@ -11,6 +11,7 @@ describe("an answer's number", () => {
         ["%Speech% #%Number%:", "2AC #1:", "2AC #1"],
         ["%Number%. ", "1.", "1"],
         ["(%Number%)", "(1)", "(1)"],
+        ["%Number%)", "1)", "1"],
         ["%Number%", "1", "1"],
         ["#", "#1", "#1"],
     ])("in the format '%s' is '%s', and '%s' in a heading", (format, mark, title) => {

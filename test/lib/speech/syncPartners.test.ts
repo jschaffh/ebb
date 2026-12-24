@@ -826,3 +826,39 @@ describe("a cell reworded before its name got to the other computer", () => {
         }
     });
 });
+
+describe("a number that a partner's ebb changed", () => {
+    it("goes on being changed by the next one to sync", async () => {
+        const page = off(
+            "DA",
+            `| No link | Signal, not intent
+             | Turn    | Empirics prove`,
+        );
+        const settings = { speechNumberLine: "own" as const, argMarker: "" };
+        pair = await pairOf(roundOf(page), diceFrom(randomFrom(1)), false, settings);
+        ({ a, b } = pair);
+        const setNumber = (who: Computer, num: string) => {
+            const cell = flowCells(who.desk).find(({ text }) => text === "Empirics prove")!;
+            put(who, "DA", 1, "Empirics prove", { ...cell.marks, num });
+        };
+        a.start();
+        await pass();
+        b.start();
+        await pass();
+        expect(b.fake.texts()).toContain("analytic: 2AC #2 [xxx] Empirics prove");
+        // Its doc has the new one before its flow does.
+        pair.dropEbb();
+        setNumber(a, "5");
+        await pass(20_000);
+        expect(b.fake.texts()).toContain("analytic: 2AC #5 [xxx] Empirics prove");
+        pair.mendEbb();
+        await pass(20_000);
+        a.stop();
+        await pass();
+        expect(b.status()).toBe("synced");
+        setNumber(b, "7");
+        await pass();
+        expect(b.fake.texts()).toContain("analytic: 2AC #7 [xxx] Empirics prove");
+        expect(b.fake.texts()).toContain("block: AT: 2AC #7---2NC");
+    });
+});

@@ -27,6 +27,12 @@ a line is there twice to be seen, and it is safe to delete either one.
 - **A numbered line that was copied, or cut, and reworded before ebb saw it.** With
   nothing set to go after the number, "2AC #1" at the start of a line in the doc that
   ebb has never seen can be something you typed, so it stays in the cell with the rest.
+  So does what you wrote after the number of a line like that.
+
+### Alt+B does not put everything back
+
+- **A card, or a cell with its number taken off.** Pressing Alt+B twice on one of these
+  leaves it a plain cell that is counted. Undo puts it back as it was.
 
 ### Words or a line can be lost
 

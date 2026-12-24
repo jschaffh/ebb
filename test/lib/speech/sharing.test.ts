@@ -240,6 +240,18 @@ describe("a partner whose ebb is older", () => {
         expect(b.turn("room").is).toBe("mine");
     });
 
+    it("is known by what it does not say about numbers, once it is on the doc", () => {
+        const [host, guest] = [room.join("host"), room.join("guest", { guest: true })];
+        room.link("host", "guest");
+        host.ask("room");
+        guest.ask("room");
+        expect(host.hasOlder()).toBe(false);
+        host.heard("guest", { host: false, doc: "room" });
+        expect(host.hasOlder()).toBe(true);
+        host.heard("guest", { host: false, doc: null });
+        expect(host.hasOlder()).toBe(false);
+    });
+
     it("costs no timer while nothing is being synced", () => {
         const b = room.join("b", { guest: true });
         b.partners([{ id: "old", name: "old", editor: true }]);

@@ -14,9 +14,9 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
   Each page is a hat, each answer gets a heading, and your cells go under it, with
   the whole card for a line from a file. The first line of an answer opens with its
   number, in the format your flow has it: "2AC #1 [xxx] Signal, not intent". Over a
-  card the number has a line of its own. Reword, move or delete
-  a line on either side and the other follows. This needs a CardMirror that can
-  sync, and nothing is sent until you press the key.
+  card the number has a line of its own. Reword, move or delete a line on either side
+  and the other follows. This needs a CardMirror that can sync, and nothing is sent
+  until you press the key.
     - The top bar says "Synced with Speech 2NC". Press it, or the key again, to
       stop, change the speech, or bring the doc to the front. If CardMirror closes
       it says "Sync paused" and goes on when CardMirror is back.
@@ -91,8 +91,10 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
       and so are cells under one group bar. An answer says its number once, on
       its first cell.
 - **Your own block headers.** Alt+B makes a cell a block header, and pressing it
-  again makes it a plain one. What you type under it is part of the same answer, and
-  the two are dragged together. It is in the right-click menu too.
+  again makes it a plain one. What you type under it with Enter, line after line, is
+  part of the same answer, and so is a card you put there. They are all dragged
+  together. The down arrow goes on to the next answer, and Alt+/ takes a line out from
+  under the header. It is in the right-click menu too.
 - **Labels for extensions.** With automatic numbers on, an argument extended
   into the 1AR on offcase or the block on case can say which one it is, as
   "Extend 2AC #3:" in place of the arrow. Both are off until you turn them on,

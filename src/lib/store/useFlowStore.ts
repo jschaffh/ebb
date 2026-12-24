@@ -30,7 +30,7 @@ import {
 } from "@/lib/model/flow";
 import type { Scouting, Side } from "@/lib/model/types";
 import { DECISION_SPEECHES_DEFAULT } from "@/lib/rfd/decisionView";
-import type { HeadingStyle } from "@/lib/speech/speechLines";
+import type { HeadingStyle, NumberLineStyle } from "@/lib/speech/speechLines";
 import type { BlockName } from "@/lib/speech/whichSpeech";
 import { resolveThemeMode, type ThemeMode } from "@/lib/theme/mode";
 import { loadUpdateConfig, saveUpdateConfig } from "@/lib/update/settings";
@@ -159,6 +159,11 @@ export interface FlowState {
      */
     matchDroppedAnswers: boolean;
     /**
+     * With numbers drawn: whether a line typed after Enter under an answer has its
+     * number. Off, it has that of the argument it is beside.
+     */
+    enterKeepsNumber: boolean;
+    /**
      * On the cross-ex sheet, Enter walks a period's pair of columns in
      * speaking order: from the left column to the right one on the same row,
      * and from the right one to the left one a row down. Off, Enter moves down.
@@ -204,8 +209,12 @@ export interface FlowState {
     speechSync: SpeechSyncStart;
     /** What goes over an answer that was typed, in the speech doc. */
     speechHeadings: HeadingStyle;
+    /** The heading there where it is the debater's own, in the tokens `headingFrom` reads. */
+    speechHeadingText: string;
     /** What goes after an answer's number there. Empty puts nothing. */
     speechAfterNumber: string;
+    /** What an answer's number is in front of there. */
+    speechNumberLine: NumberLineStyle;
     /** What headings there call the negative block. */
     speechBlockName: BlockName;
     /** Master switch for shared editing; off leaves every route dead. */
@@ -316,6 +325,7 @@ export interface FlowActions {
     setLabelBlockExtensions(on: boolean): void;
     setExtensionMarker(template: string): void;
     setMatchDroppedAnswers(on: boolean): void;
+    setEnterKeepsNumber(on: boolean): void;
     setCxEnterAlternates(on: boolean): void;
     setScrollZoom(on: boolean): void;
     setAlignSpeeches(on: boolean): void;
@@ -328,7 +338,9 @@ export interface FlowActions {
     setCardmirrorPushEdits(on: boolean): void;
     setSpeechSync(start: SpeechSyncStart): void;
     setSpeechHeadings(style: HeadingStyle): void;
+    setSpeechHeadingText(template: string): void;
     setSpeechAfterNumber(text: string): void;
+    setSpeechNumberLine(style: NumberLineStyle): void;
     setSpeechBlockName(name: BlockName): void;
     setCollabEnabled(on: boolean): void;
     setCollabRelayEnabled(on: boolean): void;
@@ -462,6 +474,7 @@ interface DisplaySettings {
     labelBlockExtensions: boolean;
     extensionMarker: string;
     matchDroppedAnswers: boolean;
+    enterKeepsNumber: boolean;
     cxEnterAlternates: boolean;
     scrollZoom: boolean;
     alignSpeeches: boolean;
@@ -474,7 +487,9 @@ interface DisplaySettings {
     cardmirrorPushEdits: boolean;
     speechSync: SpeechSyncStart;
     speechHeadings: HeadingStyle;
+    speechHeadingText: string;
     speechAfterNumber: string;
+    speechNumberLine: NumberLineStyle;
     speechBlockName: BlockName;
     collabEnabled: boolean;
     collabRelayEnabled: boolean;
@@ -529,7 +544,11 @@ export function resolveSpeechSync(value: unknown): SpeechSyncStart {
 }
 
 export function resolveSpeechHeadings(value: unknown): HeadingStyle {
-    return value === "argument" || value === "none" ? value : "number";
+    return value === "argument" || value === "custom" || value === "none" ? value : "number";
+}
+
+export function resolveSpeechNumberLine(value: unknown): NumberLineStyle {
+    return value === "argument" || value === "none" ? value : "own";
 }
 
 export function resolveSpeechBlockName(value: unknown): BlockName {
@@ -560,6 +579,7 @@ function loadDisplaySettings(): DisplaySettings {
         labelBlockExtensions: false,
         extensionMarker: "",
         matchDroppedAnswers: false,
+        enterKeepsNumber: false,
         cxEnterAlternates: false,
         scrollZoom: true,
         alignSpeeches: false,
@@ -572,7 +592,9 @@ function loadDisplaySettings(): DisplaySettings {
         cardmirrorPushEdits: false,
         speechSync: "key",
         speechHeadings: "number",
+        speechHeadingText: "",
         speechAfterNumber: DEFAULT_AFTER_NUMBER,
+        speechNumberLine: "own",
         speechBlockName: "doc",
         theme: "system",
         collabEnabled: false,
@@ -610,6 +632,7 @@ function loadDisplaySettings(): DisplaySettings {
             labelBlockExtensions: bool(p.labelBlockExtensions, false),
             extensionMarker: typeof p.extensionMarker === "string" ? p.extensionMarker : "",
             matchDroppedAnswers: bool(p.matchDroppedAnswers, false),
+            enterKeepsNumber: bool(p.enterKeepsNumber, false),
             cxEnterAlternates: bool(p.cxEnterAlternates, false),
             scrollZoom: bool(p.scrollZoom, true),
             alignSpeeches: bool(p.alignSpeeches, false),
@@ -622,6 +645,8 @@ function loadDisplaySettings(): DisplaySettings {
             cardmirrorPushEdits: bool(p.cardmirrorPushEdits, false),
             speechSync: resolveSpeechSync(p.speechSync),
             speechHeadings: resolveSpeechHeadings(p.speechHeadings),
+            speechHeadingText: typeof p.speechHeadingText === "string" ? p.speechHeadingText : "",
+            speechNumberLine: resolveSpeechNumberLine(p.speechNumberLine),
             speechAfterNumber:
                 typeof p.speechAfterNumber === "string"
                     ? p.speechAfterNumber
@@ -674,6 +699,7 @@ function displaySettingsOf(s: FlowState): DisplaySettings {
         labelBlockExtensions: s.labelBlockExtensions,
         extensionMarker: s.extensionMarker,
         matchDroppedAnswers: s.matchDroppedAnswers,
+        enterKeepsNumber: s.enterKeepsNumber,
         cxEnterAlternates: s.cxEnterAlternates,
         scrollZoom: s.scrollZoom,
         alignSpeeches: s.alignSpeeches,
@@ -686,7 +712,9 @@ function displaySettingsOf(s: FlowState): DisplaySettings {
         cardmirrorPushEdits: s.cardmirrorPushEdits,
         speechSync: s.speechSync,
         speechHeadings: s.speechHeadings,
+        speechHeadingText: s.speechHeadingText,
         speechAfterNumber: s.speechAfterNumber,
+        speechNumberLine: s.speechNumberLine,
         speechBlockName: s.speechBlockName,
         theme: s.theme,
         collabEnabled: s.collabEnabled,
@@ -798,6 +826,7 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
     labelBlockExtensions: initialDisplaySettings.labelBlockExtensions,
     extensionMarker: initialDisplaySettings.extensionMarker,
     matchDroppedAnswers: initialDisplaySettings.matchDroppedAnswers,
+    enterKeepsNumber: initialDisplaySettings.enterKeepsNumber,
     cxEnterAlternates: initialDisplaySettings.cxEnterAlternates,
     scrollZoom: initialDisplaySettings.scrollZoom,
     alignSpeeches: initialDisplaySettings.alignSpeeches,
@@ -810,7 +839,9 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
     cardmirrorPushEdits: initialDisplaySettings.cardmirrorPushEdits,
     speechSync: initialDisplaySettings.speechSync,
     speechHeadings: initialDisplaySettings.speechHeadings,
+    speechHeadingText: initialDisplaySettings.speechHeadingText,
     speechAfterNumber: initialDisplaySettings.speechAfterNumber,
+    speechNumberLine: initialDisplaySettings.speechNumberLine,
     speechBlockName: initialDisplaySettings.speechBlockName,
     collabEnabled: initialDisplaySettings.collabEnabled,
     collabRelayEnabled: initialDisplaySettings.collabRelayEnabled,
@@ -1169,6 +1200,8 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
 
     setMatchDroppedAnswers: (on) => persistDisplay(set, get, { matchDroppedAnswers: on }),
 
+    setEnterKeepsNumber: (on) => persistDisplay(set, get, { enterKeepsNumber: on }),
+
     setCxEnterAlternates: (on) => persistDisplay(set, get, { cxEnterAlternates: on }),
 
     setScrollZoom: (on) => persistDisplay(set, get, { scrollZoom: on }),
@@ -1192,7 +1225,11 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
 
     setSpeechHeadings: (style) => persistDisplay(set, get, { speechHeadings: style }),
 
+    setSpeechHeadingText: (text) => persistDisplay(set, get, { speechHeadingText: text }),
+
     setSpeechAfterNumber: (text) => persistDisplay(set, get, { speechAfterNumber: text }),
+
+    setSpeechNumberLine: (style) => persistDisplay(set, get, { speechNumberLine: style }),
 
     setSpeechBlockName: (name) => persistDisplay(set, get, { speechBlockName: name }),
 

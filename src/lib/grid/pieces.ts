@@ -254,11 +254,14 @@ function spotOn(
 
 /**
  * Whether a new argument starts on this row. The rest of a block does not start
- * one, and neither does the rest of a group.
+ * one, and neither does the rest of a group, or a cell that is part of the one above.
  */
 export function startsArgument(grid: CellGrid, row: number, col: GridCol): boolean {
     if (isBlank(grid, row, col)) return false;
     if (blockAcross(grid, row, col) !== null) return false;
+    if (readMarks(grid, row, col).num === "=") {
+        for (let above = row - 1; above >= 0; above--) if (!isBlank(grid, above, col)) return false;
+    }
     return !(row > 0 && readMarks(grid, row, col).group && readMarks(grid, row - 1, col).group);
 }
 
@@ -288,13 +291,15 @@ function roomAt(
 
 /**
  * The rows to move to put the piece down at `spot`. `asks` is the column of the
- * speech that `spot.col` answers, or null where it answers none.
+ * speech that `spot.col` answers, or null where it answers none. `isAnswered` says
+ * whether the answers beside a column are numbered by it.
  */
 export function planDrop(
     held: Held,
     to: SheetGrid,
     spot: Spot,
     asks: GridCol | null,
+    isAnswered: (col: GridCol) => boolean = () => false,
 ): CarriedRow[] {
     const { from, piece } = held;
     const grid = lifted(held, to);
@@ -333,8 +338,8 @@ export function planDrop(
             if (name) now.block = name;
             if (i === 0) {
                 // Beside an argument it answers that one, and is no longer more
-                // of the answer that was above it.
-                if (!spot.under && now.num === "=") delete now.num;
+                // of the answer that was above it. A subpoint is one wherever it is.
+                if (!spot.under && now.num === "=" && !isAnswered(cols[j])) delete now.num;
                 // A blank answer already says what it answers. What fills it
                 // does too, and a link decides the number.
                 const waiting = room > 0 ? readMarks(grid, spot.row, cols[j]) : {};

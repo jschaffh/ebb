@@ -148,13 +148,13 @@ describe("dragging a numbered block", () => {
         act(() => grid.hot.selectCell(0, BLOCK));
         grid.run("cell.numberArg");
         act(() => grid.hot.setDataAtCell(1, BLOCK, "And empirics"));
-        expect(grid.labels(BLOCK, 5)).toEqual(["2AC #1.", null, null, null, "2AC #4."]);
+        expect(grid.labels(BLOCK, 4)).toEqual(["2AC #1.", null, null, "2AC #4."]);
 
         grid.drag([1, BLOCK], [2, BLOCK]);
-        expect(grid.labels(BLOCK, 5)).toEqual(["2AC #1.", null, "2AC #3.", null, "2AC #4."]);
+        expect(grid.labels(BLOCK, 4)).toEqual(["2AC #1.", null, "2AC #3.", "2AC #4."]);
 
         grid.run("edit.undo");
-        expect(grid.labels(BLOCK, 5)).toEqual(["2AC #1.", null, null, null, "2AC #4."]);
+        expect(grid.labels(BLOCK, 4)).toEqual(["2AC #1.", null, null, "2AC #4."]);
         expect(grid.marks(1, BLOCK)).toEqual({ num: "=" });
     });
 

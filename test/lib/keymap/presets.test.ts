@@ -93,6 +93,7 @@ it("binds the labels to Alt", () => {
         "Alt+i": "format.toggleImpact",
         "Alt+d": "format.toggleDropped",
         "Alt+a": "format.toggleAnalytic",
+        "Alt+b": "format.toggleHeader",
         "Alt+r": "cell.answer",
         "Alt+x": "format.clearLabels",
     });

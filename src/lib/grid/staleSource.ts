@@ -27,6 +27,7 @@ import {
     type UndoGrid,
 } from "./metaUndo";
 import { rebaseRuns } from "./textRuns";
+import type { RowMarks } from "./typedUnder";
 
 /**
  * The `setDataAtCell` change source every structured write names itself with.
@@ -108,7 +109,8 @@ function withFittedRuns(
  * with the undo action the write just pushed. Returns the cells it changed.
  *
  * `edited` answers for the cell an editor is closing onto: the formatting made
- * in the editor, which the cell's own marks have not heard of.
+ * in the editor, which the cell's own marks have not heard of. `joining` answers
+ * for one that was blank, with the marks to add in its column now it is not.
  *
  * An emptied cell loses what described its text. A direct edit keeps the
  * decorations that style a cell; a cut moves only text, so its source
@@ -135,9 +137,11 @@ export function fitMarks(
     {
         cut = false,
         edited = () => null,
+        joining = () => [],
     }: {
         cut?: boolean;
         edited?: (cell: { row: number; col: number }, text: string) => Format | null;
+        joining?: (cell: { row: number; col: number }) => readonly RowMarks[];
     } = {},
 ): [row: number, col: number][] {
     const hits: (MarkChange & { col: GridCol })[] = [];
@@ -151,6 +155,17 @@ export function fitMarks(
         const fitted = withFittedRuns(left, asText(oldValue), text, edited({ row, col }, text));
         if (sameMarks(marks, fitted)) continue;
         hits.push({ row, col: gridCol(col), before: marks, after: fitted });
+    }
+    for (const [row, prop, oldValue, newValue] of changes) {
+        const col = Number(prop);
+        if (!Number.isInteger(col) || !isEmpty(oldValue) || isEmpty(newValue)) continue;
+        for (const [at, marks] of joining({ row, col })) {
+            const hit = hits.find((one) => one.row === at && one.col === col);
+            const before = hit?.before ?? readMarks(grid, at, gridCol(col));
+            const after = { ...(hit?.after ?? before), ...marks };
+            if (hit) hit.after = after;
+            else hits.push({ row: at, col: gridCol(col), before, after });
+        }
     }
     if (hits.length === 0) return [];
 

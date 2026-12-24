@@ -16,6 +16,7 @@ import type { PlannedCell } from "@/lib/bridge/flowPlan";
 import { findRow, nameRow, type RowRef } from "@/lib/collab/rowRef";
 import { focusedSheetId, useFlowStore } from "@/lib/store/useFlowStore";
 
+import { argumentColumn, type SheetCells } from "./answerNumbers";
 import type { Carry } from "./carry";
 import { fromMemoryCol, gridCol, toMemoryCol, type GridCol, type ModelCol } from "./colSpace";
 import { dropPiece, OFF_FLOW, settle, sheetInMemory, type Shelf } from "./dropPiece";
@@ -34,6 +35,9 @@ import {
     type Spot,
 } from "./pieces";
 import { sheetGrid } from "./sheetGrid";
+
+/** A sheet's columns are what is asked about, and not what is in them. */
+const NO_CELLS: SheetCells = { rows: 0, text: () => "", marks: () => ({}) };
 
 interface InHand {
     /** The sheet it came from, or `OFF_FLOW` with the lines themselves in `shelf`. */
@@ -180,6 +184,14 @@ export function asksOf(sheetId: string, col: GridCol): GridCol | null {
     return asks === null ? null : gridCol(asks);
 }
 
+/** Whether a column on this sheet is what the answers beside it are numbered by. */
+function isAnswered(sheetId: string, col: GridCol): boolean {
+    const state = useFlowStore.getState();
+    const sheet = state.round?.sheets.find((s) => s.id === sheetId);
+    const found = state.round && sheet && argumentColumn(state.round, sheet, NO_CELLS, state);
+    return found?.col === col;
+}
+
 /** The same speech on another sheet, which can start later in the round. */
 function sameSpeech(from: string, col: GridCol, to: string): GridCol {
     const id = speechesOn(from)[col]?.id;
@@ -288,7 +300,10 @@ export function putDown(pane: Handsontable, stay = false): Carry | null {
         return null;
     }
     const { sheetId: from, shelf } = hand;
-    const rows = planDrop(held, to, aim.spot, asksOf(aim.sheetId, aim.spot.col));
+    const { sheetId: onto } = aim;
+    const rows = planDrop(held, to, aim.spot, asksOf(onto, aim.spot.col), (col) =>
+        isAnswered(onto, col),
+    );
     hand = null;
     const { under } = aim.spot;
     return dropPiece(pane, { from, to: aim.sheetId, rows }, { under, shelf, stay });

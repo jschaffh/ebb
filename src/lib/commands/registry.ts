@@ -30,6 +30,7 @@ export type CommandId =
     | "format.toggleImpact"
     | "format.toggleDropped"
     | "format.toggleAnalytic"
+    | "format.toggleHeader"
     | "format.clearLabels"
     | "row.insertAbove"
     | "row.insertBelow"
@@ -164,6 +165,11 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
         label: "Toggle analytic",
         keywords: "label anl",
     },
+    "format.toggleHeader": {
+        id: "format.toggleHeader",
+        label: "Toggle block header",
+        keywords: "heading title block at own blk",
+    },
     "format.clearLabels": {
         id: "format.clearLabels",
         label: "Clear all labels",
@@ -222,8 +228,8 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
     },
     "number.same": {
         id: "number.same",
-        label: "Join the answer above",
-        keywords: "same number part group",
+        label: "Same number as above",
+        keywords: "join answer argument part group subpoint count",
     },
     "number.none": {
         id: "number.none",
@@ -383,6 +389,7 @@ export const EDITS_ROUND: Record<CommandId, boolean> = {
     "format.toggleImpact": true,
     "format.toggleDropped": true,
     "format.toggleAnalytic": true,
+    "format.toggleHeader": true,
     "format.clearLabels": true,
     "row.insertAbove": true,
     "row.insertBelow": true,
@@ -499,6 +506,7 @@ export const GRID_SCOPED: Record<CommandId, boolean> = {
     "format.toggleImpact": true,
     "format.toggleDropped": true,
     "format.toggleAnalytic": true,
+    "format.toggleHeader": true,
     "format.clearLabels": true,
     "row.insertAbove": true,
     "row.insertBelow": true,

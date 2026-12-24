@@ -82,6 +82,7 @@ const GROUPS: { label: string; rows: { commandId: CommandId }[] }[] = [
             { commandId: "format.toggleImpact" as CommandId },
             { commandId: "format.toggleDropped" as CommandId },
             { commandId: "format.toggleAnalytic" as CommandId },
+            { commandId: "format.toggleHeader" as CommandId },
             { commandId: "cell.answer" as CommandId },
             { commandId: "format.clearLabels" as CommandId },
         ],

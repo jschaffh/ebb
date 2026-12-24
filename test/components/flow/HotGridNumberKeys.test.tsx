@@ -70,9 +70,9 @@ describe("the number keys", () => {
         expect(grid.hot.getDataAtCell(3, BLOCK)).toBe("d");
     });
 
-    it("does nothing in a column with no numbers", async () => {
+    it("does nothing in a column that no number is for", async () => {
         const grid = await page();
-        for (const col of [OFF.NC1, AC2, OFF.AR1]) {
+        for (const col of [OFF.NC1, OFF.AR1]) {
             grid.hot.selectCell(0, col);
             for (const id of NUMBER_COMMANDS) grid.run(id);
         }
@@ -159,6 +159,145 @@ describe("pressing a number key", () => {
     });
 });
 
+describe("subpoints of an argument", () => {
+    it("share its number, in one step on both screens", async () => {
+        const grid = await page();
+        grid.hot.selectCell(1, AC2, 2, AC2);
+
+        grid.run("number.same");
+
+        expect(grid.labels(AC2, 4)).toEqual([null, "-", "-", null]);
+        expect(grid.labels(BLOCK, 4)).toEqual(["1", "1", "1", "2"]);
+        expect(grid.partner().meta).toEqual(grid.saved().meta);
+
+        grid.run("edit.undo");
+        expect(grid.labels(BLOCK, 4)).toEqual(["1", "2", "3", "4"]);
+        expect(grid.partner().meta).toEqual({});
+
+        grid.run("edit.redo");
+        grid.hot.selectCell(1, AC2, 2, AC2);
+        grid.run("number.same");
+        expect(grid.labels(BLOCK, 4)).toEqual(["1", "2", "3", "4"]);
+        expect(grid.saved().meta).toEqual({});
+    });
+
+    it("take the numbers set by hand on the answers with them", async () => {
+        const grid = await page({ [`3,${BLOCK}`]: { num: "4" } });
+        grid.hot.selectCell(1, AC2, 2, AC2);
+        grid.run("number.same");
+        expect(grid.labels(BLOCK, 4)).toEqual(["1", "1", "1", "2"]);
+        grid.run("edit.undo");
+        expect(grid.labels(BLOCK, 4)).toEqual(["1", "2", "3", "4"]);
+        expect(grid.partner().meta).toEqual(grid.saved().meta);
+    });
+
+    it("can be left out of the count, as an overview is", async () => {
+        const grid = await page();
+        grid.hot.selectCell(0, AC2);
+        grid.run("number.none");
+        expect(grid.labels(BLOCK, 4)).toEqual([null, "1", "2", "3"]);
+        grid.run("number.none");
+        expect(grid.saved().meta).toEqual({});
+    });
+
+    it("are not made of the first argument, or of one with a number they typed", async () => {
+        const grid = await mountPage("offcase", {
+            [AC2]: ["2AC #1 w", "2AC #2 x"],
+            [BLOCK]: ["a", "b"],
+        });
+        grid.hot.selectCell(0, AC2, 1, AC2);
+        grid.run("number.same");
+        expect(grid.saved().meta).toEqual({});
+    });
+
+    it("can be added one under another while flowing them", async () => {
+        const grid = await mountPage("offcase", { [AC2]: ["w"], [BLOCK]: ["a", "b", "c"] });
+        grid.hot.selectCell(0, AC2);
+        grid.run("cell.numberArg");
+        // The cell there is used, and nothing is on it until it says something.
+        expect(grid.hot.getSelectedLast()).toEqual([1, AC2, 1, AC2]);
+        expect(grid.saved().meta).toEqual({});
+        act(() => grid.hot.setDataAtCell(1, AC2, "subpoint", "edit"));
+        act(() => grid.hot.setDataAtCell(2, AC2, "x", "edit"));
+
+        expect(grid.labels(AC2, 3)).toEqual([null, "-", null]);
+        expect(grid.labels(BLOCK, 3)).toEqual(["1", "1", "2"]);
+    });
+});
+
+describe("going down from an answer", () => {
+    /** Types into the cell the cursor is on and presses a key to leave it. */
+    const type = (grid: Awaited<ReturnType<typeof page>>, text: string, key = "Enter") => {
+        act(() => grid.hot.getActiveEditor()!.beginEditing());
+        act(() => grid.hot.getActiveEditor()!.setValue(text));
+        grid.press({ key, code: key });
+    };
+    const blank = () =>
+        mountPage("offcase", { [AC2]: ["w", "x", "y", "z"], [BLOCK]: [null, null, null, null] });
+
+    it("goes on to the next number with Enter until the setting says otherwise", async () => {
+        const grid = await blank();
+        grid.hot.selectCell(0, BLOCK);
+        type(grid, "one");
+        type(grid, "two");
+        expect(grid.labels(BLOCK, 2)).toEqual(["1", "2"]);
+        expect(grid.saved().meta).toEqual({});
+    });
+
+    it("stays on the number with Enter, and goes on from there without it", async () => {
+        useFlowStore.setState({ enterKeepsNumber: true });
+        const grid = await blank();
+        grid.hot.selectCell(0, BLOCK);
+
+        type(grid, "one");
+        type(grid, "more of one");
+        expect(grid.hot.getSelectedLast()).toEqual([2, BLOCK, 2, BLOCK]);
+        // Moving off the cell and back is not coming down to it.
+        grid.hot.selectCell(1, BLOCK);
+        grid.hot.selectCell(2, BLOCK);
+        type(grid, "two");
+
+        expect(grid.labels(BLOCK, 3)).toEqual(["1", null, "2"]);
+        expect(grid.saved().meta).toEqual({ [`1,${BLOCK}`]: { num: "=" } });
+        expect(grid.partner().meta).toEqual(grid.saved().meta);
+
+        // The words and the number go in one step.
+        grid.run("edit.undo");
+        grid.run("edit.undo");
+        expect(grid.saved().meta).toEqual({});
+        expect(grid.hot.getDataAtCell(1, BLOCK)).toBeFalsy();
+        grid.run("edit.redo");
+        expect(grid.marks(1, BLOCK)).toEqual({ num: "=" });
+        expect(grid.partner().meta).toEqual(grid.saved().meta);
+        useFlowStore.setState({ enterKeepsNumber: false });
+    });
+
+    it("leaves the answers further down with the numbers they have", async () => {
+        useFlowStore.setState({ enterKeepsNumber: true });
+        const grid = await mountPage("offcase", {
+            [AC2]: ["w", "x", "y", "z"],
+            [BLOCK]: [null, null, "c", "d"],
+        });
+        grid.hot.selectCell(0, BLOCK);
+        type(grid, "one");
+        type(grid, "more of one");
+
+        expect(grid.labels(BLOCK, 4)).toEqual(["1", null, "3", "4"]);
+        useFlowStore.setState({ enterKeepsNumber: false });
+    });
+
+    it("says nothing about a cell that had words already", async () => {
+        useFlowStore.setState({ enterKeepsNumber: true });
+        const grid = await page();
+        grid.hot.selectCell(0, BLOCK);
+        type(grid, "one");
+        type(grid, "reworded");
+
+        expect(grid.labels(BLOCK, 4)).toEqual(["1", "2", "3", "4"]);
+        useFlowStore.setState({ enterKeepsNumber: false });
+    });
+});
+
 describe("the argument number key with numbers drawn", () => {
     it("adds a cell below that belongs to the same answer", async () => {
         const grid = await page();
@@ -174,6 +313,33 @@ describe("the argument number key with numbers drawn", () => {
         expect(grid.labels(BLOCK, 5)).toEqual(["1", "2", null, "3", "4"]);
         expect(grid.partner().meta).toEqual(grid.saved().meta);
         expect(grid.partner().data.map((row) => row[BLOCK])).toEqual(["a", "b", "more", "c", "d"]);
+    });
+
+    it("uses the blank cell there is, so the answers below stay beside theirs", async () => {
+        const grid = await mountPage("offcase", {
+            [AC2]: ["w", "x", "y", "z"],
+            [BLOCK]: ["a", null, "c", "d"],
+        });
+        grid.hot.selectCell(0, BLOCK);
+        grid.run("cell.numberArg");
+        act(() => grid.hot.setDataAtCell(1, BLOCK, "more of a", "edit"));
+
+        expect(grid.hot.getDataAtCol(BLOCK).slice(0, 4)).toEqual(["a", "more of a", "c", "d"]);
+        expect(grid.labels(BLOCK, 4)).toEqual(["1", null, "3", "4"]);
+        expect(grid.partner().meta).toEqual(grid.saved().meta);
+
+        grid.run("edit.undo");
+        expect(grid.labels(BLOCK, 4)).toEqual(["1", null, "3", "4"]);
+        expect(grid.saved().meta).toEqual({});
+    });
+
+    it("leaves nothing on a cell that was gone down to and left", async () => {
+        const grid = await mountPage("offcase", { [AC2]: ["w", "x"], [BLOCK]: ["a", null] });
+        grid.hot.selectCell(0, BLOCK);
+        grid.run("cell.numberArg");
+        grid.hot.selectCell(0, BLOCK);
+        act(() => grid.hot.setDataAtCell(1, BLOCK, "b", "edit"));
+        expect(grid.labels(BLOCK, 2)).toEqual(["1", "2"]);
     });
 
     it("is one undo step", async () => {
@@ -200,12 +366,12 @@ describe("the argument number key with numbers drawn", () => {
     });
 
     it("still adds a cell in a column with no numbers, and marks nothing", async () => {
-        const grid = await page();
-        grid.hot.selectCell(0, AC2);
+        const grid = await mountPage("offcase", { [OFF.NC1]: ["w", "x", "y", "z"] });
+        grid.hot.selectCell(0, OFF.NC1);
 
         grid.run("cell.numberArg");
 
-        expect(grid.hot.getDataAtCol(AC2).slice(0, 5)).toEqual(["w", "", "x", "y", "z"]);
+        expect(grid.hot.getDataAtCol(OFF.NC1).slice(0, 5)).toEqual(["w", "", "x", "y", "z"]);
         expect(grid.saved().meta).toEqual({});
     });
 });

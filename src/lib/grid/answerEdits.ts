@@ -4,7 +4,7 @@
  * and says what goes there. None of them touches the grid.
  */
 
-import { spanText, type AnswerColumn } from "./answerNumbers";
+import { argumentsBeside, spanText, type AnswerColumn, type ArgumentColumn } from "./answerNumbers";
 
 /** What is set by hand on a row. Undefined leaves the number to the count. */
 export type NumberEdit = [row: number, num: string | undefined];
@@ -65,6 +65,65 @@ export function joinAbove(column: AnswerColumn, rows: readonly number[]): Number
     const picked = selectedHeads(column, rows).filter((row) => filledAbove(column, row) >= 0);
     const joined = picked.length > 0 && column.set[picked[0]] === "=";
     return picked.map((row) => [row, joined ? undefined : "="]);
+}
+
+/** The first cells of the selected arguments that a key can say something about. */
+const selectedArguments = ({ filled, heads, typed }: ArgumentColumn, rows: readonly number[]) =>
+    [...new Set(rows.filter((row) => filled[row]).map((row) => heads[row]))].filter(
+        (row) => !typed[row],
+    );
+
+/** Makes the selected arguments part of the one above them, or arguments of their own again. */
+export function joinArguments(column: ArgumentColumn, rows: readonly number[]): NumberEdit[] {
+    const first = column.filled.indexOf(true);
+    const picked = selectedArguments(column, rows).filter((row) => row !== first);
+    const apart = picked.length > 0 && column.joined[picked[0]];
+    return picked.map((row) => [row, apart ? undefined : "="]);
+}
+
+/** Leaves the selected arguments out of the count, or counts them again. */
+export function clearArguments(column: ArgumentColumn, rows: readonly number[]): NumberEdit[] {
+    const picked = selectedArguments(column, rows);
+    const off = column.none[picked[0]];
+    return picked.map((row) => [row, off ? undefined : "-"]);
+}
+
+/**
+ * The numbers set by hand on the answers, once the arguments they name are counted
+ * another way. Each goes on naming the argument it did.
+ */
+export function followArguments(
+    { filled, heads, set }: AnswerColumn,
+    was: readonly (number | null)[],
+    now: readonly (number | null)[],
+): NumberEdit[] {
+    // An argument that is a subpoint now goes by the number of the one it is part of.
+    const beside = argumentsBeside(now);
+    const next = (n: number): number => {
+        const row = was.indexOf(n);
+        return row === -1 ? n : (beside[row] ?? n);
+    };
+    return filled.flatMap((full, row): NumberEdit[] => {
+        const [from, to = from] = (set[row] ?? "").split("-").map(Number);
+        if (!full || heads[row] !== row || !from || !to) return [];
+        const num = spanText({ from: next(from), to: Math.max(next(from), next(to)) });
+        return num === set[row] ? [] : [[row, num]];
+    });
+}
+
+/**
+ * What keeps the answers under `row` at the numbers they have in `before`, now that
+ * `after` counts the cell there as more of the answer above it.
+ */
+export function holdBelow(before: AnswerColumn, after: AnswerColumn, row: number): NumberEdit[] {
+    for (let below = row + 1; below < after.filled.length; below++) {
+        if (!after.filled[below] || after.apart[below] || after.set[below] === "=") continue;
+        const [was, now] = [before.numbers[below], after.numbers[below]];
+        const isSame = JSON.stringify(was) === JSON.stringify(now);
+        // What is set by hand stays, and what is counted follows the first one put right.
+        return !isSame && was && was !== "none" ? [[below, spanText(was)]] : [];
+    }
+    return [];
 }
 
 /**

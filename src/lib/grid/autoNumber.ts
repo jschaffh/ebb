@@ -36,7 +36,11 @@ export function autoNumbers({ theirs, mine, set }: NumberInput): AnswerNumber[] 
             const from = Number(span[1]);
             const to = Number(span[2] ?? span[1]);
             if (last < 0) shift = to - count;
-            else if (n < from || n > to) shift += from - n;
+            else if (n < from || n > to) {
+                shift += from - n;
+                // What it goes past was passed over on purpose.
+                owed = Math.max(0, owed - Math.max(0, from - n));
+            }
             cur = { from, to };
         } else if (how === "=" && cur) {
             if (n > cur.to) {

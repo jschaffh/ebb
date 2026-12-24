@@ -443,6 +443,7 @@ html[data-flow-bold] .print-flow td {
 .flow-labels {
     font-weight: normal;
 }
+.flow-label-joined,
 .flow-label-dropped,
 .flow-label-reply {
     color: #6b7280;
@@ -458,6 +459,7 @@ html[data-flow-bold] .print-flow td {
 .flow-label-extension {
     font-weight: 600;
 }
+.decision-flow .flow-label-joined,
 .decision-flow .flow-label-dropped,
 .decision-flow .flow-label-reply {
     color: var(--muted-foreground);

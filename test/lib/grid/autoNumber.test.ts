@@ -35,6 +35,7 @@ describe("autoNumbers", () => {
         [". . . .", "x x x .", "", "1 2 3 ."],
         [". . . .", "x x x x", "r2 =", "1 1 2 3"],
         ["1 3 4", "x x x", "", "1 3 4"],
+        ["1 2 3 4 .", "x x x x x", "r2 = r3 3", "1 1 3 4 4"],
     ])("their %s, mine %s, set by hand '%s', gives %s", (theirs, mine, set, result) => {
         const filled = words(mine).map((w) => w === "x");
         const numbers = autoNumbers({

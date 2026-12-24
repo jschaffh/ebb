@@ -157,6 +157,7 @@ pub fn build<R: Runtime>(
         .item(&cmd("format.toggleImpact", "Impact", "")?)
         .item(&cmd("format.toggleDropped", "Dropped", "")?)
         .item(&cmd("format.toggleAnalytic", "Analytic", "")?)
+        .item(&cmd("format.toggleHeader", "Block Header", "")?)
         .item(&cmd("format.clearLabels", "Clear All Labels", "")?)
         .separator()
         .item(&cmd("row.insertAbove", "Insert Row", "CmdOrCtrl+Shift+O")?)

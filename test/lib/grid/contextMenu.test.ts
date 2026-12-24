@@ -3,15 +3,20 @@ import Handsontable from "handsontable/base";
 import { registerAllModules } from "handsontable/registry";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { runExtend, executeCommand, hasNumber, syncedSource } = vi.hoisted(() => ({
-    runExtend: vi.fn(),
-    executeCommand: vi.fn(),
-    hasNumber: vi.fn(() => false),
-    syncedSource: vi.fn((): string | null => null),
-}));
+const { runExtend, executeCommand, hasNumber, syncedSource, joinable, isOnHeader } = vi.hoisted(
+    () => ({
+        runExtend: vi.fn(),
+        executeCommand: vi.fn(),
+        hasNumber: vi.fn(() => false),
+        syncedSource: vi.fn((): string | null => null),
+        joinable: vi.fn((): { is: "answer" | "argument"; joined: boolean } | null => null),
+        isOnHeader: vi.fn(() => false),
+    }),
+);
 
 vi.mock("@/lib/commands/commands", () => ({ runExtend, executeCommand }));
 vi.mock("@/lib/commands/speechCommands", () => ({ hasNumber }));
+vi.mock("@/lib/commands/numberCommands", () => ({ joinable, isOnHeader }));
 vi.mock("@/lib/speech/speechSession", () => ({ syncedSource, isSynced: () => false }));
 
 import { FLOW_CONTEXT_MENU } from "@/lib/grid/contextMenu";
@@ -44,6 +49,8 @@ describe("flow context menu", () => {
         executeCommand.mockReset();
         hasNumber.mockReturnValue(false);
         syncedSource.mockReturnValue(null);
+        joinable.mockReturnValue(null);
+        isOnHeader.mockReturnValue(false);
 
         invoked.mockReset();
         invoked.mockResolvedValue({ ok: true });
@@ -70,6 +77,7 @@ describe("flow context menu", () => {
     /** The item labels the menu actually renders, after hidden items are dropped. */
     function openOver(row: number, col: number): string[] {
         const plugin = hot.getPlugin("contextMenu");
+        plugin.close();
         hot.selectCell(row, col);
         plugin.open({ top: 0, left: 0 });
         return Array.from(
@@ -85,7 +93,7 @@ describe("flow context menu", () => {
     it("leaves the jump and its separator out on a cell typed here", () => {
         const items = openOver(1, 1);
         expect(items).not.toContain("Jump to source");
-        expect(items.at(-1)).toBe("Extend to next speech");
+        expect(items.at(-1)).toBe("Make this a block header");
     });
 
     it("leaves the jump out on a line from a file, which no document has yet", () => {
@@ -128,6 +136,27 @@ describe("flow context menu", () => {
     ])("leaves the text after a number out %s", (_, set) => {
         set();
         expect(openOver(0, 0)).not.toContain("Change the text after this number");
+    });
+
+    it.each([
+        ["answer", false, "Same number as above"],
+        ["answer", true, "Give it a number of its own"],
+        ["argument", false, "Part of the argument above"],
+        ["argument", true, "Count as its own argument"],
+    ] as const)("offers to join an %s (joined: %s) as '%s'", (is, joined, name) => {
+        expect(openOver(0, 0)).not.toContain(name);
+        joinable.mockReturnValue({ is, joined });
+        expect(openOver(0, 0)).toContain(name);
+        hot.getPlugin("contextMenu").executeCommand("same_number");
+        expect(executeCommand).toHaveBeenCalledWith("number.same");
+    });
+
+    it("offers a header where there is none, and to take one off", () => {
+        expect(openOver(0, 0)).toContain("Make this a block header");
+        isOnHeader.mockReturnValue(true);
+        expect(openOver(0, 0)).toContain("Not a block header");
+        hot.getPlugin("contextMenu").executeCommand("block_header");
+        expect(executeCommand).toHaveBeenCalledWith("format.toggleHeader");
     });
 
     it("offers Extend for the selected flow cell", () => {

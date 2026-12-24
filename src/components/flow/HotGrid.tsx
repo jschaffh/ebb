@@ -28,6 +28,7 @@ import { rowOfIdentity, type CellRef } from "@/lib/collab/selection";
 import { openSpanOps, replaceSpanOps } from "@/lib/collab/spanOps";
 import { executeCommand } from "@/lib/commands/commands";
 import { recordMarks } from "@/lib/commands/markCommands";
+import { stayOnNumber } from "@/lib/commands/numberCommands";
 import { gridCells, sheetNumbers, type SheetNumbers } from "@/lib/grid/answerNumbers";
 import { formatOf, runClassName } from "@/lib/grid/cellFormat";
 import { marksOf, readMarks, writeMarks } from "@/lib/grid/cellMarks";
@@ -120,6 +121,7 @@ import {
 import { onRemoteApply, type RemoteApplyHandler } from "@/lib/grid/remoteBridge";
 import { fitMarks, PIECE_WRITE, REMOTE_WRITE, type GridChange } from "@/lib/grid/staleSource";
 import { textPieces, trimRuns, type TextRun } from "@/lib/grid/textRuns";
+import { leaveWaiting, typedUnder, waitingMarks, type RowMarks } from "@/lib/grid/typedUnder";
 import {
     amendSteps,
     atHome,
@@ -1016,7 +1018,9 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         const { splitSheetId, focusedPane, focusPane } = useFlowStore.getState();
         if (splitSheetId != null && focusedPane !== pane) focusPane(pane);
         const sid = currentSheetIdRef.current;
-        const cell = hotRef.current?.hotInstance?.getSelectedRangeLast()?.highlight;
+        const hot = hotRef.current?.hotInstance;
+        const cell = hot?.getSelectedRangeLast()?.highlight;
+        if (hot) leaveWaiting(hot, cell?.row ?? null, cell?.col ?? null);
         if (sid && cell && cell.row != null && cell.col != null) {
             // A cursor inside the pad is on no cell of this sheet, so the
             // partner hears nothing rather than hearing the first column.
@@ -1236,6 +1240,21 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         if (hot && source === "edit" && hot.getActiveEditor()?.isOpened()) saveEdit(hot);
     }, []);
 
+    /** What a line typed where there was none is part of, and what that does to its column. */
+    const joinTyped = useCallback(
+        (hot: Handsontable, { row, col }: { row: number; col: number }): RowMarks[] => {
+            const state = useFlowStore.getState();
+            const sheet = state.round?.sheets.find((s) => s.id === currentSheetIdRef.current);
+            const lead = loadedSpacersRef.current;
+            const at = toModelCol(gridCol(col), lead);
+            if (!state.round || !sheet || at === null) return [];
+            const joins = waitingMarks(hot, row, col);
+            const cells = gridCells(hot, lead);
+            return typedUnder(state.round, sheet, cells, state, { row, col: at, joins });
+        },
+        [],
+    );
+
     // changes is null on loadData/updateSettings passes; snapshotting those
     // loops setState -> render -> afterChange forever.
     //
@@ -1261,6 +1280,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     ? fitMarks(hot, changes as GridChange[], {
                           cut,
                           edited: (cell, text) => editedFormat(hot, cell, text),
+                          joining: (cell) => (cut ? [] : joinTyped(hot, cell)),
                       })
                     : [];
             if (refitted.length > 0) hot!.render();
@@ -1296,7 +1316,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             snapshot();
             publishWordCount();
         },
-        [snapshot, publishWordCount],
+        [snapshot, publishWordCount, joinTyped],
     );
 
     // A deleted row put back by undo. Handsontable opens the row, lays its marks
@@ -1812,6 +1832,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     const enterMoves = useCallback((e: KeyboardEvent) => {
         const hot = hotRef.current?.hotInstance;
         const down = { row: 1, col: 0 };
+        if (hot && !hot.selection.isMultiple() && !e.shiftKey) stayOnNumber(hot);
         if (!hasGroupTierRef.current || !useFlowStore.getState().cxEnterAlternates) return down;
         const cell = hot?.getSelectedRangeLast()?.highlight;
         if (!hot || hot.selection.isMultiple() || cell?.row == null || cell.col == null) {

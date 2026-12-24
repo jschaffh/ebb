@@ -139,6 +139,7 @@ export const MENU_COMMAND_IDS = [
     "format.toggleImpact",
     "format.toggleDropped",
     "format.toggleAnalytic",
+    "format.toggleHeader",
     "format.clearLabels",
     "row.insertAbove",
     "cell.insert",

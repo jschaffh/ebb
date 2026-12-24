@@ -52,7 +52,13 @@ export interface SpeechLine {
 }
 
 /** What goes over an answer that was typed. */
-export type HeadingStyle = "number" | "argument" | "none";
+export type HeadingStyle = "number" | "argument" | "custom" | "none";
+
+/**
+ * What an answer's number is in front of: the answer's own first line, the argument it
+ * answers, or nothing.
+ */
+export type NumberLineStyle = "own" | "argument" | "none";
 
 export interface SpeechSettings {
     /** The sheets that are in the speech. */

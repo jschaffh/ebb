@@ -75,8 +75,9 @@ const rowsOf = <T>(cells: SheetCells, read: (row: number) => T): T[] =>
 
 /**
  * Per row, the number of the argument that starts there. Markers they typed
- * are their numbers. Without any, each filled cell is the next argument, and
- * the cells under one bar are one.
+ * are their numbers. Without any, each filled cell is the next argument, but
+ * for a subpoint and one that was given no number, and the cells under one bar
+ * are one.
  */
 export function argumentStarts(
     cells: SheetCells,
@@ -88,12 +89,50 @@ export function argumentStarts(
     let count = 0;
     let barred = false; // the bar over this row already has its number
     return rowsOf(cells, (row) => {
-        const { group } = cells.marks(row, col);
+        const { group, num } = cells.marks(row, col);
         if (!group) barred = false;
         if (barred || !cells.text(row, col).trim()) return null;
         barred = group === true;
+        if (num === "-" || (num === "=" && count > 0)) return null;
         return ++count;
     });
+}
+
+/** The arguments a column of answers is numbered by. */
+export interface ArgumentColumn {
+    col: number;
+    /** Whether the cell says anything. */
+    filled: boolean[];
+    /** The first cell of the bar this one is under, or the row itself. */
+    heads: number[];
+    /** Whether the cell opens with a number they typed, which is what it goes by. */
+    typed: boolean[];
+    /** Whether the cell is a subpoint, which is part of the argument above it. */
+    joined: boolean[];
+    /** Whether the cell is none of the arguments, such as an overview. */
+    none: boolean[];
+}
+
+function readArguments(
+    cells: SheetCells,
+    col: number,
+    marker: (text: string) => TypedMarker | null,
+): ArgumentColumn {
+    const starts = argumentStarts(cells, col, marker);
+    const filled = rowsOf(cells, (row) => cells.text(row, col).trim() !== "");
+    let head = -1;
+    const heads = filled.map((full, row) => {
+        if (cells.marks(row, col).group !== true) head = -1;
+        else if (head === -1 && full) head = row;
+        return head === -1 ? row : head;
+    });
+    const joined = filled.map((full, row) => {
+        if (!full || heads[row] !== row || starts[row] !== null) return false;
+        return cells.marks(row, col).num === "=" && starts.slice(0, row).some((n) => n !== null);
+    });
+    const typed = rowsOf(cells, (row) => marker(cells.text(row, col)) !== null);
+    const none = rowsOf(cells, (row) => cells.marks(row, col).num === "-" && !typed[row]);
+    return { col, filled, heads, typed, joined, none };
 }
 
 /** Per row, the number of the argument it falls in, which began there or above. */
@@ -285,6 +324,18 @@ export function answerColumn(
     );
 }
 
+/** The column of the arguments the sheet's answers are to, or null where none are numbered. */
+export function argumentColumn(
+    round: FlowRound,
+    sheet: FlowSheet,
+    cells: SheetCells,
+    settings: NumberSettings,
+): ArgumentColumn | null {
+    const found = numberedColumns(round, sheet, settings).find(({ rule }) => rule === "answers");
+    if (!found) return null;
+    return readArguments(cells, found.from, markerReader(settings.argMarker, found.speech));
+}
+
 /** What each numbered cell draws: the model column, then the row. */
 export type SheetNumbers = ReadonlyMap<number, readonly (NumberLabel | null)[]>;
 
@@ -298,6 +349,13 @@ export function sheetNumbers(
     for (const { rule, col, from, speech } of numberedColumns(round, sheet, settings)) {
         const cells = writtenCells(allCells, [col, from]);
         const marker = markerReader(settings.argMarker, speech);
+        const { joined } = readArguments(cells, from, marker);
+        if (joined.includes(true)) {
+            drawn.set(
+                from,
+                joined.map((is) => (is ? { mark: "joined", text: "-" } : null)),
+            );
+        }
         if (rule === "answers") {
             const { numbers, opens } = readAnswers(cells, col, from, marker);
             drawn.set(

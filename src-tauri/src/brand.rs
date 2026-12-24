@@ -68,10 +68,15 @@ pub fn adopt_ebb_settings(dir: &Path) {
 
 /// The settings without the switches that are not carried, comments intact.
 /// Nothing for a file that does not parse, which would only fail again here.
+///
+/// The automatic update check is one of them, and sits in a table of its own.
 fn without_network_switches(config: &str) -> Option<String> {
     let mut doc: toml_edit::DocumentMut = config.parse().ok()?;
     for key in NOT_CARRIED {
         doc.remove(key);
+    }
+    if let Some(update) = doc.get_mut("update").and_then(|t| t.as_table_like_mut()) {
+        update.remove("auto_check_enabled");
     }
     Some(doc.to_string())
 }
@@ -94,7 +99,8 @@ mod tests {
         let home = home("first");
         fs::write(
             home.join("ebb/config.toml"),
-            "# mine\ntheme = \"dark\"\ncollab_enabled = true\ncollab_listen = true\n",
+            "# mine\ntheme = \"dark\"\ncollab_enabled = true\ncollab_listen = true\n\n\
+             [update]\nauto_check_enabled = true\n",
         )
         .unwrap();
         fs::write(home.join("ebb/recents.json"), "{\"flows\":[]}").unwrap();
@@ -107,12 +113,30 @@ mod tests {
         assert!(config.contains("theme = \"dark\""), "{config}");
         assert!(config.contains("# mine"), "comments kept: {config}");
         assert!(!config.contains("collab_"), "asked again here: {config}");
+        assert!(!config.contains("auto_check"), "so is this: {config}");
         assert!(dir.join("recents.json").exists());
         assert!(!dir.join("identity.key").exists(), "an identity of its own");
         // ebb keeps everything it had.
         assert!(fs::read_to_string(home.join("ebb/config.toml"))
             .unwrap()
             .contains("collab_enabled = true"));
+    }
+
+    #[test]
+    fn the_update_check_is_left_behind_however_it_is_written() {
+        for config in [
+            "[update]\nauto_check_enabled = true\nlast_checked = 7\n",
+            "update = { auto_check_enabled = true, last_checked = 7 }\n",
+            "update.auto_check_enabled = true\nupdate.last_checked = 7\n",
+        ] {
+            let kept = without_network_switches(config).unwrap();
+            assert!(!kept.contains("auto_check"), "{kept}");
+            assert!(kept.contains("last_checked = 7"), "{kept}");
+        }
+        assert_eq!(
+            without_network_switches("update = 7\n").unwrap(),
+            "update = 7\n"
+        );
     }
 
     #[test]

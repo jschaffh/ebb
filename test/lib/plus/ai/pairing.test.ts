@@ -367,6 +367,25 @@ describe("a paste that puts another team on a side", () => {
     });
 
     it.each([
+        ["Mt. Hebron", "Mount Hebron"],
+        ["St. Francis", "Saint Francis"],
+        ["Ft. Worth", "Fort Worth"],
+        ["UMich", "Michigan"],
+        ["KU", "Kansas"],
+        ["UGA", "Georgia"],
+        ["UMN", "Minnesota"],
+        ["UIowa", "Iowa"],
+    ])("keeps the names of %s, which is %s", (...names) => {
+        for (const [typed, school] of [names, [...names].reverse()]) {
+            const scouting = { ...michigan, affSchool: typed };
+            for (const code of ["RV", null]) {
+                const { told: changed } = over({ school, code }, `AFF ${school} RV`, scouting);
+                expect(changed, `${typed} > ${school}`).toEqual({ affSchool: school });
+            }
+        }
+    });
+
+    it.each([
         ["GBN", "Glenbrook North"],
         ["MBA", "Montgomery Bell"],
         ["Bx Sci", "Bronx Science"],

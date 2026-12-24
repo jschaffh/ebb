@@ -13,6 +13,8 @@ import type { Debater, Scouting, Side } from "@/lib/model/types";
 
 import type { AiObject, AiQuestion } from "./port";
 import { quoted } from "./quoted";
+import { schoolMatch } from "./schools";
+import { plain, wordsOf } from "./words";
 
 /** One round's worth of any paste, with room for the greetings around it. */
 export const MAX_PASTE_CHARS = 12_000;
@@ -303,8 +305,6 @@ function fromCode(code: string, size: 1 | 2, old: Pair): Debater[] {
     return one ? [one, two].map((last) => ({ first: "", last })) : [];
 }
 
-const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-
 /** Whether one could be the other written shorter, as an initial is. */
 function agrees(a: string, b: string): boolean {
     const [x, y] = [plain(a.trim()), plain(b.trim())];
@@ -408,29 +408,6 @@ function isGuess(old: Pair, next: (Slot | undefined)[], seat: 0 | 1, size: 1 | 2
 
 // --- Teams ---------------------------------------------------------------------
 
-/**
- * How well two names for a school agree: 2 for the same name, 1 for one that
- * may be the other written shorter, and 0 for two schools or a blank.
- */
-function schoolMatch(a: string, b: string | undefined): 0 | 1 | 2 {
-    const [short, long] = [wordsOf(a), wordsOf(b ?? "")].sort(
-        (x, y) => x.join("").length - y.join("").length,
-    );
-    const [brief, full] = [short.join(""), long.join("")];
-    if (!brief) return 0;
-    if (brief === full) return 2;
-    if (full.startsWith(brief)) return 1;
-    // "Bronx Sci" for "Bronx High School of Science".
-    if (short.every((word) => long.some((other) => other.startsWith(word)))) return 1;
-    if (brief.length > 5 || brief[0] !== full[0]) return 0;
-    // "MBA" for "Montgomery Bell", and "GBN" for "Glenbrook North".
-    const initials = long.map((word) => word[0]).join("");
-    if (initials.length > 1 && brief.startsWith(initials)) return 1;
-    let at = 0;
-    for (const letter of full) if (letter === brief[at]) at++;
-    return at === brief.length ? 1 : 0;
-}
-
 const NOBODY: Debater = { first: "", last: "" };
 
 /**
@@ -442,9 +419,10 @@ function namesFor(side: Side, read: PairingRead, scouting: Scouting, said: boole
     const other = side === "aff" ? "neg" : "aff";
     const { school } = read[side];
     const pair = (of: Side): Pair => [scouting[of].first, scouting[of].second];
-    const here = schoolMatch(school, scouting[`${side}School`]);
-    const there = schoolMatch(school, scouting[`${other}School`]);
-    const stays = schoolMatch(read[other].school, scouting[`${other}School`]);
+    const match = (name: string, on: Side) => schoolMatch(name, scouting[`${on}School`] ?? "") ?? 0;
+    const here = match(school, side);
+    const there = match(school, other);
+    const stays = match(read[other].school, other);
     if (there > here && there > stays) return pair(other);
     // A school the paste does not say may be the model's mistake, and a mistake
     // is no reason to give up a name a debater typed.
@@ -576,8 +554,6 @@ const patchTeam = (patch: Partial<Scouting>, scouting: Scouting, side: Side) =>
     (patch[side] ??= { ...scouting[side] });
 
 // --- Checking against the paste ------------------------------------------------
-
-const wordsOf = (text: string): string[] => plain(text).match(/[\p{L}\p{N}]+/gu) ?? [];
 
 /**
  * Answers whether the paste says a thing. Loosely: case, accents, punctuation

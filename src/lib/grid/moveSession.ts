@@ -76,6 +76,11 @@ export function movingBlock(): MoveBlockView | null {
     return { cols, blockStart, height };
 }
 
+/** The row the block was picked up from. */
+export function moveOrigin(): number {
+    return session?.origin ?? 0;
+}
+
 /** True for a cell inside the travelling block. Called once per rendered cell. */
 export function cellIsMoving(grid: MoveGrid | null, row: number, col: GridCol): boolean {
     if (!session || session.grid !== grid) return false;

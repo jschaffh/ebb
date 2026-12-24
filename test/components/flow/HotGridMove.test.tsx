@@ -4,9 +4,10 @@ import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import HotGrid from "@/components/flow/HotGrid";
-import { liveCells, projectDoc } from "@/lib/collab/doc";
+import { projectDoc } from "@/lib/collab/doc";
 import { merge } from "@/lib/collab/merge";
 import { driftedSheetIds, getReplica } from "@/lib/collab/replica";
+import type { CollabDoc } from "@/lib/collab/types";
 import { executeCommand } from "@/lib/commands/commands";
 import { getActiveHot } from "@/lib/grid/hotInstance";
 import { resetMetaUndo } from "@/lib/grid/metaUndo";
@@ -89,15 +90,16 @@ describe("moving a cell down a row", () => {
         expect(driftedSheetIds(useFlowStore.getState().round!)).toEqual([]);
     });
 
-    it("keeps every cell, and sends no rows nobody wrote on", async () => {
+    it("changes no cell but its own, and sends no rows nobody wrote on", async () => {
         const m = await mount();
         m.down(2, 0);
-        const [was, now] = [m.before, getReplica()!].map(({ sheets }) => sheets[m.sheet.id].cells);
-        expect(Object.keys(now)).toEqual(Object.keys(was));
-        const changed = liveCells(getReplica()!.sheets[m.sheet.id], 0).filter(
-            ({ textStamp }) => textStamp.ms > 0,
-        );
-        expect(changed.map(({ text }) => text)).toEqual([null, "a2"]);
+        const cells = (doc: CollabDoc) => Object.values(doc.sheets[m.sheet.id].cells);
+        const was = new Set(cells(m.before));
+        const changed = cells(getReplica()!).filter((cell) => !was.has(cell));
+        expect(changed.map(({ text, deleted }) => [text, deleted !== null])).toEqual([
+            [null, true],
+            ["a2", false],
+        ]);
     });
 
     it("moves a block of columns the same way, on a pane lined up with the round", async () => {

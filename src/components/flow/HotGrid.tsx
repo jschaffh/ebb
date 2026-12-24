@@ -97,6 +97,7 @@ import {
     cellIsMoving,
     commitMove,
     isMovingIn,
+    moveOrigin,
     movingBlock,
     nudge,
     revertMove,
@@ -1607,6 +1608,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     // The columns the move rearranged, captured before the
                     // session closes and takes the block descriptor with it.
                     const block = movingBlock();
+                    const from = moveOrigin();
                     hot.batch(() => commitMove());
                     hot.render();
                     snapshot();
@@ -1624,7 +1626,8 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                         const now = useFlowStore.getState().round?.sheets;
                         const sheet = now?.find((s) => s.id === sid);
                         const held = getReplica()?.sheets[sid];
-                        for (const op of moveOps(held, sheet, cols)) recordOp(op);
+                        const moved = { from, to: block.blockStart, height: block.height };
+                        for (const op of moveOps(held, sheet, cols, moved)) recordOp(op);
                     }
                 } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
                     const dr = e.key === "ArrowDown" ? 1 : -1;

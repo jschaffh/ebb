@@ -8,6 +8,7 @@
 
 import type { CellMeta, FlowSheet } from "@/lib/model/flow";
 import { nameBetween, ownRank } from "@/lib/plus/cellNames";
+import { moveCells, type BlockMove } from "@/lib/plus/moveOps";
 
 import { liveCells, seedSheet, sheetWidth } from "./doc";
 import { isRank, rankBetween } from "./rank";
@@ -24,6 +25,7 @@ export type CollabOp =
     | { kind: "cellMeta"; sheetId: string; col: number; row: number; meta: CellMeta }
     | { kind: "insertCell"; sheetId: string; col: number; row: number }
     | { kind: "removeCell"; sheetId: string; col: number; row: number }
+    | ({ kind: "moveCells"; sheetId: string; col: number } & BlockMove)
     | { kind: "insertRow"; sheetId: string; row: number }
     | { kind: "removeRow"; sheetId: string; row: number }
     | { kind: "sheetField"; sheetId: string; path: string; value: Json }
@@ -234,6 +236,11 @@ export function applyOp(doc: CollabDoc, op: CollabOp, ctx: OpContext): CollabDoc
                 op.sheetId,
                 withCells(sheet, removeInColumn(sheet, op.col, op.row, ctx.clock.tick())),
             );
+
+        case "moveCells": {
+            const open = (now: CollabSheet, row: number) => insertInColumn(now, op.col, row, ctx);
+            return withSheet(doc, op.sheetId, moveCells(sheet, op, ctx.clock, open));
+        }
 
         case "insertRow": {
             const cells: Record<string, CollabCell> = {};

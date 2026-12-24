@@ -75,3 +75,31 @@ describe("a line opened between two that were typed at one place", () => {
         }),
     );
 });
+
+describe("a cell moved while the partner is in the column", () => {
+    /** Picks up the cell and takes it down, without putting it down yet. */
+    async function carry(app: App, row: number, down: number): Promise<void> {
+        await app.run("cell.move", row, 0);
+        for (let i = 0; i < down; i++) await app.press("ArrowDown");
+    }
+
+    it.each([
+        ["plus", "plus"],
+        ["plus", "ebb"],
+    ] as const)("costs neither a line, moved in %s with %s", (one, other) =>
+        seated(async (seat) => {
+            const { net, a, b } = await together(seat, one, other);
+            net.hold();
+            await carry(a, 0, 2);
+            await a.press("Enter");
+            await b.type(1, 0, "two, by B");
+            await b.type(4, 0, "five, by B");
+            net.letGo();
+            await settle(net);
+            const all = ["two, by B", "three", "one", "four", "five, by B"];
+            for (const app of [a, b]) expect(lines(app)).toEqual(all);
+            // Nothing of theirs was lost, so there is nothing to tell them.
+            expect(said).toEqual([]);
+        }),
+    );
+});

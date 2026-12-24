@@ -9,6 +9,7 @@ import type { Contacts } from "@/lib/collab/contacts";
 import { sideLabels } from "@/lib/format/events";
 import type { FlowRound } from "@/lib/model/flow";
 import type { Debater } from "@/lib/model/types";
+import { addReportRow } from "@/lib/plus/reportRow";
 import { authoredPeerNotes } from "@/lib/rfd/peerNotes";
 
 import { isoDate } from "./download";
@@ -45,6 +46,7 @@ export function applyInfoWorksheet(workbook: ExcelJS.Workbook, round: FlowRound)
     labeled(ws, 13, sides.neg.speakers[1], fullName(sc.neg.second));
     const vote = sc.decision?.vote;
     labeled(ws, 15, "Decision", vote && sides[vote].label.toUpperCase());
+    addReportRow(ws, 17, sc.report);
 }
 
 /** Body cell holding an author's notes, wrapped and top-aligned. */

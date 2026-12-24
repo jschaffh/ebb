@@ -50,6 +50,30 @@ describe("applyInfoWorksheet", () => {
     });
 });
 
+describe("the round report on the Info worksheet", () => {
+    const REPORT = "1AC - Taiwan\n1NC - Conditions CP\n2NR - \n2AR - Condo";
+
+    it("sits below the decision, wrapped, with every line it was written with", async () => {
+        const written = new ExcelJS.Workbook();
+        applyInfoWorksheet(written, roundWith({ report: REPORT, decision: { vote: "aff" } }));
+        // Read back from the bytes, since the wrap is a style the file has to carry.
+        const wb = new ExcelJS.Workbook();
+        await wb.xlsx.load(await written.xlsx.writeBuffer());
+        const ws = wb.getWorksheet("Info")!;
+        expect(ws.getCell("B15").value).toBe("AFF");
+        expect(ws.getCell("A17").value).toBe("Round Report");
+        expect(ws.getCell("A17").font.bold).toBe(true);
+        expect(ws.getCell("B17").value).toBe(REPORT);
+        expect(ws.getCell("B17").alignment).toMatchObject({ wrapText: true, vertical: "top" });
+    });
+
+    it.each([undefined, "", "  \n "])("adds no row for %j", (report) => {
+        const wb = new ExcelJS.Workbook();
+        applyInfoWorksheet(wb, roundWith({ report }));
+        expect(wb.getWorksheet("Info")!.rowCount).toBe(15);
+    });
+});
+
 describe("maybeAddRfdWorksheet", () => {
     it("adds an RFD worksheet when a decision exists", () => {
         const wb = new ExcelJS.Workbook();

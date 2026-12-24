@@ -93,6 +93,80 @@ describe("writing a report", () => {
     });
 });
 
+describe("a partner writing in the same report", () => {
+    const LINES = "1AC - \n1NC - \n2NR - \n2AR - ";
+
+    /** Lands a partner's report the way a session does. */
+    const partner = (change: (report: string) => string) =>
+        act(() => {
+            const { round, applyRemoteRound } = useFlowStore.getState();
+            const report = change(round!.scouting.report ?? "");
+            applyRemoteRound({ ...round!, scouting: { ...round!.scouting, report } });
+        });
+
+    function openAt(offset: number, end = offset) {
+        open(makeFlowRound(), LINES);
+        act(() => box().focus());
+        box().setSelectionRange(offset, end);
+    }
+
+    it("does not move the caret from the line it is on", async () => {
+        openAt("1AC - ".length);
+        for (let i = 0; i < "Taiwan".length; i++) {
+            await userEvent.keyboard("Taiwan"[i]);
+            partner((report) => report + ("Condo"[i] ?? ""));
+        }
+        expect(box()).toHaveValue("1AC - Taiwan\n1NC - \n2NR - \n2AR - Condo");
+        expect(stored()).toBe(box().value);
+    });
+
+    it("moves the caret along with what is written above it", async () => {
+        openAt(LINES.length);
+        for (let i = 0; i < "Taiwan".length; i++) {
+            await userEvent.keyboard("Condos"[i]);
+            partner((report) => report.replace(/^1AC - \w*/, (line) => line + "Taiwan"[i]));
+        }
+        expect(box()).toHaveValue("1AC - Taiwan\n1NC - \n2NR - \n2AR - Condos");
+    });
+
+    it("keeps a selection, and the end of it that moves", () => {
+        openAt(0);
+        box().setSelectionRange(7, 12, "backward");
+        partner((report) => `Round 5\n${report}`);
+        expect(box().selectionStart).toBe(15);
+        expect(box().selectionEnd).toBe(20);
+        expect(box().selectionDirection).toBe("backward");
+    });
+
+    it("takes two edits that land together", () => {
+        openAt("1AC - \n1NC - ".length);
+        act(() => {
+            for (const report of ["1AC - Taiwan", "1AC - Taiwan\n1NC - ", LINES]) {
+                const { round, applyRemoteRound } = useFlowStore.getState();
+                applyRemoteRound({ ...round!, scouting: { ...round!.scouting, report } });
+            }
+            const { round, applyRemoteRound } = useFlowStore.getState();
+            const report = LINES.replace("1AC - ", "1AC - Taiwan");
+            applyRemoteRound({ ...round!, scouting: { ...round!.scouting, report } });
+        });
+        expect(box().selectionStart).toBe("1AC - Taiwan\n1NC - ".length);
+    });
+
+    it("leaves the caret where the debater is typing alone", async () => {
+        openAt(LINES.length);
+        await userEvent.type(box(), "Condo", { initialSelectionStart: 6, initialSelectionEnd: 6 });
+        expect(box().selectionStart).toBe("1AC - Condo".length);
+        expect(stored()).toBe(LINES.replace("1AC - ", "1AC - Condo"));
+    });
+
+    it("does not take the focus from another field", () => {
+        open(makeFlowRound(), LINES);
+        partner((report) => `${report}Condo`);
+        expect(box()).toHaveValue(`${LINES}Condo`);
+        expect(box()).not.toHaveFocus();
+    });
+});
+
 describe("copying a report", () => {
     it("copies the report as written", async () => {
         const writeText = vi.fn(async () => {});

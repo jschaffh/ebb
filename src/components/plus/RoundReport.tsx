@@ -12,6 +12,7 @@ import { draftReport, reportPlaceholder, reportSpeechList } from "@/lib/plus/rou
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 import AiReportDraft from "./AiReportDraft";
+import { useHeldCaret } from "./useHeldCaret";
 
 /** The round report box at the bottom of Round Info. */
 export default function RoundReport() {
@@ -20,6 +21,9 @@ export default function RoundReport() {
     // Keyed, so a draft of one round is never offered over another's report.
     return <ReportBox key={round.id} round={round} />;
 }
+
+const reportIn = (state: ReturnType<typeof useFlowStore.getState>) =>
+    state.round?.scouting.report ?? "";
 
 interface Offer {
     /** What to say beside the draft. */
@@ -38,6 +42,7 @@ function ReportBox({ round }: { round: FlowRound }) {
      */
     const [draft, setDraft] = useState<{ text: string } | null>(null);
     const [note, setNote] = useState<string | null>(null);
+    useHeldCaret(box, reportIn);
 
     const roundId = round.id;
     const report = round.scouting.report ?? "";

@@ -643,7 +643,7 @@ describe("what Round Info already says", () => {
             "aff.second": "N (team)",
         });
         // A first name says more than an initial that both have.
-        expect(read("policy", ["Emory", "WK"], [...own, "Ana"]).now).toMatchObject({
+        expect(read("policy", ["Emory", "WK"], ["Stuyvesant", "WN", "Ana"]).now).toMatchObject({
             affSchool: "Emory",
             aff: team(["", "W"], ["", "K"]),
             negSchool: "Stuyvesant",

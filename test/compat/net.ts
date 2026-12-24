@@ -29,6 +29,9 @@ export interface Net {
     /** Answers at `id` until the returned call. A later listener takes over. */
     listen(id: string, onPeer: OnPeer): () => void;
     dial(from: string, to: string): RawConn;
+    /** Holds back whatever is said from here on, so that it crosses, until let go. */
+    hold(): void;
+    letGo(): void;
     /** Closes every connection between two endpoints, the way bad wifi does. */
     cut(a: string, b: string): void;
     /** Closes every connection an endpoint has, the way unbinding it does. */
@@ -44,6 +47,12 @@ export function createNet(): Net {
     const listeners = new Map<string, OnPeer>();
     const open = new Set<{ ends: string[]; close(): void }>();
     const log: Crossing[] = [];
+    let held: (() => void)[] | null = null;
+    /** Later and never inside the call, as a socket does it. */
+    const soon = (deliver: () => void) => {
+        if (held) held.push(deliver);
+        else queueMicrotask(deliver);
+    };
 
     function connect(from: string, to: string): { near: RawConn; far: RawConn } {
         const near: End = { lines: [], closers: [] };
@@ -58,15 +67,14 @@ export function createNet(): Net {
         open.add(link);
         const end = (own: End, other: End, id: string): RawConn => ({
             id,
-            // Delivered later and never inside the send, as a socket does it.
             send: (line) =>
-                queueMicrotask(() => {
+                soon(() => {
                     if (open.has(link)) for (const cb of other.lines) cb(line);
                 }),
             onLine: (cb) => own.lines.push(cb),
             onClose: (cb) => own.closers.push(cb),
             // What was handed over goes first, so a farewell is heard.
-            close: () => queueMicrotask(() => link.close()),
+            close: () => soon(() => link.close()),
         });
         return { near: end(near, far, to), far: end(far, near, from) };
     }
@@ -86,6 +94,12 @@ export function createNet(): Net {
             queueMicrotask(() => onPeer(far));
             return near;
         },
+        hold: () => void (held ??= []),
+        letGo() {
+            const crossing = held ?? [];
+            held = null;
+            for (const deliver of crossing) soon(deliver);
+        },
         cut(a, b) {
             for (const link of [...open]) {
                 if (link.ends.includes(a) && link.ends.includes(b)) link.close();
@@ -94,7 +108,7 @@ export function createNet(): Net {
         leave(id) {
             for (const link of [...open]) {
                 // What was handed over goes first, so a farewell is heard.
-                if (link.ends.includes(id)) queueMicrotask(() => link.close());
+                if (link.ends.includes(id)) soon(() => link.close());
             }
         },
     };

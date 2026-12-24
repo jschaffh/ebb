@@ -103,6 +103,9 @@ async function load(app: AppName) {
         )) as typeof import("@/lib/persistence/flowSession"),
         wire: (await from("lib/collab/peerLink")) as typeof import("@/lib/collab/peerLink"),
         ticket: (await from("lib/collab/ticket")) as typeof import("@/lib/collab/ticket"),
+        files: (await from(
+            "lib/commands/fileCommands",
+        )) as typeof import("@/lib/commands/fileCommands"),
         store: (await from("lib/store/useFlowStore")) as typeof import("@/lib/store/useFlowStore"),
         rejoin: (await from(
             "lib/store/useRejoinDialog",
@@ -140,6 +143,8 @@ export interface App {
     openAlone(path: string): Promise<void>;
     /** Leaves the round, as closing the window does. */
     close(): Promise<void>;
+    /** Closes the flow and stays, which leaves the app at its start screen. */
+    toStart(): Promise<void>;
     /** Turns shared editing on or off, as the switch in Settings does. */
     sharing(on: boolean): void;
     /** Puts a code on the air, which is what hosting is. */
@@ -248,6 +253,11 @@ export async function start(app: AppName, id: string, net: Net, beside?: App): P
             shown = null;
             act(() => store().closeRound());
         },
+        async toStart() {
+            await act(() => at.files.closeOpenFlow());
+            shown?.unmount();
+            shown = null;
+        },
         sharing: (on) => at.store.useFlowStore.setState({ collabEnabled: on }),
         async share(role = "editor") {
             return (await at.runtime.startPairing(round(), role))!.code;
@@ -310,3 +320,22 @@ export async function settle(net: Net): Promise<void> {
         await pause(120);
     }
 }
+
+/** Ends every app a test started, whether or not the test got to the end. */
+export async function seated(run: (seat: typeof start) => Promise<void>): Promise<void> {
+    const apps: App[] = [];
+    try {
+        await run(async (...given) => {
+            const app = await start(...given);
+            apps.push(app);
+            return app;
+        });
+    } finally {
+        for (const app of apps.reverse())
+            if (app.at.store.useFlowStore.getState().round) await app.close();
+    }
+}
+
+/** Until each of them has somebody in the round. */
+export const connected = (...apps: App[]) =>
+    until(() => apps.every((app) => app.peers().length > 0));

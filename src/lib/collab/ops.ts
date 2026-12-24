@@ -7,6 +7,7 @@
  */
 
 import type { CellMeta, FlowSheet } from "@/lib/model/flow";
+import { nameBetween, ownRank } from "@/lib/plus/cellNames";
 
 import { liveCells, seedSheet, sheetWidth } from "./doc";
 import { isRank, rankBetween } from "./rank";
@@ -100,7 +101,7 @@ export function freshRank(
     const floor = isRank(before) ? before : null;
     const roof = isRank(after) ? after : null;
     const ceiling = floor !== null && roof !== null && floor >= roof ? nextAbove(floor) : roof;
-    let rank = rankBetween(floor, ceiling);
+    let rank = ownRank(rankBetween(floor, ceiling), ceiling, actor);
     while (sheet.cells[cellKey(col, rank, actor)] || pending[cellKey(col, rank, actor)]) {
         // Step above the spent rank, staying below whatever occupies the next
         // position, so the new cell keeps the row the caller asked for.
@@ -143,10 +144,13 @@ function insertInColumn(
     // opened below that end belongs after it. With no neighbor named, the rank
     // would come out of the middle of the column and push the rest of it down.
     const above = live[Math.min(row, live.length) - 1];
-    const rank = freshRank(sheet, {}, col, above?.rank ?? null, live[row]?.rank ?? null, ctx.actor);
-    return {
-        [cellKey(col, rank, ctx.actor)]: blankCell(col, rank, ctx.actor, ctx.clock.tick()),
+    const taken = (c: { rank: string; actor: string }) =>
+        cellKey(col, c.rank, c.actor) in sheet.cells;
+    const { rank, actor } = nameBetween(above, live[row], ctx.actor, taken) ?? {
+        rank: freshRank(sheet, {}, col, above?.rank ?? null, live[row]?.rank ?? null, ctx.actor),
+        actor: ctx.actor,
     };
+    return { [cellKey(col, rank, actor)]: blankCell(col, rank, actor, ctx.clock.tick()) };
 }
 
 function removeInColumn(

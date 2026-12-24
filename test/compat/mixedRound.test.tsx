@@ -13,7 +13,7 @@ import type { CellMeta } from "@/lib/model/flow";
 import { PLUS_MARKS } from "@/lib/plus/ebbCompat";
 
 import { HELLO, HELLO_ACK, HOST_ID, TICKET } from "../support/wireSamples";
-import { pause, settle, start, until, type App } from "./apps";
+import { connected, pause, seated, settle, start, until, type App } from "./apps";
 import { createNet, type Net } from "./net";
 
 const HOST = "a".repeat(64);
@@ -608,23 +608,6 @@ describe.each(["ebb", "plus"] as const)("a flow both had, hosted on %s", (hostin
         await ebb.close();
     });
 });
-
-/** Ends every app a test started, whether or not the test got to the end. */
-async function seated(run: (seat: typeof start) => Promise<void>): Promise<void> {
-    const apps: App[] = [];
-    try {
-        await run(async (...given) => {
-            const app = await start(...given);
-            apps.push(app);
-            return app;
-        });
-    } finally {
-        for (const app of apps.reverse())
-            if (app.at.store.useFlowStore.getState().round) await app.close();
-    }
-}
-
-const connected = (...apps: App[]) => until(() => apps.every((app) => app.peers().length > 0));
 
 /** A round two people have shared, typed in from both sides and closed again. */
 async function sharedOnce(net: Net, host: App, guest: App): Promise<[string, string]> {

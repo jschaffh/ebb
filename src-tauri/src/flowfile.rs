@@ -184,6 +184,9 @@ pub fn read_flow_file(path: String) -> Result<Option<FlowSnapshot>, String> {
     /// the size has to be refused before the bytes are read. Matches
     /// `MAX_FLOW_TEXT_CHARS` on the parse side.
     const MAX_FLOW_BYTES: u64 = 64 * 1024 * 1024;
+    if crate::ai::is_private_file(Path::new(&path)) {
+        return Err(format!("{path} is not a flow"));
+    }
     // A missing file falls through to the read below, which reports it as None.
     if fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_FLOW_BYTES {
         return Err(format!("{path} is too large to be a flow"));

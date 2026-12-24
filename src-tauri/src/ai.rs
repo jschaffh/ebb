@@ -155,6 +155,28 @@ fn keyed(dir: &Path) -> Vec<Provider> {
         .collect()
 }
 
+/// Whether a path the webview named is a key, or anything else kept beside one
+/// that is not a flow. `read_flow_file` takes a whole path, and asks this before
+/// it reads one.
+///
+/// Only the settings folder itself is closed. The recovery copies are in a folder
+/// of their own inside it, and opening one by hand is a debater's last way back
+/// to a round.
+pub(crate) fn is_private_file(path: &Path) -> bool {
+    crate::config::config_dir().is_some_and(|dir| is_private_in(&dir, path))
+}
+
+fn is_private_in(dir: &Path, path: &Path) -> bool {
+    // Resolved on both sides, or a link or a `..` would be a way around.
+    let (Ok(dir), Ok(path)) = (dir.canonicalize(), path.canonicalize()) else {
+        return false;
+    };
+    let is_flow = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("ebb"));
+    path.parent() == Some(&dir) && !is_flow
+}
+
 // --- One line to a provider ----------------------------------------------------
 
 /// An open line to one provider. Everything that reaches the network is a method
@@ -905,6 +927,71 @@ mod tests {
         let meta = std::fs::metadata(key_path(&dir, Provider::Anthropic)).unwrap();
         assert_eq!(meta.permissions().mode() & 0o777, 0o600);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `read_flow_file` opens whatever path it is given, so what it asks first is
+    /// what keeps a saved key on this side of the shell.
+    #[test]
+    fn a_saved_key_is_not_a_flow_to_open() {
+        let dir = scratch("private");
+        save_key(&dir, Provider::Anthropic, KEY).unwrap();
+        for sub in ["swap", "flows"] {
+            std::fs::create_dir_all(dir.join(sub)).unwrap();
+        }
+        for file in ["identity.key", "a round.ebb", "swap/0a1b.ebb", "swap/notes"] {
+            std::fs::write(dir.join(file), "{}").unwrap();
+        }
+        for private in [
+            "ai-anthropic.key",
+            "identity.key",
+            "./ai-anthropic.key",
+            "swap/../ai-anthropic.key",
+        ] {
+            assert!(is_private_in(&dir, &dir.join(private)), "{private}");
+        }
+        #[cfg(unix)]
+        {
+            let link = dir.join("flows/round.ebb");
+            std::os::unix::fs::symlink(key_path(&dir, Provider::Anthropic), &link).unwrap();
+            assert!(is_private_in(&dir, &link), "a link to a key is the key");
+        }
+        for open in [
+            "a round.ebb",
+            "swap/0a1b.ebb",
+            "swap/notes",
+            "swap/gone.ebb",
+        ] {
+            assert!(!is_private_in(&dir, &dir.join(open)), "{open}");
+        }
+        assert!(!is_private_in(
+            &dir.join("missing"),
+            &dir.join("a round.ebb")
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn opening_a_flow_does_not_give_a_key_back() {
+        let home = scratch("open");
+        let was = std::env::var_os("XDG_CONFIG_HOME");
+        std::env::set_var("XDG_CONFIG_HOME", &home);
+        let dir = crate::config::config_dir().unwrap();
+        save_key(&dir, Provider::Anthropic, KEY).unwrap();
+        std::fs::create_dir_all(dir.join("swap")).unwrap();
+        std::fs::write(dir.join("swap/0a1b.ebb"), "a round").unwrap();
+        let read = |path: PathBuf| {
+            let opened = crate::flowfile::read_flow_file(path.to_string_lossy().into_owned());
+            opened.map(|flow| serde_json::to_value(flow).unwrap()["text"].clone())
+        };
+        let key = read(key_path(&dir, Provider::Anthropic));
+        let copy = read(dir.join("swap/0a1b.ebb"));
+        match was {
+            Some(was) => std::env::set_var("XDG_CONFIG_HOME", was),
+            None => std::env::remove_var("XDG_CONFIG_HOME"),
+        }
+        assert!(key.is_err_and(|said| !said.contains(KEY)));
+        assert_eq!(copy, Ok(json!("a round")), "a recovery copy still opens");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

@@ -78,7 +78,9 @@ export function report({ tag, commits, conflicts, changes }) {
     lines.push(
         conflicts.length === 0
             ? "It merges without a conflict."
-            : `${conflicts.length} file${conflicts.length === 1 ? "" : "s"} changed on both sides and need a decision:`,
+            : conflicts.length === 1
+              ? "1 file changed on both sides and needs a decision:"
+              : `${conflicts.length} files changed on both sides and need a decision:`,
         "",
         ...conflicts.map((file) => `- \`${file}\``),
         ...(conflicts.length > 0 ? [""] : []),

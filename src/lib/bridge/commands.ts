@@ -227,12 +227,13 @@ function linkSent(cells: readonly SentCell[], reply: CardMirrorReply, sheetId: s
         const held = hot.getCellMeta(cell.row, cell.col).source as CellSource | undefined;
         if (isInDocument(held)) continue;
         hot.setCellMeta(cell.row, cell.col, "source", {
+            // Empty, because a key names an item the document sent and this one
+            // went the other way. Left out, ebb would refuse the whole file.
+            key: "",
             ...held,
             app: CARDMIRROR_APP,
             token,
-            // The document the text went into, for "open X first" later. No
-            // `key`: a key names an item the document sent, and this one went
-            // the other way.
+            // The document the text went into, for "open X first" later.
             ...(reply.docTitle ? { title: reply.docTitle } : {}),
         });
         linked = true;

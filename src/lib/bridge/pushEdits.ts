@@ -277,8 +277,8 @@ function tell(reason: string, message: string): void {
  * A new line adopts one for the first time, which is what turns it into a
  * linked cell: it wears the rail, jump to source reaches it, and its next edit
  * pushes as a rewrite. It carries the document title of the line above it,
- * which is the document it was written into, and no `key`: a key is minted by
- * the sending app for an item it sent, and nothing sent this line.
+ * which is the document it was written into, and an empty `key`: a key is minted
+ * by the sending app for an item it sent, and nothing sent this line.
  */
 function adopt(cell: QueuedCell, push: Push, fresh: string | undefined): void {
     if (!fresh) return;
@@ -300,6 +300,7 @@ function adopt(cell: QueuedCell, push: Push, fresh: string | undefined): void {
         hot.setCellMeta(cell.row, cell.col, "source", {
             app: CARDMIRROR_APP,
             token: fresh,
+            key: "",
             ...(push.above.title ? { title: push.above.title } : {}),
         });
         // A debater who types the lower of two new lines first leaves the

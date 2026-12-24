@@ -20,9 +20,9 @@ export interface CellSource {
      */
     token: string;
     /**
-     * Stable equality key the origin mints, used for forward search. Absent on
+     * Stable equality key the origin mints, used for forward search. Empty on
      * a line ebb had the origin create: a key names an item that was sent, and
-     * nothing sent this one.
+     * nothing sent this one. ebb 1.9.2 refuses a source that leaves it out.
      */
     key?: string;
     /** Origin document title, for messages like "open X first". */

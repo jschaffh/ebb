@@ -123,11 +123,11 @@ describe("parseFlowFile", () => {
         expect(reopened.sheets[1].meta["0,0"]).toEqual({ bold: true, card: true });
     });
 
-    it("round-trips a source with no key, which is what a send leaves on a cell", () => {
+    it("round-trips a source with an empty key, which is what a send leaves on a cell", () => {
         const round = makeFlowRound({});
         round.sheets[1].data = [["perm solves"]];
         round.sheets[1].meta = {
-            "0,0": { source: { app: "cardmirror", token: "cmsrc1.a", title: "1AR" } },
+            "0,0": { source: { app: "cardmirror", token: "cmsrc1.a", key: "", title: "1AR" } },
         };
 
         expect(parseFlowFile(serializeFlow(round))).toEqual(round);

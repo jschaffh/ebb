@@ -25,7 +25,8 @@ export function findCellsBySourceKey(round: FlowRound, keys: readonly string[]):
         const found: SourceHit[] = [];
         for (const [cell, meta] of Object.entries(sheet.meta)) {
             const key = meta.source?.key;
-            if (key === undefined || !wanted.has(key)) continue;
+            // An empty key says there is none, so it matches nothing.
+            if (!key || !wanted.has(key)) continue;
             const [row, col] = cell.split(",").map(Number);
             if (!Number.isFinite(row) || !Number.isFinite(col)) continue;
             found.push({ sheetId: sheet.id, sheetTitle: sheet.title, row, col });

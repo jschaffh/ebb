@@ -259,11 +259,12 @@ describe("a line typed inside a linked run", () => {
         expect(inserted()[0][1]).toEqual({ source: "cmsrc1.two", text: "arg four" });
         expect(replaced()).toHaveLength(0);
         // Linked from here on: it wears the rail, jump reaches it, and its next
-        // edit is an ordinary rewrite of the node that now holds it. No key: a
-        // key names an item that was sent, and nothing sent this line.
+        // edit is an ordinary rewrite of the node that now holds it. An empty key:
+        // a key names an item that was sent, and nothing sent this line.
         expect(grid.at(2, 0).source).toEqual({
             app: "cardmirror",
             token: "cmsrc1.four",
+            key: "",
             title: "AT - Cap K",
         });
         expect(grid.mutated).toHaveBeenCalled();

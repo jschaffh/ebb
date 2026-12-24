@@ -25,6 +25,7 @@ import { isCellRuns } from "@/lib/grid/textRuns";
 import { normalizeFlow, type CellMeta, type FlowRound } from "@/lib/model/flow";
 import { uid } from "@/lib/model/ids";
 import { APP_NAME } from "@/lib/plus/brand";
+import { readableByEbb } from "@/lib/plus/ebbCompat";
 
 export const FLOW_FILE_VERSION = 3;
 
@@ -42,7 +43,7 @@ export const FLOW_FILE_VERSION = 3;
  * written without them, because a mark is never worth losing the text for.
  */
 export function serializeFlow(round: FlowRound): string {
-    const kept = withoutBadMarks(round);
+    const kept = readableByEbb(withoutBadMarks(round));
     checkRound(kept, "round");
     const text = JSON.stringify({ version: FLOW_FILE_VERSION, round: kept }, null, 2) + "\n";
     // Bytes and not characters, the way `MAX_ROUND_BYTES` counts and for the
@@ -168,8 +169,8 @@ function checkCellMeta(value: unknown, path: string): void {
         const s = obj(m.source, `${path}.source`);
         str(s.app, `${path}.source.app`);
         str(s.token, `${path}.source.token`);
-        // A line ebb had the origin create names no item the origin sent, so its
-        // source carries no key.
+        // ebb makes a source without one for a line it had the origin create, and
+        // refuses to read it back. `readableByEbb` puts an empty one there.
         optStr(s.key, `${path}.source.key`);
         optStr(s.title, `${path}.source.title`);
         optStr(s.ref, `${path}.source.ref`);
@@ -436,7 +437,7 @@ export function parseFlowFile(text: string): FlowRound {
     if (envelope.kind === "backup") {
         throw new Error("That is a multi-flow backup, not a single flow.");
     }
-    return normalizeFlow(checkRound(envelope.round, "round"));
+    return normalizeFlow(readableByEbb(checkRound(envelope.round, "round")));
 }
 
 /**

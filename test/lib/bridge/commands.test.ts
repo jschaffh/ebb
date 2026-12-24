@@ -246,11 +246,12 @@ describe("the cells a send puts in the document", () => {
 
         await runSendToDoc();
 
-        // No key: a key names an item the document sent, and this went the
+        // An empty key: a key names an item the document sent, and this went the
         // other way. The title is the document the text landed in.
         expect(grid.at(0).source).toEqual({
             app: "cardmirror",
             token: "cmsrc1.first",
+            key: "",
             title: "1AR",
         });
         expect(grid.at(1).source?.token).toBe("cmsrc1.second");

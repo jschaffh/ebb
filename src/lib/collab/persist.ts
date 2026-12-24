@@ -13,6 +13,7 @@
  */
 
 import type { FlowRound } from "@/lib/model/flow";
+import { readableDoc } from "@/lib/plus/ebbCompat";
 
 import { collabSettings } from "./enabled";
 import { hashText } from "./hash";
@@ -38,7 +39,7 @@ export async function recoverReplica(round: FlowRound, flowText: string): Promis
     } catch {
         // A broken config directory is not a reason to refuse to open a round.
     }
-    seedReplica(round, "", recovered?.doc ?? null);
+    seedReplica(round, "", recovered && readableDoc(recovered.doc));
     // A recovered sidecar replaces this round's set, read-only grants included,
     // because it is the only record of them. Without one the round keeps what
     // it already knows: one taken from an invitation knows its host before any

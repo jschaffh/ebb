@@ -57,6 +57,17 @@ describe("reading a pairing", () => {
         expect(readPairing(answered({ sides_known: false, judges: ["  "] }))).toBeNull();
     });
 
+    it("takes null for all a paste with one team in it does not say", () => {
+        const { answer, pasted, fills } = PASTES.find((p) => p.name === "a text blast")!;
+        const terse = { ...answer, neg: null, sides_known: null };
+        expect(told(changesFor(terse, pasted))).toEqual(fills);
+        expect(readPairing(terse)!.sidesKnown).toBe(false);
+        // The shell holds an answer to the schema, so the schema has to allow it too.
+        expect(pairingQuestion(pasted, "policy").schema.properties).toMatchObject({
+            sides_known: { type: ["boolean", "null"] },
+        });
+    });
+
     it("reads what is the wrong shape as nothing said", () => {
         const read = readPairing({
             tournament: { name: "TOC" },

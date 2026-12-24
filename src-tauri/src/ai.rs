@@ -540,9 +540,10 @@ fn read_object(text: &str) -> Option<Json> {
 /// The answer as the schema describes it, or nothing when it is not one.
 ///
 /// A provider that enforces a schema sends exactly this. The rest are held to it
-/// here: a key left out reads as null or an empty list where the schema allows
-/// one, a key it does not name is dropped, and a value of the wrong kind is a
-/// wrong answer. Covers the keywords the app's own schemas use.
+/// here: a key left out reads as null, an empty list or an object with nothing in
+/// it, whichever the schema allows, a key it does not name is dropped, and a value
+/// of the wrong kind is a wrong answer. Covers the keywords the app's own schemas
+/// use.
 fn fit(schema: &Json, value: Option<Json>) -> Option<Json> {
     let allows = |kind: &str| match &schema["type"] {
         Json::String(one) => one == kind,
@@ -563,6 +564,8 @@ fn fit(schema: &Json, value: Option<Json>) -> Option<Json> {
             .map(Json::Array),
         Json::Null if allows("null") => Some(Json::Null),
         Json::Null if allows("array") => Some(json!([])),
+        // Each part is empty in its turn, or cannot be and the answer is wrong.
+        Json::Null if allows("object") => fit(schema, Some(json!({}))),
         Json::Bool(flag) if allows("boolean") => Some(Json::Bool(flag)),
         Json::String(text) if allows("string") => {
             let named = schema["enum"].as_array();
@@ -1324,6 +1327,46 @@ mod tests {
         let speech = json!({ "type": "string", "enum": ["1AC", "1NC"] });
         assert_eq!(fit(&speech, Some(json!("1AC"))), Some(json!("1AC")));
         assert_eq!(fit(&speech, Some(json!("2AC"))), None);
+    }
+
+    /// A blast that names one team leaves a model with nothing to say about the
+    /// other, and the ones that are not held to a schema say null.
+    #[test]
+    fn a_part_with_nothing_said_is_empty() {
+        let team = json!({
+            "type": "object",
+            "properties": {
+                "school": { "type": ["string", "null"] },
+                "debaters": { "type": "array", "items": { "type": "string" } },
+            },
+        });
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "aff": team,
+                "neg": team,
+                "sides_known": { "type": ["boolean", "null"] },
+            },
+        });
+        let aff = json!({ "school": "Emory", "debaters": ["Rosen"] });
+        let filled = json!({
+            "aff": aff,
+            "neg": { "school": null, "debaters": [] },
+            "sides_known": null,
+        });
+        for said in [json!({ "aff": aff }), json!({ "aff": aff, "neg": null })] {
+            assert_eq!(fit(&schema, Some(said)), Some(filled.clone()));
+        }
+
+        let entry = json!({
+            "type": "object",
+            "properties": { "speech": { "type": "string", "enum": ["1AC"] } },
+        });
+        assert_eq!(
+            fit(&entry, None),
+            None,
+            "a speech with no name is no speech"
+        );
     }
 
     /// The words the frontend's messages are keyed by.

@@ -46,7 +46,8 @@ const SCHEMA: AiObject = {
         round: nullable,
         flight: nullable,
         date: nullable,
-        sides_known: { type: "boolean" },
+        // A paste with one team in it leaves a model nothing to say here.
+        sides_known: { type: ["boolean", "null"] },
         aff: team,
         neg: team,
         judges: { type: "array", items: { type: "string" } },

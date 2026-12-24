@@ -255,6 +255,42 @@ describe("the browser's own undo", () => {
         expect(box().value).toBe("they say dta twice, drop the argument ");
     });
 
+    it.each([
+        ["a letter", "x", "they say t/x"],
+        ["a space", " foo ", "they say t/ foo "],
+    ])("brings back every one it is taken past, ready for %s", async (_name, typed, left) => {
+        browserCommand(insert);
+        const { hot, box, type } = await mount();
+        hot.selectCell(2, 0);
+        type("they say t/ nl/ ");
+        expect(box().value).toBe("they say Turn: No link: ");
+        // What Chromium and WebKit leave in the box at each step back.
+        const back: [text: string, from: number, to: number][] = [
+            ["they say Turn: nl/", 15, 18],
+            ["they say Turn: ", 15, 15],
+            ["they say t/", 9, 11],
+        ];
+        for (const [text, from, to] of back) {
+            box().value = text;
+            box().setSelectionRange(from, to);
+            said(box(), "historyUndo");
+            expect([box().selectionStart, box().selectionEnd]).toEqual([to, to]);
+        }
+        type(typed);
+        expect(box().value).toBe(left);
+    });
+
+    it("leaves a selection that is not shorthand as undo put it", async () => {
+        browserCommand(insert);
+        const { hot, box, type } = await mount();
+        hot.selectCell(2, 0);
+        type("t/ they say ");
+        box().value = "Turn: they";
+        box().setSelectionRange(6, 10);
+        said(box(), "historyUndo");
+        expect([box().selectionStart, box().selectionEnd]).toEqual([6, 10]);
+    });
+
     it("is one refusal and not a rule", async () => {
         browserCommand(insert);
         const { hot, box, type, down } = await mount();

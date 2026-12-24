@@ -54,8 +54,23 @@ function hearUndo(e: Event): void {
     const box = e.target as HTMLTextAreaElement;
     const last = lastMade.get(box);
     if (!last) return;
-    last.undone = (e as InputEvent).inputType === "historyUndo" && box.value === last.text;
-    if (last.undone) box.setSelectionRange(last.caret, last.caret);
+    last.undone = false;
+    if ((e as InputEvent).inputType !== "historyUndo") return;
+    const caret = box.value === last.text ? last.caret : endOfSelected(box);
+    if (caret === null) return;
+    lastMade.set(box, { text: box.value, caret, undone: true });
+    box.setSelectionRange(caret, caret);
+}
+
+/**
+ * Where the shorthand that is selected ends, or null when something else is, or
+ * nothing. This is how an expansion older than the last one is known to be back.
+ */
+function endOfSelected(box: HTMLTextAreaElement): number | null {
+    const { value, selectionStart: from, selectionEnd: to } = box;
+    if (from === to) return null;
+    const { abbreviations } = useFlowStore.getState().plus;
+    return expansionAt(value, to, abbreviations)?.from === from ? to : null;
 }
 
 /**

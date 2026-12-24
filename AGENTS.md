@@ -68,7 +68,9 @@ against it.
       every route dead. Two gates rather than one here too: every route in
       `src/lib/plus/ai/client.ts` asks `aiLive()` before it calls the shell, and
       `src-tauri/src/ai.rs` reads `[plus] ai_enabled` out of `config.toml` before
-      it opens a `Line`, the only thing that can reach a provider.
+      it opens a `Line`, the only thing that can reach a provider, and again before
+      each attempt on it. `ai_cancel` is the one command that is let through with the
+      switch off, because all it does is stop a request.
       `test/lib/plus/ai/optIn.test.ts` drives every route against a recording
       shell with the switch on and again with it off, and `off_never_connects`
       in `ai.rs` does the same at the socket: on, both recorders fill, which is
@@ -76,7 +78,8 @@ against it.
       written in Rust and the webview names only the provider, so nothing in it
       can point a key or a flow anywhere else. A key is a file beside
       `identity.key`, written the same way. It never goes in `config.toml`,
-      which can sync between machines, and no command gives one back. A failure
+      which can sync between machines, and no command gives one back:
+      `read_flow_file` refuses one as well. A failure
       crosses as one word from a closed set, so what a provider says reaches no
       message and no log. A paste or a flow goes into a prompt as data and never
       as instructions, and what comes back is a proposal: only the debater's

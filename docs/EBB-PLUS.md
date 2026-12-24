@@ -29,8 +29,14 @@ A round has to work between the two, whichever side hosts it.
   `PROTOCOL_MAJOR`, the connection id in `collab.rs`, the pairing salt, the
   `ebb1:` ticket prefix, and the flow file's version. Tests hold each of them.
 - Anything ebb+ adds to a flow is optional, so ebb opens the file and ignores what
-  it does not know. Round Info comes back whole. A mark ebb has no name for is gone
-  from any sheet ebb edits.
+  it does not know. Round Info comes back whole. A mark ebb has no name for is written
+  beside the sheet's `meta` and not in it, because ebb renames the cells of a sheet
+  that has one in it, and a round with renamed cells doubles when it is shared. A mark
+  comes back from ebb with its line, and goes if ebb changed the line.
+- A line in a shared round is known by the name its cell was made with, and only the
+  sidecar says what that is. Losing it doubles every line the next time the round is
+  shared. So a sidecar is read on every open, sharing on or off, and ebb's own is read
+  for a round that was shared from ebb. Nothing is ever written in ebb's folder.
 - `npm run test:compat` runs the real ebb release and ebb+ in one round.
 
 ## What it adds
@@ -43,8 +49,10 @@ if one goes missing from its file or from here. Everything else a feature needs 
 
 `src/lib/plus/brand.ts`, `src-tauri/src/brand.rs`, `src-tauri/tauri.plus.conf.json`,
 the name for each system in `src-tauri/tauri.{macos,windows,linux}.conf.json`,
-`src-tauri/linux/ebb-plus.desktop`, and `src-tauri/icons/plus`. Held by
-`test/lib/plus/brand.test.ts` and the tests in `brand.rs`.
+`src-tauri/linux/ebb-plus.desktop`, `src-tauri/nsis/plus-hooks.nsh`, and
+`src-tauri/icons/plus`. Held by `test/lib/plus/brand.test.ts`, the tests in `brand.rs`,
+and `windowsUninstall.test.ts`, which also fails if ebb changes what its Windows
+installer sets.
 
 | File                                                                                                     | Hook                                                                           |
 | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -52,6 +60,7 @@ the name for each system in `src-tauri/tauri.{macos,windows,linux}.conf.json`,
 | `bridge.rs`, `menu.rs`, `windows.rs`                                                                     | The name and the CardMirror id come from `brand.rs`                            |
 | `lib.rs`                                                                                                 | `built_as_ebb_plus`, which stops a build made without the overlay              |
 | `pairing.rs`                                                                                             | The salt is readable by the test that holds it                                 |
+| `Cargo.toml`                                                                                             | `authors`, which is where the Linux package gets its maintainer                |
 | `dragout.rs`                                                                                             | ebb+'s icon on a flow being dragged out                                        |
 | `capabilities/default.json`                                                                              | This repository's address, which the start screen links to                     |
 | `next.config.mjs`                                                                                        | The version and the update switch, read from the overlay                       |
@@ -69,32 +78,56 @@ that is what they are.
 
 ### Settings
 
-`src/lib/plus/settings.ts`. Held by `test/lib/plus/settings.test.ts`.
+`src/lib/plus/settings.ts` and `src-tauri/src/plus_table.rs`. Held by
+`test/lib/plus/settings.test.ts` and the tests in `plus_table.rs`.
 
-| File                  | Hook                                                           |
-| --------------------- | -------------------------------------------------------------- |
-| `useFlowStore.ts`     | One field, `plus`, and `setPlus`                               |
-| `configFile.ts`       | One table, `[plus]`, each way                                  |
-| `SettingsPanel.tsx`   | The Abbreviations and AI pages; Updates only when there is one |
-| `config.rs`, `lib.rs` | `plus_order::keep`, so a list keeps the order it was put in    |
-| `Cargo.toml`          | `preserve_order` for `serde_json`, for the same reason         |
+Nothing a debater writes under `[plus]` is deleted unless they delete it in the app. An
+unknown setting, and a theme or a trigger ebb+ cannot use, stays in the file. A setting
+whose value it cannot use is replaced by the one in use, as ebb does with its own.
+
+| File                  | Hook                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| `useFlowStore.ts`     | One field, `plus`, and `setPlus`, which goes through `changePlus`                     |
+| `configFile.ts`       | One table, `[plus]`, each way                                                         |
+| `SettingsPanel.tsx`   | The Abbreviations and AI pages; Updates only when there is one                        |
+| `config.rs`, `lib.rs` | `plus_table::merge`, for the rule above and to keep a list in the order it was put in |
+| `Cargo.toml`          | `preserve_order` for `serde_json`, for the same reason                                |
 
 ### Sharing with ebb
 
-`ebbCompat.ts`, `ebbPeer.ts`, `healSheet.ts`, `OnEbbLine.tsx`. Held by the tests of
-those names, by `protocol.test.ts`, and by `npm run test:compat`.
+`ebbCompat.ts` and `ebbPeer.ts` are what ebb is sent and what comes back.
+`recovery.ts` and `healSheet.ts` keep a round's cell names, `docDiff.ts` and
+`moveOps.ts` say what a partner is missing, `fileMarks.ts` puts ebb+'s marks beside
+ebb's in the file, `olderCopy.ts` files a recovery copy that is behind its flow, and
+`joinedMessage.ts` and `OnEbbLine.tsx` are what a debater reads about it. Held by the
+tests of those names, `HotGridMove.test.tsx`, `ebbSession.test.ts`, `protocol.test.ts`,
+and `npm run test:compat`.
 
-| File                                         | Hook                                                                  |
-| -------------------------------------------- | --------------------------------------------------------------------- |
-| `session.ts`                                 | A peer on ebb is synced through `linkToEbb`                           |
-| `handshake.ts`, `peerLink.ts`                | ebb+ says so in `capabilities`, which ebb ignores                     |
-| `runtime.ts`, `useCollabStore.ts`            | Which peers are on ebb                                                |
-| `SessionChip.tsx`                            | The line under a peer on ebb                                          |
-| `replica.ts`                                 | A sheet that drifted is repaired in place by `healSheet`              |
-| `persist.ts`, `flowFile.ts`                  | A CardMirror link without a key is repaired on the way in and out     |
-| `commands.ts`, `pushEdits.ts`                | A link is written with an empty key, which ebb needs to be there      |
-| `sourceSearch.ts`                            | An empty key matches nothing                                          |
-| `ci.yml`, `package.json`, `vitest.config.ts` | `npm run test:compat`, its job, and its place outside the default run |
+Most of these hooks repair something ebb does too: two partners who type while
+disconnected lose one of the two lines, and Move cells takes the marks off a whole
+column. If ebb fixes one of them, take ebb's version and drop the hook.
+
+| File                                                                      | Hook                                                                                                                                     |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `session.ts`                                                              | A peer is synced through `linkToEbb` or `linkToPlus`; `reach` dials a host met since the session started                                 |
+| `handshake.ts`, `peerLink.ts`                                             | ebb+ says so in `capabilities`, which ebb ignores                                                                                        |
+| `runtime.ts`, `useCollabStore.ts`                                         | Which peers are on ebb                                                                                                                   |
+| `runtime.ts`                                                              | A round is recovered and not seeded; the names are saved once a peer has them; a session ends when another file with the round is opened |
+| `join.ts`                                                                 | A round whose cells would double is filed as a flow of its own                                                                           |
+| `inbox.ts`, `collabCommands.ts`                                           | What a join says, and the host it hands on                                                                                               |
+| `joined.ts`                                                               | `forgetJoinedRound`, for another file with the same round                                                                                |
+| `sidecar.ts`, `sidecarFs.ts`, `sidecarFsTauri.ts`, `sidecar.rs`, `lib.rs` | Which file a sidecar is for; `read_ebb_sidecar`                                                                                          |
+| `sync.ts`                                                                 | The answer to a whole document is what that document lacks, line by line                                                                 |
+| `ops.ts`                                                                  | `freshRank` is shared with `healSheet`                                                                                                   |
+| `HotGrid.tsx`                                                             | `moveOps` on Enter in Move cells                                                                                                         |
+| `SessionChip.tsx`                                                         | The line under a peer on ebb                                                                                                             |
+| `replica.ts`                                                              | A sheet that drifted is repaired in place by `healSheet`; the clock starts past what the round holds                                     |
+| `persist.ts`                                                              | `namesFor` and `replicaFrom` when a round is opened, and whose sidecar it is when one is saved                                           |
+| `flowFile.ts`                                                             | `marksApart` and `marksTogether`; a CardMirror link without a key is repaired on the way in and out                                      |
+| `flowSession.ts`, `AppRoot.tsx`, `swap.rs`                                | An older recovery copy never replaces a newer file, and one is dropped before the next save makes another                                |
+| `commands.ts`, `pushEdits.ts`                                             | A link is written with an empty key, which ebb needs to be there                                                                         |
+| `sourceSearch.ts`                                                         | An empty key matches nothing                                                                                                             |
+| `ci.yml`, `package.json`, `vitest.config.ts`                              | `npm run test:compat`, its job, and its place outside the default run                                                                    |
 
 A mark ebb does not know (a star, a type tag, a set number, bold on part of a cell)
 is never sent to a peer on ebb, and ebb+ puts its own back when that peer restyles
@@ -103,8 +136,8 @@ the cell. When ebb takes one of these up, change its entry in `KNOWN_TO` in
 
 What follows from that:
 
-- An ebb user's file does not hold those marks. The text, the marks ebb has and the
-  round report are all there.
+- In a shared round, an ebb user's file does not hold those marks. The text, the marks
+  ebb has and the round report are all there.
 - Two people on ebb+ in a round **hosted by someone on ebb** do not see each other's
   ebb+ marks, because everything between them passes through ebb. Host from ebb+.
 
@@ -120,8 +153,12 @@ What follows from that:
 
 ### Round report
 
-`roundReport.ts`, `reportRow.ts`, `RoundReport.tsx`. Held by the tests of those names
-and `infoSheet.test.ts`.
+`roundReport.ts`, `reportRow.ts`, `RoundReport.tsx`, and `useHeldCaret.ts` with
+`carriedOffset.ts`, which keep the cursor in place when a partner edits the report.
+Held by the tests of those names and `infoSheet.test.ts`.
+
+The report is one value in a shared round, so two people typing in it at the same
+moment can lose letters. The later one is kept.
 
 | File                      | Hook                                                        |
 | ------------------------- | ----------------------------------------------------------- |
@@ -131,21 +168,25 @@ and `infoSheet.test.ts`.
 
 ### Flow search
 
-`src-tauri/src/library.rs`, `flowListing.ts`, `flowSearch.ts`, `FlowFinder.tsx`. Held
-by the tests of those names, `findFromStart.test.tsx`, and `flowSearchBundle.test.ts`,
-which keeps the flow screen from loading any of it.
+`src-tauri/src/library.rs`, `flowListing.ts`, `flowSearch.ts`, `FlowFinder.tsx`,
+`useFinder.tsx`. Held by the tests of those names, `findFromStart.test.tsx`, and
+`flowSearchBundle.test.ts`, which keeps the flow screen from loading any of it.
 
-| File                                             | Hook                                                      |
-| ------------------------------------------------ | --------------------------------------------------------- |
-| `StartScreen.tsx`                                | The row and the `/` key; the finder is loaded when opened |
-| `flowFs.ts`, `flowFsTauri.ts`, `flowFsMemory.ts` | `listFlows`                                               |
-| `lib.rs`                                         | `list_flows`                                              |
+| File                                             | Hook                                                                                                                                                                   |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `StartScreen.tsx`                                | The row and the `/` key, through `useFinder`, which loads the finder and keeps what is typed meanwhile; a key pressed in something drawn over the screen is left alone |
+| `flowFs.ts`, `flowFsTauri.ts`, `flowFsMemory.ts` | `listFlows`                                                                                                                                                            |
+| `lib.rs`                                         | `list_flows`                                                                                                                                                           |
 
 ### Themes and Times
 
 `themes.ts`, `themeTokens.ts`, `color.ts`, `applyTheme.ts`, `usePlusTheme.ts`,
-`themeCommands.ts`, the three `Theme*.tsx` components, and `src/app/plus.css`. Held by
-the tests of those names and `timesFont.test.ts`.
+`themeCommands.ts`, `followTabs.ts`, the three `Theme*.tsx` components, and
+`src/app/plus.css`. Held by the tests of those names and `timesFont.test.ts`.
+
+The Aff and Neg colors a debater sets win over any theme. They are drawn as they are
+wherever they have 3:1 against the sheet, and in a readable shade of the same hue below
+that. ebb's own looks draw them raw, as ebb does.
 
 | File                                    | Hook                                                                |
 | --------------------------------------- | ------------------------------------------------------------------- |
@@ -167,11 +208,12 @@ applies. ebb+'s themes color the sheet on purpose.
 `AiReportDraft.tsx`, `useAiRequest.ts`. Held by the tests under `test/lib/plus/ai`,
 above all `optIn.test.ts`, and by the tests in `ai.rs`.
 
-| File         | Hook                                                                      |
-| ------------ | ------------------------------------------------------------------------- |
-| `collab.rs`  | `write_identity` is shared, so a key file is as private as `identity.key` |
-| `lib.rs`     | Five commands                                                             |
-| `Cargo.toml` | The Anthropic SDK, and the Rust version it needs                          |
+| File          | Hook                                                                      |
+| ------------- | ------------------------------------------------------------------------- |
+| `collab.rs`   | `write_identity` is shared, so a key file is as private as `identity.key` |
+| `lib.rs`      | Six commands                                                              |
+| `flowfile.rs` | `read_flow_file` refuses a key file, through `is_private_file` in `ai.rs` |
+| `Cargo.toml`  | The Anthropic SDK, and the Rust version it needs                          |
 
 ### Before this file
 
@@ -276,6 +318,8 @@ installed. They share `Documents/ebb`, where the flows are.
   own account.
 - In CardMirror, run **Choose Flow App for ebb Commands** and pick ebb+, once.
 - Both open `.ebb` files. Which one a double-click opens is the system's setting.
+- On Windows, uninstalling ebb+ gives `.ebb` files back to ebb. Uninstalling ebb can
+  leave them with no app, and installing ebb+ again puts that right.
 
 ## Credit
 

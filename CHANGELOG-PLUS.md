@@ -32,7 +32,8 @@ Based on ebb 1.9.2, with the changes ebb made after it.
 - **Make your own theme.** New theme starts from what is on screen. Pick or type
   eight colors, and the whole app shows the result as you go. Colors that are hard to
   read are named, and a readable shade is used in their place. The Aff and Neg colors
-  you set yourself still win over any theme. Every theme is in the command palette.
+  you set yourself still win over any theme, in a lighter or darker shade where the
+  exact color would be lost. Every theme is in the command palette.
 - **Times New Roman is a flow font.** It uses the copy on your computer. Linux falls
   back to Liberation Serif.
 - **Find a flow.** Press `/` on the start screen and type anything you remember about
@@ -47,8 +48,9 @@ Based on ebb 1.9.2, with the changes ebb made after it.
       downloaded.
 - **Round report.** Round Info has a box for what was read, one line per speech, in
   the format the wiki uses, with a button to copy it. Draft from flow fills it in from
-  your sheet titles, offline. It saves with the flow, reaches your partner in a shared
-  round, and is on the Info sheet of an Excel export.
+  your sheet titles, offline, with each side's first and last speech. It saves with the
+  flow, reaches your partner in a shared round, and is on the Info sheet of an Excel
+  export. Two people typing in it at the same moment can lose letters.
 - **AI features, off by default (desktop only).** Settings > AI connects ebb+ to
   Anthropic or OpenRouter with your own key. Requests go straight from your computer
   to the provider and are billed to you, and nothing is sent until you press a button.
@@ -56,10 +58,12 @@ Based on ebb 1.9.2, with the changes ebb made after it.
   restrict AI during rounds, so check the rules first.
     - **Fill in from a pairing.** Paste a Tabroom card, a schematic row, a text blast
       or a chat message into Round Info. ebb+ shows what it found next to what you
-      have, marks anything that was not in your paste, and changes nothing until you
-      press Apply. Swap sides handles a flip.
+      have, marks anything that was not in your paste, unticks a team it cannot tell
+      from the one you have, and changes nothing until you press Apply. Swap sides
+      handles a flip. A pairing that names no sides keeps the ones you have.
     - **Draft with AI (experimental)** turns your flow into a round report. It sends
-      the whole flow, including anything a partner typed.
+      the whole flow, including anything a partner typed, and shows you the draft to
+      use or cancel.
 - **See who is on ebb.** The list of connected partners says who is on ebb, and that
   automatic numbers and tags do not show there.
 - **Your files beside the flow.** Meta+F (Ctrl+F off Mac) or Files in the top bar
@@ -145,8 +149,8 @@ Based on ebb 1.9.2, with the changes ebb made after it.
 ### Changed
 
 - **ebb+ is an app of its own.** It has its own name, icon and settings, and installs
-  beside ebb. The first launch copies your ebb settings and recent flows. Partners
-  save it as a new contact.
+  beside ebb. The first launch copies your ebb settings and recent flows, but not the
+  switches for shared editing and update checks. Partners save it as a new contact.
 - **Bold pressed while typing belongs to the edit.** It goes on the cell when
   you leave it, in the same undo step as the text, and Esc drops it along with
   what was typed.
@@ -162,9 +166,25 @@ Based on ebb 1.9.2, with the changes ebb made after it.
 - **Flows open in ebb after Send to CardMirror.** ebb refused a flow with a cell that
   had been sent there. ebb+ writes that cell so ebb can read it, and repairs older
   flows when it opens or saves them.
+- **Both lines are kept when you and your partner type while disconnected.** Two lines
+  typed at the same place could become one, without a word. Both are now there when you
+  connect again.
+- **Moving from ebb to ebb+ keeps a shared round whole.** Opening the round in the other
+  app, opening it with sharing off, or taking turns between the two on one file could
+  put every line in twice the next time it was shared. If ebb+ cannot tell that two
+  copies of a round are the same lines, it saves your partner's as a flow of its own and
+  says so.
+- **Move cells keeps the marks in a shared round.** Putting a block down took the
+  highlights, cards and labels off the rest of its column, on both screens.
+- **A round can be shared again by someone else.** Joining a round you already had, from
+  a different host, said Joined and never connected.
+- **An old recovery copy no longer replaces a newer flow.** A copy left by a save that did
+  not go through could open over work done since, in ebb or on another computer. The
+  newer flow opens, and what only the copy has is saved beside it.
 - **Your labels survive a partner on ebb.** Stars, type tags, numbers and bold words
-  stay on your flow when a partner on ebb restyles or edits the cell. They go only if
-  the cell is emptied.
+  stay on your flow when a partner on ebb restyles, edits, moves or undoes the cell. They
+  go only if the cell is emptied. They also stay in the file when ebb edits and saves it,
+  on every line ebb did not change.
 - **A sheet is not doubled when a round is shared again.** Working on a shared round
   alone and then sharing it again could leave every line of a sheet in it twice. It
   happened after sending a cell to CardMirror, and when a partner on ebb had an ebb+

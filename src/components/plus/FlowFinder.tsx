@@ -1,7 +1,7 @@
 "use client";
 
 import { MagnifyingGlass } from "@phosphor-icons/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Kbd } from "@/components/ui/kbd";
 import { segmentedTabClass } from "@/components/ui/segmented-tab";
@@ -81,7 +81,9 @@ function notesOn({ overCount, overDepth, unreadFolders }: FlowListing): string[]
     return notes;
 }
 
-interface Props {
+export interface FinderProps {
+    /** What was typed before this was on screen. */
+    start?: string;
     onOpen: (path: string) => void;
     onClose: () => void;
 }
@@ -90,17 +92,23 @@ interface Props {
  * Finds a flow by what Round Info says about it, in place of the start screen's
  * own column. The folder is read when this mounts and at no other time.
  */
-export default function FlowFinder({ onOpen, onClose }: Props) {
+export default function FlowFinder({ start = "", onOpen, onClose }: FinderProps) {
     const [folder, setFolder] = useState<Folder>({ state: "loading" });
-    const [text, setText] = useState("");
+    const [text, setText] = useState(start);
     const [decision, setDecision] = useState<DecisionFilter>("any");
     const [cursor, setCursor] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLDivElement>(null);
 
+    // Before the browser can deliver another key, which would land nowhere.
+    useLayoutEffect(() => {
+        const input = inputRef.current;
+        input?.focus();
+        input?.setSelectionRange(input.value.length, input.value.length);
+    }, []);
+
     useEffect(() => {
         let mounted = true;
-        inputRef.current?.focus();
         void readFolder().then((read) => {
             if (mounted) setFolder(read);
         });

@@ -44,6 +44,54 @@ describe("finding a flow from the start screen", () => {
         expect(screen.getByTestId("flow-finder-input")).toHaveFocus();
     });
 
+    it("keeps every letter typed straight after the key", async () => {
+        render(<StartScreen />);
+        await userEvent.keyboard("/berkeley");
+        await screen.findByTestId("flow-finder");
+        expect(screen.getByTestId("flow-finder-input")).toHaveValue("berkeley");
+    });
+
+    describe("before the finder has loaded", () => {
+        /** Pressed in one go, so nothing loads in between. */
+        const press = (...keys: string[]) => {
+            for (const key of keys) fireEvent.keyDown(document.body, { key });
+            expect(finder()).toBeNull();
+        };
+
+        it("holds the query, and runs none of the start screen's keys", async () => {
+            render(<StartScreen />);
+            press("/", "n", "s", "x", "Backspace", " ", "3", "Enter", "ArrowDown");
+            expect(screen.getByTestId("start-find")).toBeVisible();
+            await screen.findByTestId("flow-finder");
+            const input = screen.getByTestId<HTMLInputElement>("flow-finder-input");
+            expect(input).toHaveValue("ns 3");
+            expect([input.selectionStart, input.selectionEnd]).toEqual([4, 4]);
+            expect(useFlowStore.getState().newFlowOpen).toBe(false);
+            expect(useFlowStore.getState().settingsOpen).toBe(false);
+            expect(replace).not.toHaveBeenCalled();
+        });
+
+        it("clears it on Escape, and leaves on a second", async () => {
+            render(<StartScreen />);
+            press("/", "x", "Escape", "y");
+            await screen.findByTestId("flow-finder");
+            expect(screen.getByTestId("flow-finder-input")).toHaveValue("y");
+            await userEvent.keyboard("{Escape}{Escape}");
+
+            press("n");
+            expect(useFlowStore.getState().newFlowOpen).toBe(true);
+        });
+
+        it("does not open once Escape has left it", async () => {
+            render(<StartScreen />);
+            press("/", "x", "Escape", "Escape");
+            await settle();
+            expect(finder()).toBeNull();
+            press("s");
+            expect(useFlowStore.getState().settingsOpen).toBe(true);
+        });
+    });
+
     it("opens from its row, which carries the key", async () => {
         render(<StartScreen />);
         const row = screen.getByTestId("start-find");

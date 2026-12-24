@@ -555,6 +555,65 @@ describe("what Round Info already says", () => {
         });
     });
 
+    it("asks before a school goes in beside a typed name that may not be from there", () => {
+        type Entry = [school: string, code: string, first?: string];
+        const read = (event: "ld" | "policy", aff: Entry, neg?: Entry, typed = ana) => {
+            const said = (entry?: Entry) => {
+                const [school = null, code = null, first] = entry ?? [];
+                return { school, code, debaters: first ? [{ first, last: null }] : [] };
+            };
+            const pasted = `AFF ${aff.join(" ")} / NEG ${neg?.join(" ")}`;
+            const answer = answered({ aff: said(aff), neg: said(neg) });
+            const changes = changesFor(answer, pasted, event, typed);
+            const patch = applyPairing(typed, changes.filter(isTrusted));
+            return { told: told(changes), now: { ...typed, ...patch } };
+        };
+        const ana = named({ aff: team(["Ana", "Wang"]) });
+        expect(read("ld", ["Emory", "BW", "Bo"])).toEqual({
+            told: { affSchool: "Emory (team)", "aff.first": "Bo Wang (name)" },
+            now: ana,
+        });
+        // Initials are chance when the paste has no other team, and none in common
+        // would take the typed name off.
+        const alone: ["ld" | "policy", Entry][] = [
+            ["ld", ["Emory", "AW"]],
+            ["ld", ["Emory", "BK", "Bo"]],
+            ["policy", ["Emory", "WK"]],
+            ["policy", ["Emory", "WK", "Cy"]],
+        ];
+        for (const [event, aff] of alone) expect(read(event, aff).now, aff.join(" ")).toEqual(ana);
+        const liz = named({ aff: team(["Liz", "Wang"]) });
+        const elizabeth: Entry = ["Stuyvesant", "EW", "Elizabeth"];
+        expect(read("ld", ["Emory", "BW", "Bo"], elizabeth, liz).now).toEqual({
+            ...liz,
+            negSchool: "Stuyvesant",
+            neg: team(["Elizabeth", "W"]),
+        });
+
+        // The paste's other team settles it, unless both could be theirs.
+        const own: Entry = ["Stuyvesant", "WN"];
+        expect(read("policy", own, ["Emory", "LK"]).now).toMatchObject({
+            affSchool: "Stuyvesant",
+            aff: team(["Ana", "Wang"], ["", "N"]),
+        });
+        expect(read("policy", own, ["Emory", "WK"]).told).toMatchObject({
+            affSchool: "Stuyvesant (team)",
+            "aff.second": "N (team)",
+        });
+        // A first name says more than an initial that both have.
+        expect(read("policy", ["Emory", "WK"], [...own, "Ana"]).now).toMatchObject({
+            affSchool: "Emory",
+            aff: team(["", "W"], ["", "K"]),
+            negSchool: "Stuyvesant",
+            neg: team(["Ana", "Wang"], ["", "N"]),
+        });
+        // Nor do other debaters join a school that was typed when the paste has none.
+        const stuyvesant = { ...ana, affSchool: "Stuyvesant" };
+        const answer = answered({ aff: { code: "LK" } });
+        const others = changesFor(answer, "AFF LK", "policy", stuyvesant);
+        expect(told(others)).toEqual({ "aff.first": "L (team)", "aff.second": "K (team)" });
+    });
+
     it("replaces another team's name whole", () => {
         const scouting = named({ aff: team(["Al", "Zed"]) });
         const debaters = [{ first: null, last: "Rosen" }];

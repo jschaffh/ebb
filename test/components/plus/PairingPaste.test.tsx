@@ -159,11 +159,16 @@ describe("filling in", () => {
         expect(row).toHaveTextContent("Mike NgMichael NgCheck the name");
         await waitFor(() => expect(screen.getByTestId("pairing-apply")).toHaveFocus());
         await userEvent.keyboard("{Enter}");
-        expect(scouting()).toMatchObject({ affSchool: "Lynbrook", aff: mike });
+        // Michael may be somebody else, and then it is not Mike's school either.
+        expect(scouting().affSchool).toBeFalsy();
+        expect(scouting().aff).toEqual(mike);
 
         await fillFrom("AFF Lynbrook MN\nMichael : he/him/his");
-        await userEvent.click(await screen.findByTestId("pairing-aff.first"));
+        expect(await screen.findByTestId("pairing-affSchool")).toHaveTextContent("Check the team");
+        await userEvent.click(screen.getByTestId("pairing-affSchool"));
+        await userEvent.click(screen.getByTestId("pairing-aff.first"));
         await userEvent.click(screen.getByTestId("pairing-apply"));
+        expect(scouting().affSchool).toBe("Lynbrook");
         expect(scouting().aff.first).toEqual({ first: "Michael", last: "Ng" });
     });
 

@@ -508,6 +508,10 @@ function fitOf(pair: Pair, next: Seats, school: SchoolMatch): Fit {
     };
 }
 
+/** Whether two halves agree and one is more than an initial, as in "Ana W" for "Ana Wang". */
+const isMostOfName = (shared: number[]) =>
+    shared.length > 1 && shared.some((letters) => letters > 1);
+
 /** How sure it is that two teams with the same debaters are one, at two schools. */
 const ONLY_NAMES = 1;
 
@@ -521,9 +525,9 @@ function sameness(team: TeamRead, had: Team, size: 1 | 2): number {
     const school = schoolMatch(team.school, had.school);
     const { shared, other, maybe } = fitOf(had.pair, lineUp(team, had.pair, size), school);
     if (other && shared.length === 0) return 0;
-    const names = shared.length > 0 && !other ? 1 : 0;
-    if (school === 0) return names * ONLY_NAMES;
-    const sure = (school ? 3 + school : 0) + 2 * names;
+    const named = shared.length > 0 && !other;
+    if (school === 0) return named ? ONLY_NAMES : 0;
+    const sure = (school ? 3 + school : 0) + (named ? (isMostOfName(shared) ? 3 : 2) : 0);
     return sure || (maybe && !other ? ONLY_NAMES : 0);
 }
 
@@ -538,9 +542,27 @@ const isBlank = (team: TeamRead) => !team.school && !team.code && team.debaters.
  */
 function loneSameness(team: TeamRead, had: Team, size: 1 | 2): number {
     const { shared } = fitOf(had.pair, lineUp(team, had.pair, size), null);
-    const inFull = shared.some((letters) => letters > 1);
-    if (shared.length > 1 && inFull) return sameness(team, had, size);
-    return shared.length > 1 || inFull ? ONLY_NAMES : 0;
+    if (isMostOfName(shared)) return sameness(team, had, size);
+    return shared.length > 1 || shared.some((letters) => letters > 1) ? ONLY_NAMES : 0;
+}
+
+/** Whether there is more of a name than an initial, which another paste would bring. */
+const isTyped = (d: Debater) => lettersOf(d.first).length > 1 || lettersOf(d.last).length > 1;
+
+/**
+ * Whether a side would get a school or other debaters beside a typed name that
+ * may not be theirs. Where a school is missing the names have to say that it is:
+ * more than they say it of the paste's other team, and by most of a name when
+ * that team has none.
+ */
+function isUnclear(read: PairingRead, side: Side, had: Team, size: 1 | 2): boolean {
+    const [team, other] = [read[side], read[across(side)]];
+    if (schoolMatch(team.school, had.school) !== null || !had.pair.some(isTyped)) return false;
+    const fit = fitOf(had.pair, lineUp(team, had.pair, size), null);
+    if (!team.school && !(fit.other && fit.shared.length === 0)) return false;
+    return other.code || other.debaters.length > 0
+        ? sameness(team, had, size) <= Math.max(ONLY_NAMES, sameness(other, had, size))
+        : loneSameness(team, had, size) <= ONLY_NAMES;
 }
 
 /**
@@ -781,14 +803,17 @@ function teamChanges(
             });
         });
         const unsure = now.maybeSame || rows.some((row) => row.doubt === "unseen");
-        return { rows, another: now.another, unsure };
+        const asks = (now.another && unsure) || (!crossed && isUnclear(read, side, old, size));
+        return { rows, asks, unsure };
     });
 
     // A move that only the names speak for is no surer than a side that does.
     const unsure = moved <= ONLY_NAMES || sides.some((side) => side.unsure);
     return sides.flatMap((side) =>
-        (crossed ? unsure : side.another && side.unsure)
-            ? side.rows.map((row) => (row.doubt === "unseen" ? row : { ...row, doubt: "team" }))
+        (crossed ? unsure : side.asks)
+            ? side.rows.map((row) =>
+                  row.doubt && !isTrusted(row) ? row : { ...row, doubt: "team" },
+              )
             : side.rows,
     );
 }

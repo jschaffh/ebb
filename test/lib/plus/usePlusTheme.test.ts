@@ -7,6 +7,7 @@ import { PRESET_THEMES } from "@/lib/plus/themes";
 import { useDefaultSideColors, useThemePreview } from "@/lib/plus/usePlusTheme";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 import { DEFAULT_SIDE_COLORS } from "@/lib/theme/applySideColors";
+import type { ThemeMode } from "@/lib/theme/mode";
 import { useThemeSync } from "@/lib/theme/useThemeSync";
 
 const root = document.documentElement;
@@ -94,9 +95,13 @@ describe("leaving an ebb+ theme", () => {
 
 describe("another browser tab", () => {
     /** The settings as a tab that last changed one of its own would store them. */
-    function fromAnotherTab(change: Record<string, unknown>) {
+    function fromAnotherTab(change: Record<string, unknown>, mode?: ThemeMode) {
         const stored = JSON.parse(localStorage.getItem("ebb-display-settings")!);
-        const newValue = JSON.stringify({ ...stored, plus: { ...stored.plus, ...change } });
+        const newValue = JSON.stringify({
+            ...stored,
+            theme: mode ?? stored.theme,
+            plus: { ...stored.plus, ...change },
+        });
         localStorage.setItem("ebb-display-settings", newValue);
         act(() => {
             window.dispatchEvent(
@@ -104,7 +109,8 @@ describe("another browser tab", () => {
             );
         });
     }
-    const stored = () => JSON.parse(localStorage.getItem("ebb-display-settings")!).plus;
+    const all = () => JSON.parse(localStorage.getItem("ebb-display-settings")!);
+    const stored = () => all().plus;
 
     it("does not lose a theme or a trigger to a setting changed in this one", () => {
         fromAnotherTab({
@@ -124,6 +130,14 @@ describe("another browser tab", () => {
         expect(stored().themes).toEqual({ "night-owl": own });
     });
 
+    it("goes to Dark/White with it, and leaves the choice standing", () => {
+        act(() => store().setPlus({ theme: "midnight" }));
+        fromAnotherTab({ theme: null }, "dark");
+        expect([wearing(), isDark()]).toEqual([null, true]);
+        act(() => store().setSideColor("aff", "#007a3d"));
+        expect([all().theme, all().plus.theme]).toEqual(["dark", null]);
+    });
+
     it("ignores storage that holds no ebb+ settings", () => {
         act(() => store().setPlus({ theme: "cream" }));
         for (const [key, newValue] of [
@@ -136,7 +150,7 @@ describe("another browser tab", () => {
                 window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
             });
         }
-        expect(store().plus.theme).toBe("cream");
+        expect([store().theme, store().plus.theme]).toEqual(["light", "cream"]);
     });
 });
 

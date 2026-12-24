@@ -723,6 +723,9 @@ export class SpeechSync {
             if (!this.first) this.keepUp(round, heard);
             return;
         }
+        // Stopped meanwhile, or the doc is to be read again first, after which there is
+        // another pass.
+        const isOver = () => this.stopped || this.heard !== heard;
         const repeated = turn.shared ? extraCopies(heard.lines) : [];
         if (
             await this.dropCopies(
@@ -731,6 +734,7 @@ export class SpeechSync {
             )
         )
             return;
+        if (isOver()) return;
 
         const memory = this.memoryFor(round, heard);
         if (!memory || this.asking) return;
@@ -741,8 +745,7 @@ export class SpeechSync {
             return this.pause("behind");
         }
         const copies = this.recognise(round, memory, heard.lines, turn.shared);
-        // It can have been stopped while it was looked at whether any are to go.
-        if ((await this.dropCopies(heard, copies)) || this.stopped) return;
+        if ((await this.dropCopies(heard, copies)) || isOver()) return;
 
         const plan = this.plan(this.round()!, memory, heard);
         if (!plan) return;

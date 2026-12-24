@@ -13,6 +13,7 @@
  */
 
 import type { FlowRound, FlowSheet } from "@/lib/model/flow";
+import { healSheet } from "@/lib/plus/healSheet";
 
 import { vectorOf } from "./delta";
 import { projectDoc, seedDoc, seedSheet } from "./doc";
@@ -173,18 +174,21 @@ export function driftedSheetIds(round: FlowRound): string[] {
 /**
  * Repairs every drifted sheet, and names the ones it touched.
  *
- * Repairs nothing while a session is live. A repair re-seeds, which re-keys
- * every cell from its row position, and a peer still holding the old keys
- * merges the two sets into one doubled column: the flows stop matching, and
- * unlike the drift it would have fixed there is no way back. Solo, there is
- * nobody to disagree with, so the repair is free.
+ * Repairs nothing while a session is live. A sheet the replica never had is
+ * seeded, which keys every cell from its row position, and a peer still holding
+ * other keys merges the two sets into one doubled column: the flows stop
+ * matching, and unlike the drift it would have fixed there is no way back. Any
+ * other sheet is repaired cell by cell, since a round shared once can be shared
+ * again.
  */
 export function healReplica(round: FlowRound): string[] {
     if (onLocalChange) return [];
     const drifted = driftedSheetIds(round);
     for (const id of drifted) {
         const sheet = round.sheets.find((s) => s.id === id);
-        if (sheet) resyncSheet(sheet);
+        const healed = sheet && live && healSheet(live.doc, sheet, live);
+        if (healed) live!.doc = healed;
+        else if (sheet) resyncSheet(sheet);
     }
     return drifted;
 }

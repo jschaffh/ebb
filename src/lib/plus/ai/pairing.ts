@@ -408,26 +408,138 @@ function isGuess(old: Pair, next: (Slot | undefined)[], seat: 0 | 1, size: 1 | 2
 
 // --- Teams ---------------------------------------------------------------------
 
+/** A team as Round Info has it. */
+interface Team {
+    school: string;
+    pair: Pair;
+}
+
 const NOBODY: Debater = { first: "", last: "" };
 
+const teamOn = (scouting: Scouting, side: Side): Team => ({
+    school: scouting[`${side}School`]?.trim() ?? "",
+    pair: [scouting[side].first, scouting[side].second],
+});
+
+/** A paste's debaters as they line up with the ones a team has. */
+const lineUp = (team: TeamRead, pair: Pair, size: 1 | 2) =>
+    inOrder(pair, debatersOf(team, size, pair));
+
+/** Whether a paste's debaters are the ones a team has. */
+interface Fit {
+    /** One of them is, by a last name or an initial. */
+    some: boolean;
+    /** One of them cannot be. A first name beside a last name says nothing either way. */
+    other: boolean;
+}
+
+function fitOf(pair: Pair, next: (Slot | undefined)[]): Fit {
+    const each = pair.flatMap((old, i) =>
+        next[i] && !isEmpty(old) ? [likeness(old, next[i])] : [],
+    );
+    return { some: each.some((fit) => fit > 1), other: each.includes(0) };
+}
+
+/** How sure it is that two teams with the same debaters are one, at two schools. */
+const ONLY_NAMES = 1;
+
 /**
- * Who Round Info has for the team a paste puts on a side, which is where a name
- * the paste shortens can be found whole. A team that was on the other side
- * brings its names along, and a team that was on neither has none here.
+ * How sure it is that a team in the paste is one that Round Info has. The school
+ * says it first. The names settle it between two teams of one school, however
+ * each is spelled, or where a school is blank. Against the school they count for
+ * the least.
  */
-function namesFor(side: Side, read: PairingRead, scouting: Scouting, said: boolean): Pair {
-    const other = side === "aff" ? "neg" : "aff";
-    const { school } = read[side];
-    const pair = (of: Side): Pair => [scouting[of].first, scouting[of].second];
-    const match = (name: string, on: Side) => schoolMatch(name, scouting[`${on}School`] ?? "") ?? 0;
-    const here = match(school, side);
-    const there = match(school, other);
-    const stays = match(read[other].school, other);
-    if (there > here && there > stays) return pair(other);
+function sameness(team: TeamRead, had: Team, size: 1 | 2): number {
+    const school = schoolMatch(team.school, had.school);
+    const { some, other } = fitOf(had.pair, lineUp(team, had.pair, size));
+    if (other && !some) return 0;
+    const names = some && !other ? 1 : 0;
+    if (school === 0) return names * ONLY_NAMES;
+    return (school ? 3 + school : 0) + 2 * names;
+}
+
+const across = (side: Side): Side => (side === "aff" ? "neg" : "aff");
+
+/**
+ * How sure it is that the paste has Round Info's teams on each other's sides, and
+ * 0 when it does not. Settled for both sides at once, so that a flip moves each
+ * team whole.
+ */
+function crossing(read: PairingRead, scouting: Scouting, size: 1 | 2): number {
+    const sum = (seat: (side: Side) => Side) =>
+        (["aff", "neg"] as const)
+            .map((side) => sameness(read[side], teamOn(scouting, seat(side)), size))
+            .reduce((a, b) => a + b);
+    const moved = sum(across);
+    return moved > sum((side) => side) ? moved : 0;
+}
+
+/**
+ * A paste that does not say who is on which side, with its teams where Round Info
+ * has them. The order they are listed in is no reason to turn a round around.
+ */
+export function seated(
+    read: PairingRead,
+    scouting: Scouting,
+    event: EventId | undefined,
+): PairingRead {
+    const turned = !read.sidesKnown && crossing(read, scouting, debatersPerSide(event)) > 0;
+    return turned ? swapSides(read) : read;
+}
+
+/** What a side of a paste comes to beside the team Round Info has for it. */
+interface Placed {
+    school: string;
+    /** Whether the paste or Round Info has the school, and not the model alone. */
+    known: boolean;
+    /** Who Round Info has for this team, and nobody for one it does not know. */
+    pair: Pair;
+    next: (Slot | undefined)[];
+    /** Whether this is another team than Round Info's. */
+    another: boolean;
+    /** Whether it may be the same one all the same, by a name ebb cannot match. */
+    maybeSame: boolean;
+}
+
+function placed(
+    team: TeamRead,
+    old: Team,
+    schools: string[],
+    crossed: boolean,
+    size: 1 | 2,
+    said: (value: string) => boolean,
+): Placed {
+    const there = lineUp(team, old.pair, size);
+    const { some, other } = fitOf(old.pair, there);
+    const strangers = other && !some;
+    const match = schoolMatch(team.school, old.school);
+    // A school the model spells out is not made up when Round Info has it too.
+    const typed = said(team.school)
+        ? undefined
+        : (schools.find((school) => schoolMatch(team.school, school) === 2) ??
+          (match === 1 && said(old.school) ? old.school : undefined));
+    const known = said(team.school) || typed !== undefined;
+    // A team that moves without a word about its school brings the one it had.
+    const brought = crossed && !strangers ? old.school : "";
+    const another = match === 0 || (crossed && !team.school && strangers);
+    // Round Info has no undo, so unless a debater is another one, a person has to
+    // say that this is another team before a name that was typed goes. An initial
+    // is no loss.
+    const isLost = (d: Debater, i: number) =>
+        d.first.trim().length > Math.max(1, there[i]?.first.length ?? 0) ||
+        d.last.trim().length > Math.max(1, there[i]?.last.length ?? 0);
     // A school the paste does not say may be the model's mistake, and a mistake
-    // is no reason to give up a name a debater typed.
-    const replaced = said && school && scouting[`${side}School`]?.trim() && here === 0;
-    return replaced ? [NOBODY, NOBODY] : pair(side);
+    // is no reason to give up a name either.
+    const replaced = another && (crossed ? other : known);
+    const pair: Pair = replaced ? [NOBODY, NOBODY] : old.pair;
+    return {
+        school: (typed ?? team.school) || brought,
+        known,
+        pair,
+        next: replaced ? lineUp(team, pair, size) : there,
+        another,
+        maybeSame: another && known && !other && old.pair.some(isLost),
+    };
 }
 
 // --- Proposed changes ----------------------------------------------------------
@@ -437,7 +549,12 @@ export type Doubt =
     /** The paste does not say it, so the model may have made it up. */
     | "unseen"
     /** The paste does not say which partner has which last name or initial. */
-    | "guess";
+    | "guess"
+    /** It is not sure which team this is, so all of the team starts left out together. */
+    | "team";
+
+/** Whether a change starts ticked. */
+export const isTrusted = ({ doubt }: PairingChange): boolean => !doubt || doubt === "guess";
 
 type TextField = "tournament" | "round" | "flight" | "date" | "judge" | "affSchool" | "negSchool";
 type DebaterField = `${Side}.${"first" | "second"}`;
@@ -447,7 +564,7 @@ interface ChangeBase {
     /** The side it is about, for its color. */
     side?: Side;
     before: string;
-    /** Empty where a name is taken out. */
+    /** Empty where a name or a school is taken out. */
     after: string;
     doubt?: Doubt;
 }
@@ -463,8 +580,8 @@ const fullName = (d: Debater) =>
 
 /**
  * What a paste would change in Round Info. What it does not mention is not
- * listed, but for the names of a team it replaces: they would be left standing
- * under the new one.
+ * listed, but for what a team leaves behind on a side: a school or a name of the
+ * old team would be left standing beside the new one.
  */
 export function pairingChanges(
     read: PairingRead,
@@ -473,12 +590,9 @@ export function pairingChanges(
     pasted: string,
     today: Date,
 ): PairingChange[] {
-    const sides = sideLabels(event);
-    const size = debatersPerSide(event);
     const seen = finder(pasted);
     const changes: PairingChange[] = [];
-
-    const text = (field: TextField, label: string, value: string, known: boolean, side?: Side) => {
+    const text = (field: TextField, label: string, value: string, known: boolean) => {
         const before = scouting[field] ?? "";
         if (!value || value === before.trim()) return;
         changes.push({
@@ -487,47 +601,87 @@ export function pairingChanges(
             before,
             after: value,
             value,
-            ...(side && { side }),
             ...(!known && { doubt: "unseen" }),
         });
     };
-
     text("tournament", "Tournament", read.tournament, seen.words(read.tournament));
     text("round", "Round", read.round, seen.round(read.round));
     text("flight", "Flight", read.flight, seen.flight(read.flight));
     text("date", "Date", toIsoDate(read.date, today), seen.words(read.date));
     text("judge", "Judge", read.judges.join(", "), read.judges.every(seen.words));
+    return [...changes, ...teamChanges(read, scouting, event, seen)];
+}
 
-    for (const side of ["aff", "neg"] as const) {
-        const { label, speakers } = sides[side];
+/**
+ * What a paste would change about the two teams. A side that gets another team
+ * starts ticked whole or not at all, since half of one team beside half of
+ * another is worse than either.
+ */
+function teamChanges(
+    read: PairingRead,
+    scouting: Scouting,
+    event: EventId | undefined,
+    seen: Finder,
+): PairingChange[] {
+    const size = debatersPerSide(event);
+    const moved = crossing(read, scouting, size);
+    const crossed = moved > 0;
+    const schools = [teamOn(scouting, "aff").school, teamOn(scouting, "neg").school];
+
+    const sides = (["aff", "neg"] as const).map((side) => {
+        const { label, speakers } = sideLabels(event)[side];
         const team = read[side];
-        text(`${side}School`, `${label} school`, team.school, seen.words(team.school), side);
+        const old = teamOn(scouting, crossed ? across(side) : side);
+        const now = placed(team, old, schools, crossed, size, seen.words);
+        const rows: PairingChange[] = [];
 
-        const old = namesFor(side, read, scouting, seen.words(team.school));
-        const next = inOrder(old, debatersOf(team, size, old));
+        const before = scouting[`${side}School`] ?? "";
+        if ((now.school || crossed) && now.school !== before.trim()) {
+            rows.push({
+                field: `${side}School`,
+                label: `${label} school`,
+                side,
+                before,
+                after: now.school,
+                value: now.school,
+                ...(!now.known && { doubt: "unseen" }),
+            });
+        }
+
         const code = seen.words(team.code) ? plain(team.code) : "";
-        const known = (part: string) => seen.words(part) || code.includes(plain(part));
+        const isSaid = (part: string) => seen.words(part) || code.includes(plain(part));
         ([0, 1] as const).forEach((i) => {
             const seat = i === 0 ? "first" : "second";
-            const before = scouting[side][seat];
-            const found = next[i];
-            const value = found ? merged(old[i], found) : old[i];
-            if (fullName(value) === fullName(before)) return;
-            const written = !found || (known(found.first) && known(found.last));
-            const guessed = isGuess(old, next, i, size);
+            const [had, found] = [now.pair[i], now.next[i]];
+            const value = found ? merged(had, found) : had;
+            const [was, after] = [fullName(scouting[side][seat]), fullName(value)];
+            if (after === was) return;
+            // What Round Info has already is nothing the model made up.
+            const own = !found || after === fullName(had);
+            const written = own || (isSaid(found.first) && isSaid(found.last));
+            const guessed = isGuess(now.pair, now.next, i, size);
             const doubt = !written ? "unseen" : guessed ? "guess" : undefined;
-            changes.push({
+            rows.push({
                 field: `${side}.${seat}`,
                 label: speakers[i],
                 side,
-                before: fullName(before),
-                after: fullName(value),
+                before: was,
+                after,
                 value,
                 ...(doubt && { doubt }),
             });
         });
-    }
-    return changes;
+        const unsure = now.maybeSame || rows.some((row) => row.doubt === "unseen");
+        return { rows, another: now.another, unsure };
+    });
+
+    // A move that only the names speak for is no surer than a side that does.
+    const unsure = moved <= ONLY_NAMES || sides.some((side) => side.unsure);
+    return sides.flatMap((side) =>
+        (crossed ? unsure : side.another && side.unsure)
+            ? side.rows.map((row) => (row.doubt === "unseen" ? row : { ...row, doubt: "team" }))
+            : side.rows,
+    );
 }
 
 /** The patch for the changes a debater kept, over what Round Info holds now. */
@@ -555,11 +709,17 @@ const patchTeam = (patch: Partial<Scouting>, scouting: Scouting, side: Side) =>
 
 // --- Checking against the paste ------------------------------------------------
 
+interface Finder {
+    words: (value: string) => boolean;
+    round: (value: string) => boolean;
+    flight: (value: string) => boolean;
+}
+
 /**
  * Answers whether the paste says a thing. Loosely: case, accents, punctuation
  * and order do not count, so "Patrick Fox" is in "FOX, PATRICK".
  */
-function finder(pasted: string) {
+function finder(pasted: string): Finder {
     const text = plain(pasted);
     const have = new Set(wordsOf(pasted));
     const run = wordsOf(pasted).join("");

@@ -218,6 +218,91 @@ describe("filling in", () => {
         });
     });
 
+    describe("over two teams that are already there", () => {
+        const name = (first: string, last: string) => ({ first, last });
+        const wangNg = { first: name("Ana", "Wang"), second: name("Bo", "Ng") };
+        const wuTan = { first: name("Cy", "Wu"), second: name("Di", "Tan") };
+        const teams = () => {
+            const { affSchool, aff, negSchool, neg } = scouting();
+            return { affSchool, aff, negSchool, neg };
+        };
+        const ticked = () =>
+            [...screen.getByTestId("pairing-preview").querySelectorAll("input")].map(
+                (box) => box.checked,
+            );
+
+        beforeEach(() => {
+            useFlowStore.getState().loadRound(makeFlowRound({ event: "pf" }));
+            useFlowStore.getState().setScouting({
+                affSchool: "Stuyvesant",
+                aff: wangNg,
+                negSchool: "Bronx Science",
+                neg: wuTan,
+            });
+        });
+
+        const flipped = {
+            affSchool: "Bronx Science",
+            aff: wuTan,
+            negSchool: "Stuyvesant",
+            neg: wangNg,
+        };
+        const read = (sides_known: boolean) =>
+            answered({
+                sides_known,
+                aff: { school: "Bronx Science", code: "WT" },
+                neg: { school: "Stuyvesant", code: "WN" },
+            });
+
+        it("moves both whole on Enter, though the paste shortens their schools", async () => {
+            onDesktop(read(true));
+            open();
+            await fillFrom("AFF Bx Sci WT / NEG Stuy WN");
+            await waitFor(() => expect(screen.getByTestId("pairing-apply")).toHaveFocus());
+            expect(ticked()).toEqual(Array.from({ length: 6 }, () => true));
+            await userEvent.keyboard("{Enter}");
+            expect(teams()).toEqual(flipped);
+        });
+
+        it("clears the side a team left when there is nobody to put there", async () => {
+            const nobody = { first: name("", ""), second: name("", "") };
+            useFlowStore.getState().setScouting({ negSchool: "", neg: nobody });
+            onDesktop(answered({ neg: { school: "Stuyvesant", code: "WN" } }));
+            open();
+            await fillFrom("You are NEG: Stuyvesant WN. Room 5");
+            const row = await screen.findByTestId("pairing-affSchool");
+            expect(row).toHaveTextContent("StuyvesantNo school");
+            await userEvent.click(screen.getByTestId("pairing-apply"));
+            expect(teams()).toEqual({ ...flipped, affSchool: "", aff: nobody });
+        });
+
+        it("leaves both as they are on Enter when it is not sure who is who", async () => {
+            onDesktop(answered({ aff: { school: "Cal", code: "WN" } }));
+            useFlowStore.getState().setScouting({ affSchool: "Berkeley" });
+            const before = scouting();
+            open();
+            await fillFrom("AFF Cal WN");
+            const row = await screen.findByTestId("pairing-aff.first");
+            expect(row).toHaveTextContent("Ana WangWCheck the team");
+            expect(ticked()).toEqual([false, false, false]);
+            await userEvent.click(screen.getByTestId("pairing-apply"));
+            expect(scouting()).toBe(before);
+            // Nothing was taken from it, so it is there to try again.
+            expect(screen.getByTestId("pairing-text")).toHaveValue("AFF Cal WN");
+        });
+
+        it("turns nobody around for a paste that names no sides, until asked", async () => {
+            onDesktop(read(false));
+            open();
+            await fillFrom("Bronx Science WT / Stuyvesant WN");
+            const preview = await screen.findByTestId("pairing-preview");
+            expect(preview).toHaveTextContent("already has everything");
+            await userEvent.click(screen.getByTestId("pairing-swap"));
+            await userEvent.click(screen.getByTestId("pairing-apply"));
+            expect(teams()).toEqual(flipped);
+        });
+    });
+
     it("cancels without changing anything, and keeps the paste", async () => {
         onDesktop(LD.answer);
         const before = scouting();

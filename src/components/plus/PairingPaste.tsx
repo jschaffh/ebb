@@ -10,12 +10,14 @@ import { useAiLive } from "@/lib/plus/ai/live";
 import {
     applyPairing,
     type Doubt,
+    isTrusted,
     MAX_PASTE_CHARS,
     type PairingChange,
     pairingChanges,
     pairingQuestion,
     type PairingRead,
     readPairing,
+    seated,
     swapSides,
 } from "@/lib/plus/ai/pairing";
 import { PROVIDERS } from "@/lib/plus/ai/providers";
@@ -27,6 +29,7 @@ import { useAiRequest } from "./useAiRequest";
 const DOUBTS: Record<Doubt, string> = {
     unseen: "Not in your paste",
     guess: "Could be either partner",
+    team: "Check the team",
 };
 
 /** Fills Round Info from a pasted pairing. */
@@ -61,7 +64,8 @@ function Paste() {
             // for a press.
             const at = document.activeElement;
             setInterrupts(isTextEntryFocus(at) && !section.current?.contains(at));
-            setRead(found);
+            const { round } = useFlowStore.getState();
+            setRead(round ? seated(found, round.scouting, round.event) : found);
         });
     }
 
@@ -144,7 +148,8 @@ const withoutTeams = (choices: Choices): Choices =>
 
 /**
  * What the paste would change, each with a box to leave it out. A value the
- * paste does not say starts left out, since a model can make one up.
+ * paste does not say starts left out, since a model can make one up, and so does
+ * a team that cannot be told from the one already there.
  */
 function Preview({
     read,
@@ -171,7 +176,7 @@ function Preview({
     const { scouting, event } = round;
     const sides = sideLabels(event);
     const changes = pairingChanges(read, scouting, event, pasted, today);
-    const isKept = (change: PairingChange) => choices[change.field] ?? change.doubt !== "unseen";
+    const isKept = (change: PairingChange) => choices[change.field] ?? isTrusted(change);
     const kept = changes.filter(isKept);
 
     return (
@@ -181,7 +186,8 @@ function Preview({
             onSubmit={(e) => {
                 e.preventDefault();
                 if (kept.length > 0) setScouting(applyPairing(scouting, kept));
-                onClose(true);
+                // With nothing ticked nothing was taken, so the paste is still wanted.
+                onClose(kept.length > 0 || changes.length === 0);
             }}
         >
             <div className="flex items-center justify-between gap-4">
@@ -261,7 +267,9 @@ function Preview({
                                             {change.after}
                                         </span>
                                     ) : (
-                                        <span className="text-muted-foreground">No name</span>
+                                        <span className="text-muted-foreground">
+                                            {/School$/.test(change.field) ? "No school" : "No name"}
+                                        </span>
                                     )}
                                 </span>
                                 {change.doubt && (
@@ -269,7 +277,7 @@ function Preview({
                                         <Warning
                                             className={cn(
                                                 "size-3.5",
-                                                change.doubt === "unseen" && "text-destructive",
+                                                !isTrusted(change) && "text-destructive",
                                             )}
                                             weight="fill"
                                         />

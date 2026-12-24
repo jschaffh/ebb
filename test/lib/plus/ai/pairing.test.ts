@@ -4,9 +4,11 @@ import { emptyScouting } from "@/lib/model/flow";
 import type { Scouting } from "@/lib/model/types";
 import {
     applyPairing,
+    isTrusted,
     pairingChanges,
     pairingQuestion,
     readPairing,
+    seated,
     swapSides,
     toIsoDate,
 } from "@/lib/plus/ai/pairing";
@@ -349,21 +351,40 @@ describe("a paste that puts another team on a side", () => {
     };
 
     it("takes the old team's names off, and lists each one", () => {
-        const initials = over({ school: "Kansas", code: "RV" }, "AFF Kansas RV");
-        expect(initials.told).toEqual({
-            affSchool: "Kansas",
-            "aff.first": "R",
-            "aff.second": "V",
-        });
+        const both = over({ school: "Kansas", code: "LK" }, "AFF Kansas LK");
+        expect(both.told).toEqual({ affSchool: "Kansas", "aff.first": "L", "aff.second": "K" });
         const one = over(
             { school: "Kansas", debaters: [{ first: null, last: "Lopez" }] },
             "AFF Kansas Lopez",
         );
         expect(one.told).toEqual({ affSchool: "Kansas", "aff.first": "Lopez", "aff.second": "" });
         expect(one.patch.aff).toEqual(team(["", "Lopez"]));
-        const none = over({ school: "Kansas" }, "AFF Kansas");
+        // Initials are as much as another paste would bring.
+        const initials = { ...michigan, aff: team(["", "R"], ["", "V"]) };
+        const none = over({ school: "Kansas" }, "AFF Kansas", initials);
         expect(none.told).toEqual({ affSchool: "Kansas", "aff.first": "", "aff.second": "" });
         expect(none.patch.aff).toEqual(team(["", ""]));
+    });
+
+    it("asks before a typed name goes when nothing says the debaters are others", () => {
+        const asked = { affSchool: "Kansas (team)" };
+        expect(over({ school: "Kansas", code: "RV" }, "AFF Kansas RV").told).toEqual({
+            ...asked,
+            "aff.first": "R (team)",
+            "aff.second": "V (team)",
+        });
+        expect(over({ school: "Kansas" }, "AFF Kansas").told).toEqual({
+            ...asked,
+            "aff.first": " (team)",
+            "aff.second": " (team)",
+        });
+        // One initial in common is chance, and the other debater is somebody else.
+        const near = over({ school: "Kansas", code: "RK" }, "AFF Kansas RK").told;
+        expect(near).toEqual({ affSchool: "Kansas", "aff.first": "R", "aff.second": "K" });
+        // Nothing is lost by names as full as the ones there.
+        const lasts = { ...michigan, aff: team(["", "Rosen"], ["", "Vale"]) };
+        const kept = over({ school: "Kansas", code: "Rosen & Vale" }, "Kansas Rosen Vale", lasts);
+        expect(kept.told).toEqual({ affSchool: "Kansas" });
     });
 
     it.each([
@@ -400,13 +421,179 @@ describe("a paste that puts another team on a side", () => {
 
     it("does not take one school for another that it is inside of", () => {
         const scouting = { ...michigan, affSchool: "Arkansas" };
-        const { told: changed } = over({ school: "Kansas", code: "RV" }, "AFF Kansas RV", scouting);
-        expect(changed).toMatchObject({ "aff.first": "R", "aff.second": "V" });
+        const { told: changed } = over({ school: "Kansas", code: "LK" }, "AFF Kansas LK", scouting);
+        expect(changed).toMatchObject({ "aff.first": "L", "aff.second": "K" });
     });
 
     it("keeps the names when the paste does not say the school it answers with", () => {
         const { told: changed } = over({ school: "Kansas", code: "RV" }, "AFF RV");
         expect(changed).toEqual({ affSchool: "Kansas (unseen)" });
+        // Names that are not the old team's wait for their school.
+        expect(over({ school: "Kansas", code: "LK" }, "AFF LK").told).toEqual({
+            affSchool: "Kansas (unseen)",
+            "aff.first": "L (team)",
+            "aff.second": "K (team)",
+        });
+    });
+});
+
+describe("teams that trade sides", () => {
+    const round = named({
+        affSchool: "Stuyvesant",
+        aff: team(["Ana", "Wang"], ["Bo", "Ng"]),
+        negSchool: "Bronx Science",
+        neg: team(["Cy", "Wu"], ["Di", "Tan"]),
+    });
+    const turned = (scouting: Scouting) => ({
+        affSchool: scouting.negSchool,
+        aff: scouting.neg,
+        negSchool: scouting.affSchool,
+        neg: scouting.aff,
+    });
+    const flip = {
+        aff: { school: "Bronx Science", code: "WT" },
+        neg: { school: "Stuyvesant", code: "WN" },
+    };
+    /** Round Info after a debater presses Enter on what starts ticked. */
+    const entered = (scouting: Scouting, found: Parameters<typeof answered>[0], pasted: string) => {
+        const changes = changesFor(answered(found), pasted, "pf", scouting);
+        const { affSchool, aff, negSchool, neg } = {
+            ...scouting,
+            ...applyPairing(scouting, changes.filter(isTrusted)),
+        };
+        return { changes, now: { affSchool, aff, negSchool, neg } };
+    };
+
+    it.each([
+        "AFF Bx Sci WT / NEG Stuy WN",
+        "AFF Bronx Science WT / NEG Stuy WN",
+        "AFF Bx Sci WT / NEG Stuyvesant WN",
+    ])("move whole when the model spells out a school in %j", (pasted) => {
+        const { changes, now } = entered(round, flip, pasted);
+        expect(now).toEqual(turned(round));
+        expect(changes.every((change) => !change.doubt)).toBe(true);
+        // Round Info may be the one with the short names.
+        const short = { ...round, affSchool: "Stuy", negSchool: "Bx Sci" };
+        expect(entered(short, flip, "AFF Bx Sci WT / NEG Stuy WN").now).toEqual(turned(short));
+    });
+
+    it("move whole or not at all when a school cannot be told", () => {
+        const names = { aff: round.aff, neg: round.neg };
+        const cases: [Scouting, Parameters<typeof answered>[0], string][] = [
+            // A school in neither the paste nor Round Info as the model has it.
+            [{ ...round, affSchool: "Stuy Town" }, flip, "AFF Bronx Science WT / NEG STY WN"],
+            // One school under two names that have nothing in common.
+            [
+                { ...round, affSchool: "Berkeley" },
+                { ...flip, neg: { school: "Cal", code: "WN" } },
+                "AFF Bronx Science WT / NEG Cal WN",
+            ],
+            [
+                { ...round, affSchool: "Berkeley" },
+                { neg: { school: "Cal", code: "WN" } },
+                "NEG Cal WN",
+            ],
+            // A name the model made up.
+            [
+                round,
+                { ...flip, aff: { school: "Bronx Science", debaters: [{ last: "Abe" }] } } as never,
+                "AFF Bronx Science / NEG Stuyvesant WN",
+            ],
+        ];
+        for (const [scouting, found, pasted] of cases) {
+            const { changes, now } = entered(scouting, found, pasted);
+            expect(changes.length, pasted).toBeGreaterThan(0);
+            expect(changes.some(isTrusted), pasted).toBe(false);
+            expect(now, pasted).toMatchObject(names);
+        }
+    });
+
+    it("are told apart by their debaters when the schools do not decide", () => {
+        const one = { ...round, negSchool: "Stuyvesant" };
+        const codes = { aff: { school: "Stuyvesant", code: "WT" }, neg: flip.neg };
+        expect(entered(one, codes, "Stuyvesant WT v Stuyvesant WN").now).toEqual(turned(one));
+        // However each of the two is spelled.
+        const two = { ...one, negSchool: "Stuy" };
+        const where = {
+            aff: { school: "Stuy", code: "WN" },
+            neg: { school: "Stuyvesant", code: "WT" },
+        };
+        expect(entered(two, where, "Stuy WN v Stuyvesant WT").now).toMatchObject({
+            aff: round.aff,
+            neg: round.neg,
+        });
+
+        const blank = { ...round, affSchool: "", negSchool: "" };
+        expect(entered(blank, flip, "Bronx Science WT v Stuyvesant WN").now).toEqual(turned(round));
+
+        const alone = { aff: { code: "WT" }, neg: { code: "WN" } };
+        expect(entered(round, alone, "WT v WN").now).toEqual(turned(round));
+        // One initial that fits is no reason to move anyone.
+        const near = { aff: { code: "WN" }, neg: { code: "WX" } };
+        expect(entered(round, near, "WN v WX").now).toMatchObject({ aff: round.aff });
+    });
+
+    it("bring the other team across when the paste names only one", () => {
+        const { changes, now } = entered(
+            round,
+            { neg: { school: "Stuyvesant", code: "WN" } },
+            "You are NEG: Stuyvesant WN. Room 5",
+        );
+        expect(now).toEqual(turned(round));
+        expect(changes.map((change) => change.field)).toEqual([
+            "affSchool",
+            "aff.first",
+            "aff.second",
+            "negSchool",
+            "neg.first",
+            "neg.second",
+        ]);
+
+        // With nobody there to bring, the side they left is cleared, and listed.
+        const alone = named({ affSchool: round.affSchool, aff: round.aff });
+        const left = entered(alone, { neg: flip.neg }, "NEG Stuyvesant WN");
+        expect(told(left.changes)).toMatchObject({ affSchool: "", "aff.first": "" });
+        expect(left.now).toEqual({
+            affSchool: "",
+            aff: team(["", ""]),
+            negSchool: "Stuyvesant",
+            neg: round.aff,
+        });
+
+        // A new opponent does not hold up the flip, whatever initial they share.
+        for (const code of ["RV", "WV"]) {
+            const pasted = `AFF Emory ${code} / NEG Stuyvesant WN`;
+            const found = { ...flip, aff: { school: "Emory", code } };
+            expect(entered(round, found, pasted).now).toEqual({
+                affSchool: "Emory",
+                aff: team(["", code[0]], ["", code[1]]),
+                negSchool: "Stuyvesant",
+                neg: round.aff,
+            });
+        }
+
+        // Another opponent takes nothing from the team that moved.
+        const met = { neg: flip.neg, aff: { debaters: [{ first: null, last: "Vale" }] } };
+        expect(entered(round, met, "Stuyvesant WN are NEG vs Vale").now).toEqual({
+            affSchool: "",
+            aff: team(["", "Vale"]),
+            negSchool: "Stuyvesant",
+            neg: round.aff,
+        });
+    });
+
+    it("stay where Round Info has them when the paste names no sides", () => {
+        const read = (sides_known: boolean) => readPairing(answered({ ...flip, sides_known }))!;
+        const flipped = read(false);
+        const kept = seated(flipped, round, "pf");
+        expect(kept).toEqual(swapSides(flipped));
+        const pasted = "Bronx Science WT / Stuyvesant WN";
+        expect(pairingChanges(kept, round, "pf", pasted, TODAY)).toEqual([]);
+        // The debater can still turn them around, and a paste that says so does.
+        const swapped = pairingChanges(swapSides(kept), round, "pf", pasted, TODAY);
+        expect(applyPairing(round, swapped)).toEqual(turned(round));
+        expect(seated(read(true), round, "pf")).toEqual(read(true));
+        expect(seated(flipped, emptyScouting(), "pf")).toBe(flipped);
     });
 });
 

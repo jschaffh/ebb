@@ -11,6 +11,7 @@ import { columnsForFlowSheet, orderOf } from "@/lib/grid/flowColumns";
 import { type FlowRound, sortedSheets } from "@/lib/model/flow";
 
 import type { AiObject, AiQuestion } from "./port";
+import { quoted } from "./quoted";
 
 /** About 30,000 tokens, which is a long round and a bill in cents. */
 export const MAX_FLOW_CHARS = 120_000;
@@ -95,7 +96,7 @@ export function reportQuestion(round: FlowRound): (AiQuestion & { cut: boolean }
     const short = cut ? " Some of it was cut to fit, so the end of a line may be missing." : "";
     return {
         system: `${SYSTEM}\n\nThis is a ${name} round, and its sides are ${aff.label} (aff) and ${neg.label} (neg). The speeches with something in them are ${speeches.join(", ")}.${short}`,
-        text: `<flow>\n${text.replace(/<\/?flow/gi, "")}\n</flow>`,
+        text: quoted("flow", text),
         schema: {
             type: "object",
             properties: {

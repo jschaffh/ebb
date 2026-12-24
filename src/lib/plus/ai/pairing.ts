@@ -12,6 +12,7 @@ import { type EventId, getEvent, sideLabels } from "@/lib/format/events";
 import type { Debater, Scouting, Side } from "@/lib/model/types";
 
 import type { AiObject, AiQuestion } from "./port";
+import { quoted } from "./quoted";
 
 /** One round's worth of any paste, with room for the greetings around it. */
 export const MAX_PASTE_CHARS = 12_000;
@@ -78,11 +79,9 @@ Pronouns, rooms, start times, links and coaches are not part of any answer.`;
 export function pairingQuestion(pasted: string, event: EventId | undefined): AiQuestion {
     const { name } = getEvent(event);
     const size = debatersPerSide(event) === 1 ? "one debater" : "two debaters";
-    // A paste cannot close the tag it sits in.
-    const text = pasted.replace(/<\/?pasted/gi, "");
     return {
         system: `${SYSTEM}\n\nThis round is ${name}, so a team is ${size}.`,
-        text: `<pasted>\n${text}\n</pasted>`,
+        text: quoted("pasted", pasted),
         schema: SCHEMA,
     };
 }

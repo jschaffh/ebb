@@ -14,14 +14,18 @@ import { cn } from "@/lib/utils";
  */
 export default function ThemeSwatch({
     colors,
+    ebb = false,
     className,
 }: {
     colors: ThemeColors;
+    /** One of ebb's own looks, where the debater's side colors are never shaded. */
+    ebb?: boolean;
     className?: string;
 }) {
     const aff = useFlowStore((s) => s.affColor);
     const neg = useFlowStore((s) => s.negColor);
     const { chrome, sheet } = useMemo(() => deriveTheme(colors, { aff, neg }), [colors, aff, neg]);
+    const sides = ebb ? { aff: aff ?? sheet.aff, neg: neg ?? sheet.neg } : sheet;
     return (
         <span
             aria-hidden="true"
@@ -39,8 +43,8 @@ export default function ThemeSwatch({
                 className="mt-1.5 flex flex-1 gap-2 border-t px-1.5 pt-1 text-[9px] leading-none font-bold"
                 style={{ background: sheet.sheet, borderColor: sheet.line }}
             >
-                <span style={{ color: sheet.aff }}>1AC</span>
-                <span style={{ color: sheet.neg }}>1NC</span>
+                <span style={{ color: sides.aff }}>1AC</span>
+                <span style={{ color: sides.neg }}>1NC</span>
             </span>
         </span>
     );
@@ -50,8 +54,9 @@ export default function ThemeSwatch({
 export function SystemSwatch() {
     return (
         <span className="relative block">
-            <ThemeSwatch colors={EBB_LOOKS.light.colors} />
+            <ThemeSwatch ebb colors={EBB_LOOKS.light.colors} />
             <ThemeSwatch
+                ebb
                 colors={EBB_LOOKS.dark.colors}
                 className="absolute inset-0 [clip-path:polygon(60%_0,100%_0,100%_100%,40%_100%)]"
             />

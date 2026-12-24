@@ -190,9 +190,9 @@ export default function ThemeSettings() {
                 className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-x-2.5 gap-y-3"
             >
                 {ebbLook("system", "System", <SystemSwatch />)}
-                {ebbLook("light", "Light", <ThemeSwatch colors={EBB_LOOKS.light.colors} />)}
+                {ebbLook("light", "Light", <ThemeSwatch ebb colors={EBB_LOOKS.light.colors} />)}
                 {every.filter((t) => !isOwn(t)).map(themeOption)}
-                {ebbLook("dark", "Dark/White", <ThemeSwatch colors={EBB_LOOKS.dark.colors} />)}
+                {ebbLook("dark", "Dark/White", <ThemeSwatch ebb colors={EBB_LOOKS.dark.colors} />)}
                 {every.filter(isOwn).map(themeOption)}
                 <button
                     type="button"

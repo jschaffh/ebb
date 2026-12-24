@@ -59,9 +59,9 @@ describe("applyTheme", () => {
     });
 
     it("writes the debater's side color in the theme's place, everywhere", () => {
-        applyTheme(midnight, { aff: "#00aa55", neg: null });
+        applyTheme(midnight, { aff: "#00864a", neg: null });
         for (const name of ["aff", "sheet-aff", "marked-aff"]) {
-            expect(css()).toContain(`--${name}:#00aa55;`);
+            expect(css()).toContain(`--${name}:#00864a;`);
         }
         expect(css()).toContain("--neg:#f0776b;");
     });

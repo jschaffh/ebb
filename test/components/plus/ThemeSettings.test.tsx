@@ -32,6 +32,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
     useThemePreview.setState({ preview: null });
+    useFlowStore.setState({ affColor: null, negColor: null });
     store().setTheme("light");
     store().setPlus({ theme: null, themes: {} });
 });
@@ -82,6 +83,16 @@ describe("theme picker", () => {
         store().setPlus({ theme: "deleted-elsewhere" });
         open();
         expect(field("light")).toBeChecked();
+    });
+
+    it("pictures ebb's looks with the debater's side color as ebb draws it", () => {
+        useFlowStore.setState({ affColor: "#ffe08a" });
+        open();
+        const drawn = (id: string) =>
+            within(field(id).closest("label")!).getAllByText("1AC")[0].style.color;
+        expect(["light", "dark", "system"].map(drawn)).toEqual(Array(3).fill("rgb(255, 224, 138)"));
+        expect(drawn("snow")).not.toBe("rgb(255, 224, 138)");
+        expect(drawn("midnight")).toBe("rgb(255, 224, 138)");
     });
 
     it("offers Edit for a theme of the debater's and not for a preset", async () => {
@@ -220,6 +231,23 @@ describe("theme editor", () => {
         expect(field("warnings")).toHaveTextContent(
             "Neg is hard to read on the background, the panels and the sheet.",
         );
+    });
+
+    it("says when a side color from Settings is on screen in place of the theme's", async () => {
+        useFlowStore.setState({ affColor: "#1e3a5f", negColor: "#f0776b" });
+        store().setPlus({ theme: "midnight" });
+        const user = open();
+        await user.click(field("new"));
+        const said = () => [...field("warnings").children].map((li) => li.textContent);
+        const shown = [
+            "Your own Aff color, from Side colors, is used instead of this one. A lighter shade of it is used on the background, the panels and the sheet, so it can be read there.",
+            "Your own Neg color, from Side colors, is used instead of this one.",
+        ];
+        expect(said()).toEqual(shown);
+        // The theme's own would be lost there too, but is not what is drawn.
+        await user.clear(field("hex-aff"));
+        await user.type(field("hex-aff"), "#111133");
+        expect(said()).toEqual(shown);
     });
 
     it("edits in place, under the same id", async () => {

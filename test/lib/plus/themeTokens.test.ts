@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { contrast, mix } from "@/lib/plus/color";
+import { contrast, hueOf, mix } from "@/lib/plus/color";
 import { EBB_LOOKS, PRESET_THEMES, type ThemeColors } from "@/lib/plus/themes";
 import {
     deriveTheme,
@@ -17,6 +17,7 @@ import {
     themeCss,
     themeWarnings,
 } from "@/lib/plus/themeTokens";
+import { applySideColors } from "@/lib/theme/applySideColors";
 
 const css = (file: string) => readFileSync(join(process.cwd(), "src/app", file), "utf8");
 
@@ -144,15 +145,54 @@ describe("theme derivation", () => {
         }
     });
 
-    it("lets the debater's own side colors win on every surface, legible or not", () => {
-        const p = properties(PRESET_THEMES.midnight.colors, { aff: "#00FF00", neg: null });
-        expect([p.aff, p["sheet-aff"], p["marked-aff"]]).toEqual(["#00ff00", "#00ff00", "#00ff00"]);
-        expect(p.neg).toBe(PRESET_THEMES.midnight.colors.neg);
+    it("draws the debater's own side color exactly wherever it can be made out", () => {
+        const { midnight, snow } = PRESET_THEMES;
+        const green = properties(midnight.colors, { aff: "#00FF00", neg: null });
+        expect([green.aff, green["sheet-aff"]]).toEqual(["#00ff00", "#00ff00"]);
+        expect(green.neg).toBe(midnight.colors.neg);
+        // Under 4.5 on the sheet, and still the color they asked for.
+        const orange = properties(snow.colors, { aff: null, neg: "#ea580c" });
+        expect(contrast("#ea580c", snow.colors.sheet)).toBeLessThan(4.5);
+        expect([orange.neg, orange["sheet-neg"]]).toEqual(["#ea580c", "#ea580c"]);
     });
 
     it("says which native controls the sheet takes, apart from the app's", () => {
         expect(properties(OCEAN)["sheet-scheme"]).toBe("light");
         expect(properties(PRESET_THEMES.midnight.colors)["sheet-scheme"]).toBe("dark");
+    });
+});
+
+/** Side colors that read on ebb's white sheet and are lost on a dark one, and the reverse. */
+const PICKS: SidePicks[] = [
+    { aff: "#1e3a5f", neg: "#7a1f1f" },
+    { aff: "#000080", neg: "#000000" },
+    { aff: "#ffe08a", neg: "#ffd0d0" },
+];
+
+describe.each(PICKS)("the debater's own $aff and $neg", (picks) => {
+    it.each(Object.entries(PRESET_THEMES))("can be read in %s, in their own hue", (_id, theme) => {
+        const p = properties(theme.colors, picks);
+        const drawn: [group: string, ground: string[], tints: string[]][] = [
+            ["", ["background", "card"], ["popover", "muted"]],
+            ["sheet-", ["sheet"], ["sheet-spacer", "sheet-fill", "sheet-active", "sheet-moving"]],
+            ["marked-", [HIGHLIGHT], []],
+        ];
+        for (const [group, ground, tints] of drawn) {
+            for (const side of ["aff", "neg"] as const) {
+                const ink = p[group + side];
+                const worst = (on: string[]) =>
+                    Math.min(...on.map((s) => contrast(ink, p[s] ?? s)));
+                if (ink === picks[side]) {
+                    expect(worst(ground), group + side).toBeGreaterThanOrEqual(3);
+                } else {
+                    expect(contrast(picks[side]!, p[ground[0]] ?? ground[0])).toBeLessThan(3.5);
+                    expect(worst([...ground, ...tints]), group + side).toBeGreaterThanOrEqual(4.5);
+                }
+                const [asked, got] = [hueOf(picks[side]!), hueOf(ink)];
+                if (asked.chroma < 0.02 || got.chroma < 0.02) continue;
+                expect(Math.abs(asked.hue - got.hue), `${group}${side} hue`).toBeLessThan(4);
+            }
+        }
     });
 });
 
@@ -195,6 +235,18 @@ describe("plus.css", () => {
         }
     });
 
+    it("draws the theme's side inks wherever ebb pins the debater's raw ones", () => {
+        applySideColors({ aff: "#1e3a5f", neg: null });
+        const pinned = document.getElementById("ebb-side-colors")!.textContent!.split("{")[0];
+        applySideColors({ aff: null, neg: null });
+        // The theme's own rule is on :root, and outranks ebb's there.
+        const inside = pinned.split(",").map((s) => s.trim());
+        expect(inside).toEqual([":root", ".dark", ".handsontable"]);
+        const [, body] = rules.match(/html\[data-ebb-theme\] \.handsontable \{([^}]*)\}/)!;
+        expect(body).toContain("--aff: var(--sheet-aff);");
+        expect(body).toContain("--neg: var(--sheet-neg);");
+    });
+
     // Type tags are white on a fill of their own, so they read on any sheet.
     const SELF_COLORED = /^flow-kind(-|$)/;
 
@@ -232,6 +284,18 @@ describe("theme warnings", () => {
             "Neg is hard to read on the sheet. A lighter shade is used there.",
             "Selection is hard to see on the sheet. A lighter shade is used there.",
         ]);
+    });
+
+    it("speaks of the debater's own side color, which is the one on screen", () => {
+        const { colors } = PRESET_THEMES.midnight;
+        const own = { aff: "#1e3a5f", neg: "#f0776b" };
+        expect(themeWarnings({ ...colors, neg: "#111111" }, own).map((w) => w.text)).toEqual([
+            "Your own Aff color, from Side colors, is used instead of this one. A lighter shade of it is used on the background, the panels and the sheet, so it can be read there.",
+            "Your own Neg color, from Side colors, is used instead of this one.",
+        ]);
+        expect(themeWarnings(OCEAN, { aff: "#1e3a5f", neg: null })[0].text).toBe(
+            "Your own Aff color, from Side colors, is used instead of this one. A lighter shade of it is used on the background and the panels, so it can be read there.",
+        );
     });
 
     it("says it once when no text could read on both the background and the panels", () => {

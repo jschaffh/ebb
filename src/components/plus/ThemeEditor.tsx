@@ -1,6 +1,6 @@
 "use client";
 
-import { Warning } from "@phosphor-icons/react";
+import { Info, Warning } from "@phosphor-icons/react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -53,6 +53,8 @@ export default function ThemeEditor({
     /** Enter was pressed in a color that was still being typed. */
     const [unfinished, setUnfinished] = useState(false);
     const taken = useFlowStore((s) => isNameTaken(name, s.plus.themes, id));
+    const aff = useFlowStore((s) => s.affColor);
+    const neg = useFlowStore((s) => s.negColor);
     const nameField = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -64,7 +66,7 @@ export default function ThemeEditor({
         nameField.current?.select();
     }, []);
 
-    const warnings = themeWarnings(colors);
+    const warnings = themeWarnings(colors, { aff, neg });
     const problem = !name.trim()
         ? "Give the theme a name."
         : taken
@@ -136,9 +138,13 @@ export default function ThemeEditor({
                 data-testid="theme-warnings"
                 className="text-muted-foreground flex flex-col gap-1 text-[12px] empty:hidden"
             >
-                {warnings.map(({ color, text }) => (
+                {warnings.map(({ color, text, note }) => (
                     <li key={color} className="flex items-start gap-1.5">
-                        <Warning className="text-warn mt-0.5 size-3.5 shrink-0" weight="bold" />
+                        {note ? (
+                            <Info className="mt-0.5 size-3.5 shrink-0" weight="bold" />
+                        ) : (
+                            <Warning className="text-warn mt-0.5 size-3.5 shrink-0" weight="bold" />
+                        )}
                         {text}
                     </li>
                 ))}

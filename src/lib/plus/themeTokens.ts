@@ -4,8 +4,10 @@
  * `deriveTheme` works out every color ebb's stylesheet reads, plus the ones the
  * sheet needs once it is no longer white, and `themeCss` writes them down as one
  * rule of custom properties. `src/app/plus.css` is what puts the sheet's ones to
- * use. No color here is taken on trust: whatever a debater picks, text and both
- * sides come out in a shade that reads on every surface they appear on.
+ * use. No color here is taken on trust: whatever a theme holds, text and both
+ * sides come out in a shade that reads on every surface they appear on. The side
+ * colors a debater sets for every theme are held to less, and drawn exactly as
+ * they are wherever they can be made out at all.
  */
 
 import type { Side } from "@/lib/model/types";
@@ -13,7 +15,10 @@ import type { Side } from "@/lib/model/types";
 import { hueOf, isDark, luminance, mix, quieter, readable, worstContrast } from "./color";
 import type { ThemeColors } from "./themes";
 
-/** The debater's own side colors, which beat any theme's. Null keeps the theme's. */
+/**
+ * The side colors set in Settings, which beat any theme's. Null keeps the theme's.
+ * They were chosen for ebb's white sheet, so a theme is where they may not show.
+ */
 export type SidePicks = Record<Side, string | null>;
 
 const NO_PICKS: SidePicks = { aff: null, neg: null };
@@ -52,6 +57,25 @@ function sideInk(side: Side, picked: string, surfaces: readonly string[]): strin
     return readable(sameHue(picked, known) ? known : picked, surfaces, TEXT);
 }
 
+/**
+ * Both sides on some surfaces. The debater's own color is used as it is unless
+ * it would be lost on the `ground`, which is what most of it is read on, and
+ * then in the nearest shade that reads on them all.
+ */
+function sideInks(
+    colors: ThemeColors,
+    own: SidePicks,
+    ground: readonly string[],
+    surfaces: readonly string[] = ground,
+): Record<Side, string> {
+    const ink = (side: Side) => {
+        const pick = own[side];
+        if (pick === null) return sideInk(side, colors[side], surfaces);
+        return worstContrast(pick, ground) >= MARK ? pick : readable(pick, surfaces, TEXT);
+    };
+    return { aff: ink("aff"), neg: ink("neg") };
+}
+
 /** Black or white, whichever is easier to read on a filled patch of color. */
 const inkOn = (fill: string) => (isDark(fill) ? "#ffffff" : "#17130d");
 
@@ -66,7 +90,8 @@ function wash(surface: string, inks: readonly string[]): string {
     return shade;
 }
 
-function deriveChrome({ background, panel, text, aff, neg, accent }: ThemeColors, own: SidePicks) {
+function deriveChrome(colors: ThemeColors, own: SidePicks) {
+    const { background, panel, text, accent } = colors;
     const dark = isDark(background);
     // Fills and lines step off whichever of the two sits nearer the text, or
     // they would vanish against one of them.
@@ -81,10 +106,7 @@ function deriveChrome({ background, panel, text, aff, neg, accent }: ThemeColors
 
     const sel = readable(accent, surfaces, MARK);
     const muted = quieter(ink, surfaces);
-    const sides = {
-        aff: own.aff ?? sideInk("aff", aff, surfaces),
-        neg: own.neg ?? sideInk("neg", neg, surfaces),
-    };
+    const sides = sideInks(colors, own, [background, panel], surfaces);
     const warn = on(dark ? "#f59e0b" : "#b45309");
     return {
         surfaces,
@@ -111,7 +133,8 @@ function deriveChrome({ background, panel, text, aff, neg, accent }: ThemeColors
     };
 }
 
-function deriveSheet({ sheet, sheetText, aff, neg, accent }: ThemeColors, own: SidePicks) {
+function deriveSheet(colors: ThemeColors, own: SidePicks) {
+    const { sheet, sheetText, accent } = colors;
     const dark = isDark(sheet);
     const first = readable(sheetText, [sheet], TEXT);
     const sel = readable(accent, [sheet], MARK);
@@ -133,8 +156,7 @@ function deriveSheet({ sheet, sheetText, aff, neg, accent }: ThemeColors, own: S
         line: mix(sheet, ink, dark ? 0.17 : 0.12),
         thumb: mix(sheet, ink, 0.4),
         muted: quieter(ink, surfaces),
-        aff: own.aff ?? sideInk("aff", aff, surfaces),
-        neg: own.neg ?? sideInk("neg", neg, surfaces),
+        ...sideInks(colors, own, [sheet], surfaces),
         sel,
         warn: readable(dark ? "#f59e0b" : "#b45309", surfaces, TEXT),
         partner,
@@ -146,14 +168,14 @@ function deriveSheet({ sheet, sheetText, aff, neg, accent }: ThemeColors, own: S
 }
 
 /** What is drawn inside a highlighted cell, which is yellow whatever the sheet is. */
-function deriveHighlight({ sheetText, aff, neg }: ThemeColors, own: SidePicks) {
+function deriveHighlight(colors: ThemeColors, own: SidePicks) {
+    const { sheetText } = colors;
     return {
         surfaces: [HIGHLIGHT],
         ink: isDark(HIGHLIGHT) === isDark(sheetText) ? "#1c1917" : readable(sheetText, [HIGHLIGHT]),
         muted: "#4b5563",
         warn: "#92400e",
-        aff: own.aff ?? sideInk("aff", aff, [HIGHLIGHT]),
-        neg: own.neg ?? sideInk("neg", neg, [HIGHLIGHT]),
+        ...sideInks(colors, own, [HIGHLIGHT]),
         partner: "#c2410c",
         partnerInk: "#ffffff",
         card: "#2563eb",
@@ -259,13 +281,32 @@ export const THEME_CSS =
 export interface ThemeWarning {
     color: keyof ThemeColors;
     text: string;
+    /** Something to know about the field, with nothing in it to put right. */
+    note?: true;
+}
+
+interface Surface {
+    color: string;
+    name: string;
+}
+
+/** Surfaces by name, and which way a shade has to go to read on them. */
+function describe(surfaces: Surface[]): { where: string; shade: string } {
+    const names = surfaces.map((s) => s.name).join(", ");
+    const ways = new Set(surfaces.map((s) => (isDark(s.color) ? "lighter" : "darker")));
+    return {
+        where: names.replace(/, ([^,]+)$/, " and $1"),
+        shade: ways.size === 1 ? [...ways][0] : "different",
+    };
 }
 
 /**
  * The pairs a debater picked that are hard to read, in words. Each says what is
- * done about it, because the app never draws the unreadable pair itself.
+ * done about it, because the app never draws the unreadable pair itself. A side
+ * with a color of its own in Settings is told of that instead, since the theme's
+ * is not on screen at all.
  */
-export function themeWarnings(colors: ThemeColors): ThemeWarning[] {
+export function themeWarnings(colors: ThemeColors, own: SidePicks = NO_PICKS): ThemeWarning[] {
     const background = { color: colors.background, name: "the background" };
     const panel = { color: colors.panel, name: "the panels" };
     const sheet = { color: colors.sheet, name: "the sheet" };
@@ -282,7 +323,8 @@ export function themeWarnings(colors: ThemeColors): ThemeWarning[] {
               },
           ]
         : [];
-    const checks: { key: keyof ThemeColors; label: string; on: (typeof sheet)[] }[] = [
+    const drawn = deriveTheme(colors, own);
+    const checks: { key: keyof ThemeColors; label: string; on: Surface[] }[] = [
         { key: "text", label: "Text", on: around },
         { key: "sheetText", label: "Sheet text", on: [sheet] },
         { key: "aff", label: "Aff", on: [...around, sheet] },
@@ -290,15 +332,24 @@ export function themeWarnings(colors: ThemeColors): ThemeWarning[] {
         { key: "accent", label: "Selection", on: [...around, sheet] },
     ];
     for (const { key, label, on } of checks) {
+        if ((key === "aff" || key === "neg") && own[key] !== null) {
+            const shaded = on.filter(
+                (s) => (s === sheet ? drawn.sheet : drawn.chrome)[key] !== own[key],
+            );
+            const { where, shade } = describe(shaded);
+            const instead = `Your own ${label} color, from Side colors, is used instead of this one.`;
+            const but = ` A ${shade} shade of it is used on ${where}, so it can be read there.`;
+            warnings.push({
+                color: key,
+                text: shaded.length ? instead + but : instead,
+                note: true,
+            });
+            continue;
+        }
         const seen = key === "accent";
         const hard = on.filter((s) => worstContrast(colors[key], [s.color]) < (seen ? MARK : TEXT));
         if (hard.length === 0) continue;
-        const where = hard
-            .map((s) => s.name)
-            .join(", ")
-            .replace(/, ([^,]+)$/, " and $1");
-        const ways = new Set(hard.map((s) => (isDark(s.color) ? "lighter" : "darker")));
-        const shade = ways.size === 1 ? [...ways][0] : "different";
+        const { where, shade } = describe(hard);
         warnings.push({
             color: key,
             text: `${label} is hard to ${seen ? "see" : "read"} on ${where}. A ${shade} shade is used there.`,

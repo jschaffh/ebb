@@ -59,8 +59,8 @@ describe("the page follows the chosen theme", () => {
 
     it("redraws when a side color is picked or put back", () => {
         act(() => store().setPlus({ theme: "cream" }));
-        act(() => store().setSideColor("aff", "#00aa55"));
-        expect(css()).toContain("--sheet-aff:#00aa55;");
+        act(() => store().setSideColor("aff", "#007a3d"));
+        expect(css()).toContain("--sheet-aff:#007a3d;");
         act(() => store().setSideColor("aff", null));
         expect(css()).toContain(`--sheet-aff:${PRESET_THEMES.cream.colors.aff};`);
     });

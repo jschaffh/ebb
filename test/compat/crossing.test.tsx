@@ -221,8 +221,9 @@ describe("two rounds started from one flow", () => {
     it("stay two where both files had one id to begin with", () =>
         seated(async (seat) => {
             const { net, a, b, mine } = await together(seat, "plus", "ebb");
+            await a.save();
             await b.close();
-            await a.close();
+            await a.toStart();
             // A copy made in Finder, or by an ebb, which is then worked on by itself.
             const copy = "/flows/copy.ebb";
             a.files.set(copy, a.files.get(mine)!.replace("three", "third, in the copy"));
@@ -233,8 +234,9 @@ describe("two rounds started from one flow", () => {
             await settle(net);
             const all = ["one", "two", "third, in the copy", "four", "only in the copy"];
             for (const app of [a, b]) expect(lines(app)).toEqual(all);
-            await a.close();
-            await a.open(mine);
+            await a.save();
+            await a.toStart();
+            await a.openAlone(mine);
             expect(lines(a)).toEqual(LINES);
         }));
 });

@@ -93,6 +93,8 @@ export interface DocMemory {
      * written down at once, so that it is known after a crash which side is ahead.
      */
     lately: { id: string; text: string }[];
+    /** What ebb sent for lines since they were last agreed on, written down at once too. */
+    sent: Record<string, string[]>;
     /** The run of CardMirror the rest was agreed on with. */
     run?: number;
 }
@@ -106,17 +108,19 @@ function noteSaid(memory: DocMemory, id: string, text: string): void {
     memory.said[id] = [...others, text].slice(-MOST_SAID);
 }
 
-/** Notes what a line says on both sides, or is about to. */
-export function noteWords(memory: DocMemory, id: string, text: string): void {
-    memory.lately.push({ id, text });
-    noteSaid(memory, id, text);
+/** Notes what ebb is about to have the doc say, whether or not it hears that it does. */
+export function noteSent(memory: DocMemory, id: string, text: string): void {
+    memory.sent[id] = [...(memory.sent[id] ?? []), text].slice(-MOST_SAID);
 }
 
 /** Has other lines be the ones agreed on, and keeps what each has said. */
 export function agreeOn(memory: DocMemory, lines: SpeechLine[]): void {
     const was = new Map(memory.lines.map(({ id, text }) => [id, text]));
     for (const { id, text } of lines) {
-        if (was.get(id) !== text) noteWords(memory, id, text);
+        if (was.get(id) === text) continue;
+        memory.lately.push({ id, text });
+        noteSaid(memory, id, text);
+        delete memory.sent[id];
     }
     memory.lines = lines;
 }
@@ -143,6 +147,7 @@ export const blankMemory = (doc: string, speech: string): DocMemory => ({
     former: {},
     said: {},
     lately: [],
+    sent: {},
 });
 
 /** Has everything remembered of a line be remembered of it under another id. */
@@ -159,7 +164,7 @@ export function renameLine(memory: DocMemory, line: SpeechLine, to: string): voi
     delete memory.vanished[from];
     const { [to]: _back, ...former } = memory.former;
     memory.former = { ...former, [from]: to };
-    for (const key of ["cites", "stamps", "bare", "taken", "said"] as const) {
+    for (const key of ["cites", "stamps", "bare", "taken", "said", "sent"] as const) {
         const held = memory[key] as Record<string, unknown>;
         if (!(from in held)) continue;
         held[to] = held[from];
@@ -202,6 +207,12 @@ function isLine(value: unknown): value is SpeechLine {
     return [id, parent, page, text, kind].every((part) => typeof part === "string");
 }
 
+/** Stored words by line, with anything unreadable in them left out. */
+const wordsFrom = (value: unknown): Record<string, string[]> =>
+    Object.fromEntries(
+        Object.entries({ ...(value as object) }).map(([id, texts]) => [id, strings(texts)]),
+    );
+
 /** A stored memory with anything unreadable in it left out. */
 function memoryFrom(value: Partial<DocMemory>): DocMemory | null {
     if (typeof value.doc !== "string" || typeof value.speech !== "string") return null;
@@ -228,9 +239,8 @@ function memoryFrom(value: Partial<DocMemory>): DocMemory | null {
             Object.entries({ ...value.vanished }).filter(([, was]) => isLine(was?.line)),
         ),
         former: { ...value.former },
-        said: Object.fromEntries(
-            Object.entries({ ...value.said }).map(([id, texts]) => [id, strings(texts)]),
-        ),
+        said: wordsFrom(value.said),
+        sent: wordsFrom(value.sent),
         lately: (Array.isArray(value.lately) ? value.lately : []).filter(
             (one) => typeof one?.id === "string" && typeof one.text === "string",
         ),
@@ -259,9 +269,10 @@ export function remember(roundId: string, memory: DocMemory): boolean {
     const retired = latest(memory.retired, MOST_RETIRED);
     const former = latest(memory.former, MOST_RETIRED);
     const said = latest(memory.said, MOST_RETIRED);
+    const sent = latest(memory.sent, MOST_RETIRED);
     const others = docsOf(roundId).filter(({ doc }) => doc !== memory.doc);
     const lately = memory.lately.slice(-MOST_RETIRED);
-    const docs = [{ ...memory, taken, retired, former, said, lately }, ...others].slice(
+    const docs = [{ ...memory, taken, retired, former, said, lately, sent }, ...others].slice(
         0,
         MOST_DOCS,
     );
@@ -282,12 +293,12 @@ export function remember(roundId: string, memory: DocMemory): boolean {
  * That waits for the flow to be saved, and what was cut can be pasted sooner.
  */
 export function rememberVanished(roundId: string, memory: DocMemory): void {
-    const { vanished, names, former, lately } = memory;
+    const { vanished, names, former, lately, sent } = memory;
     const kept = recall(roundId, memory.doc);
     if (!kept) return;
     const headings = Object.entries(memory.retired).filter(([, { role }]) => role);
     const retired = { ...kept.retired, ...Object.fromEntries(headings) };
-    remember(roundId, { ...kept, vanished, names, former, retired, lately });
+    remember(roundId, { ...kept, vanished, names, former, retired, lately, sent });
 }
 
 // --- Who hosts the flow -------------------------------------------------------------

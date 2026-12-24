@@ -158,7 +158,10 @@ export function agreedOn(
             : top === -1
               ? agreed.length
               : top;
-        agreed.splice(at, 0, line);
+        // One that is somewhere else on each side can still say the same on both.
+        const said = onFlow.get(line.id)?.text;
+        const isSame = said !== undefined && said === inDoc.get(line.id)?.text;
+        agreed.splice(at, 0, isSame ? { ...line, text: said } : line);
         settledIds.add(line.id);
     });
     return agreed;

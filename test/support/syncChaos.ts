@@ -147,6 +147,11 @@ export class Chaos implements Doings {
     /** Until when ebb may not have seen that CardMirror was opened again. */
     private newUntil = 0;
     private quitAt = 0;
+    private cutAt = 0;
+    private sameAt = 0;
+    /** Whether what was cut went while one of the two computers was not looking. */
+    private isCutUnseen = false;
+    private pastedAt = 0;
     /** When something came back into the doc by an undo, which takes a moment to be seen. */
     private undoneAt = 0;
     /** The ids of the lines that were pasted, by their words. */
@@ -374,6 +379,13 @@ export class Chaos implements Doings {
         const { fake, clip } = this;
         if (!clip) return;
         this.clip = null;
+        this.pastedAt = Date.now();
+        // A line and what is pasted beside it do not come at once, unless from a partner.
+        if (this.pastedAt === this.sameAt) this.same = null;
+        // Nobody waits that long for a paste.
+        if (Date.now() - this.cutAt > 9 * 60_000) {
+            for (const { text } of clip) for (const token of tokensIn(text)) this.twice.add(token);
+        }
         // One that says something else on the flow by now can be wanted both ways.
         const said = new Map(
             clip.flatMap(({ text }) => tokensIn(text).map((token) => [token, oneLine(text)])),
@@ -396,6 +408,7 @@ export class Chaos implements Doings {
             // A heading reworded and cut in one go is one nobody has seen in those words.
             if (text.includes("[start]")) this.asked.add(id);
             if (tokensIn(text).length === 0) this.pastedHeadings.add(id);
+            if (tokensIn(text).length === 0 && this.isCutUnseen) this.asked.add(id);
         }
         const at = fake.lines.length > 0 ? 1 + this.dice.upTo(fake.lines.length) : 0;
         this.log.push(`doc: paste at ${at}`);
@@ -478,6 +491,13 @@ export class Chaos implements Doings {
             if (!onFlow.some((text) => text.includes(word))) this.anyWords.add(token);
         }
         this.quitAt = Date.now();
+        // Nor is it always known which side's words are newer, and then both stay.
+        const inDoc = new Map(this.fake.lines.map(({ text }) => [tokensIn(text)[0], text]));
+        for (const { text } of flowCells(this.desk)) {
+            const [token] = tokensIn(text);
+            const said = inDoc.get(token);
+            if (said !== undefined && oneLine(said) !== cellSays(text)) this.twice.add(token);
+        }
         this.unseen();
         for (const { text, meta } of this.filled()) {
             if (!meta.id) for (const token of tokensIn(text)) this.twice.add(token);
@@ -500,10 +520,12 @@ export class Chaos implements Doings {
         for (const token of (this.clip ?? []).flatMap(({ text }) => tokensIn(text))) {
             if (!there.has(token)) this.deleted.add(token);
         }
-        // Its cell went with the cut, and it was pasted after the doc was last saved.
+        // Its cell went with the cut, or is about to, and it was pasted after the doc was
+        // last saved.
         const onFlow = new Set(flowCells(this.desk).flatMap(({ text }) => tokensIn(text)));
+        const isJust = Date.now() - this.pastedAt < 3_000;
         for (const token of this.pasted.keys()) {
-            if (!there.has(token) && !onFlow.has(token)) this.deleted.add(token);
+            if (!there.has(token) && (isJust || !onFlow.has(token))) this.deleted.add(token);
         }
         this.newUntil = Date.now() + 1_500;
         // Evidence that was not saved, or was only on the clipboard, is gone for good.
@@ -534,6 +556,8 @@ export class Chaos implements Doings {
         if (at !== -1 && (isSame(fake.lines[at].text) || chance(0.1))) {
             this.log.push(`doc: "${SAME}" under "${fake.lines[at].text}"`);
             if (this.same !== null) this.same++;
+            this.sameAt = Date.now();
+            if (this.pastedAt === this.sameAt) this.same = null;
             const line: FakeLine = { id: this.id(), kind: "analytic", text: SAME };
             fake.edit((lines) => lines.toSpliced(at + 1, 0, line));
             return;
@@ -584,6 +608,10 @@ export class Chaos implements Doings {
                 return;
             }
             this.log.push(`doc: cut "${this.clip.map(({ text }) => text).join('", "')}"`);
+            this.cutAt = Date.now();
+            this.isCutUnseen = [this.desk, ...(this.partner ? [this.partner] : [])].some(
+                (one) => !["synced", "standby"].includes(one.state()),
+            );
             fake.edit((lines) => lines.toSpliced(at, count));
             // The one ebb put back, with the first already pasted beside it.
             const left = new Set(fake.lines.flatMap(({ text }) => tokensIn(text)));

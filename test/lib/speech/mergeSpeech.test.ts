@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { changesTo } from "@/lib/speech/mergeLines";
-import { mergeSpeech } from "@/lib/speech/mergeSpeech";
+import { agreedOn, mergeSpeech } from "@/lib/speech/mergeSpeech";
 import { readDoc, type DocLine } from "@/lib/speech/readDoc";
 import { speechLines, type SpeechLine } from "@/lib/speech/speechLines";
 
@@ -169,5 +169,25 @@ describe("changes to the flow", () => {
     it("lose to the doc where one deletes what the other only left", () => {
         expect(merge(asDoc(BASE), without("b")).map(({ id }) => id)).not.toContain("b");
         expect(merge(asDoc(without("b"))).map(({ id }) => id)).not.toContain("b");
+    });
+});
+
+describe("what both have by now", () => {
+    const at = (parent: string, text: string) => ({
+        id: "line",
+        parent,
+        page: "page",
+        kind: "analytic" as const,
+        text,
+    });
+
+    it("is the words of a line that is in another answer on each side", () => {
+        const agreed = agreedOn([at("one", "Old")], [at("two", "New")], [at("three", "New")]);
+        expect(agreed).toEqual([at("one", "New")]);
+    });
+
+    it("is what was agreed on before where they differ", () => {
+        const agreed = agreedOn([at("one", "Old")], [at("one", "New")], [at("one", "Newer")]);
+        expect(agreed).toEqual([at("one", "Old")]);
     });
 });

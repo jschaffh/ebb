@@ -68,11 +68,14 @@ describe("a line that was cut and pasted", () => {
         expect(pastedAs([doc("Severance is illegitimate")], [long]).size).toBe(1);
     });
 
-    it("has to be the very same line to come in for one that ebb put back", () => {
+    it("has to be a card or a heading of ebb's to come in for one that ebb put back", () => {
         const [was, card] = gone;
         const here = new Set(["one", "two"]);
-        expect(pastedAs([doc("No link")], [was], here).size).toBe(0);
-        expect(pastedAs([doc("No link")], [{ ...was, stamp: "No link" }], here).size).toBe(1);
+        const same = { ...was, stamp: "No link" };
+        // Whoever wrote that can well have written it twice.
+        expect(pastedAs([doc("No link")], [same], here).size).toBe(0);
+        const heading = { ...same, line: { ...was.line, role: "num" as const } };
+        expect(pastedAs([doc("No link")], [heading], here).size).toBe(1);
         const pasted = doc("Arms sales", { kind: "tag", cite: "Smith 24", stamp: "highlighted" });
         expect(pastedAs([pasted], [card], here).size).toBe(1);
         expect(pastedAs([pasted], [{ ...card, unsure: true }], here).size).toBe(0);

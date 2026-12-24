@@ -82,7 +82,7 @@ import {
     blankMemory,
     holdsDoc,
     letGoOfDoc,
-    noteWords,
+    noteSent,
     recall,
     remember,
     rememberVanished,
@@ -1000,7 +1000,12 @@ export class SpeechSync {
             writeFromDoc(renameCell(this.round()!, line.id, to));
         };
         const says = new Map(flow.map(({ id, text }) => [id, text]));
-        const twins = putInTwice(doc, (id) => this.putAlone.has(id), isNew, says);
+        // Long after the two were last apart, one like it was copied by the debater.
+        const apartAt = sharing.isAlone() ? Date.now() : sharing.metAt;
+        const isMine = (id: string) =>
+            this.putAlone.has(id) &&
+            Date.now() - Math.max(apartAt, this.putAt.get(id) ?? 0) < PASTED_MS;
+        const twins = putInTwice(doc, isMine, isNew, says);
         const copies = twins.map(({ mine, other }): Copy => {
             if (!other.cite || mine.cite) return { copy: other, of: mine };
             // The other has the card, so it is the line from here on.
@@ -1648,7 +1653,6 @@ export class SpeechSync {
                 inDoc.get(id) === text ? [[id, text] as const] : [],
             ),
         );
-        const before = memory.lately.length;
         agreeOn(
             memory,
             memory.lines.map((line) => ({ ...line, text: alike.get(line.id) ?? line.text })),
@@ -1658,16 +1662,17 @@ export class SpeechSync {
             const there = inDoc.get(id);
             if (!there || there === text) continue;
             const was = agreed.get(id);
-            if (this.first) {
-                const lately = memory.lately.slice(0, before).filter((one) => one.id === id);
-                const since = [
-                    ...(was === undefined ? [] : [was]),
-                    ...lately.map((one) => one.text),
-                ];
-                const all = isReopened ? (memory.said[id] ?? since) : since;
-                const last = lastAlike(text, there, all);
-                if (last !== null) said.set(id, last);
-            }
+            const all = memory.said[id] ?? [];
+            const from = was ?? memory.retired[id]?.text ?? this.saidAs.get(id);
+            const at = from === undefined ? 0 : all.lastIndexOf(from);
+            const since = isReopened ? all : at === -1 ? [from!] : all.slice(at);
+            // What ebb sent can be in the doc though it never heard so, and then the doc
+            // says what the flow did. The flow has been changed since, unless it is as it
+            // was saved some time before.
+            const isSent = memory.sent[id]?.includes(there);
+            const isOld = this.first && since.includes(text);
+            const last = isSent && !isOld ? there : lastAlike(text, there, since);
+            if (last !== null && (!role || was !== undefined)) said.set(id, last);
             if (role || was !== undefined) continue;
             if (said.has(id) || id in memory.retired || this.saidAs.has(id)) back.add(id);
             else unsettled.push(id);
@@ -2058,7 +2063,7 @@ export class SpeechSync {
             const words = changes.flatMap((change): { id: string; text: string }[] =>
                 change.do === "text" ? [change] : "lines" in change ? change.lines : [],
             );
-            for (const { id, text } of words) noteWords(memory, id, text);
+            for (const { id, text } of words) noteSent(memory, id, text);
             if (again.length > 0 || words.length > 0) rememberVanished(this.roundId, memory);
             this.met = true;
             const { run } = this;

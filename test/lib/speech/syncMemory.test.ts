@@ -4,7 +4,7 @@ import type { SpeechLine } from "@/lib/speech/speechLines";
 import {
     agreeOn,
     blankMemory,
-    noteWords,
+    noteSent,
     recall,
     remember,
     rememberVanished,
@@ -34,15 +34,16 @@ describe("what a line is known to have said", () => {
         agreeOn(memory, [line("a", "One")]);
         remember("round", { ...memory, lately: [] });
         agreeOn(memory, [line("a", "Two")]);
-        noteWords(memory, "b", "On its way to the doc");
+        noteSent(memory, "a", "On its way to the doc");
         rememberVanished("round", memory);
         const known = recall("round", "doc")!;
         expect(known.lines).toEqual([line("a", "One")]);
-        expect(known.lately.slice(-2)).toEqual([
-            { id: "a", text: "Two" },
-            { id: "b", text: "On its way to the doc" },
-        ]);
-        expect(known.said).toEqual({ a: ["One", "Two"], b: ["On its way to the doc"] });
+        expect(known.lately.at(-1)).toEqual({ id: "a", text: "Two" });
+        expect(known.said).toEqual({ a: ["One", "Two"] });
+        expect(known.sent).toEqual({ a: ["On its way to the doc"] });
+        // Once the two have it alike there is nothing on its way.
+        agreeOn(known, [line("a", "On its way to the doc")]);
+        expect(known.sent).toEqual({});
     });
 
     it("is read without what cannot be", () => {
@@ -50,10 +51,16 @@ describe("what a line is known to have said", () => {
         remember("round", memory);
         const key = "ebb:sync:round";
         const [stored] = JSON.parse(window.localStorage.getItem(key)!) as Record<string, unknown>[];
-        const odd = { ...stored, lately: [7, { id: "a" }], said: { a: ["One", 7] }, run: "x" };
+        const odd = {
+            ...stored,
+            lately: [7, { id: "a" }],
+            said: { a: ["One", 7] },
+            sent: 7,
+            run: "x",
+        };
         window.localStorage.setItem(key, JSON.stringify([odd]));
         const known = recall("round", "doc")!;
-        expect(known).toMatchObject({ lately: [], said: { a: ["One"] } });
+        expect(known).toMatchObject({ lately: [], said: { a: ["One"] }, sent: {} });
         expect(known.run).toBeUndefined();
     });
 });

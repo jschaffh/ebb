@@ -1471,4 +1471,42 @@ describe("words that only one side has the newer of", () => {
         }
         expect(column("DA")).toHaveLength(3);
     });
+
+    it("are the flow's after ebb never heard that the doc took the ones before", async () => {
+        const { fake } = await synced(PAIR);
+        const apply = fake.apply.bind(fake);
+        // It is made, and every answer to that is lost.
+        fake.apply = async (...args) => {
+            await apply(...args);
+            return { ok: false, refused: null, problem: "no-answer" };
+        };
+        write("DA", 0, "Signal matters", marksAt("DA", 0));
+        await settle(5_000);
+        expect(fake.texts()).toContain("analytic: Signal matters");
+        write("DA", 0, NEW, marksAt("DA", 0));
+        await settle(30_000);
+        fake.apply = apply;
+        await settle(20_000);
+        expect(column("DA")).toEqual([NEW, "Not unique at all"]);
+        expect(fake.texts()).toContain(`analytic: ${NEW}`);
+        expect(fake.texts()).toHaveLength(7);
+    });
+
+    it("are both sides' when the doc was changed as it refused the flow's", async () => {
+        const { fake, idOf } = await synced(PAIR);
+        const id = idOf("Signal, not intent");
+        let tries = 0;
+        fake.trouble = () => {
+            if (tries++ > 0) return null;
+            fake.edit((lines) => {
+                lines.find((one) => one.id === id)!.text = "Signal, not intent ever";
+            });
+            return "refuse";
+        };
+        write("DA", 0, "The signal, not intent", marksAt("DA", 0));
+        await settle();
+        expect(tries).toBeGreaterThan(1);
+        expect(column("DA")[0]).toBe("The signal, not intent ever");
+        expect(fake.texts()).toContain("analytic: The signal, not intent ever");
+    });
 });

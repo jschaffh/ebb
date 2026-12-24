@@ -45,8 +45,11 @@ export function pastedAs(
                 [was.text, ...or].some((words) => saying(was.kind, words, cite) === said);
             if (!isSame) return false;
             const hasCard = Boolean(line.cite);
-            // A card is known by its cite and its tag, whatever is highlighted in it.
-            if (here.has(was.id)) return unsure ? hasCard && isIts : isIts || hasCard;
+            // A card is known by its cite and its tag, whatever is highlighted in it. A line
+            // with nothing but words can have been written again.
+            if (here.has(was.id)) {
+                return unsure ? hasCard && isIts : hasCard || (isIts && was.role !== undefined);
+            }
             return !unsure || was.role !== undefined || hasCard || isLong(line.text);
         };
         const at = free.findIndex(isIt);

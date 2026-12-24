@@ -11,6 +11,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
+import type { FlowListing } from "@/lib/plus/flowListing";
+
 import type { FlowFs, FlowLocations, FlowSnapshot, FolderAccess } from "./flowFs";
 import { EBB_EXT } from "./flowPaths";
 
@@ -69,5 +71,7 @@ export function createFlowFs(): FlowFs {
         reveal: (path) => revealItemInDir(path),
 
         dragOut: (path) => invoke<void>("drag_flow_file", { path }),
+
+        listFlows: (dir) => invoke<FlowListing>("list_flows", { dir }),
     };
 }

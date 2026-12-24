@@ -182,5 +182,14 @@ export function createFlowFs(): FlowFs {
         reveal: () => Promise.resolve(),
 
         dragOut: () => Promise.resolve(),
+
+        async listFlows(dir) {
+            const { listingOf } = await import("@/lib/plus/flowListing");
+            const held = Object.entries(files);
+            return listingOf(
+                dir,
+                held.map(([path, text]) => ({ path, text, mtimeMs: stamps.get(path) ?? 0 })),
+            );
+        },
     };
 }

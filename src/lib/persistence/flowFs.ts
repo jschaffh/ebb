@@ -8,6 +8,7 @@
  * mocking Tauri's IPC.
  */
 
+import type { FlowListing } from "@/lib/plus/flowListing";
 import { isDesktop } from "@/lib/update/adapter";
 
 export interface FlowLocations {
@@ -64,6 +65,8 @@ export interface FlowFs {
     reveal(path: string): Promise<void>;
     /** Start an OS drag of the file, so it can be dropped into another app. */
     dragOut(path: string): Promise<void>;
+    /** Every flow in `dir` and its subfolders, by what Round Info says of it. */
+    listFlows(dir: string): Promise<FlowListing>;
 }
 
 let cached: FlowFs | null = null;

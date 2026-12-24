@@ -3,6 +3,7 @@ import { afterEach } from "vitest";
 import { setFlowFs, type FlowFs, type FlowLocations } from "@/lib/persistence/flowFs";
 import { basename, dedupeFilename, joinPath } from "@/lib/persistence/flowPaths";
 import { forgetSeenStamp } from "@/lib/persistence/flowSession";
+import { listingOf } from "@/lib/plus/flowListing";
 
 export const HOME = "/home/test";
 export const FLOWS_DIR = "/home/test/Documents/ebb";
@@ -37,6 +38,12 @@ export interface FakeFlowFs extends FlowFs {
     conflictOn: string | null;
     /** Stamps handed back by readFlow and writeFlow. */
     stamps: Map<string, number>;
+    /** Folders passed to listFlows, in order. */
+    listed: string[];
+    /** Make listing any folder fail with this message. */
+    failLists: string | null;
+    /** Flows whose contents are only in the cloud, so a listing reads nothing. */
+    cloudOnly: Set<string>;
 }
 
 /**
@@ -61,6 +68,9 @@ export function installFakeFlowFs(): FakeFlowFs {
         blockedDirs: new Set(),
         conflictOn: null,
         stamps: new Map(),
+        listed: [],
+        failLists: null,
+        cloudOnly: new Set(),
 
         locations: () => Promise.resolve<FlowLocations>({ flowsDir: FLOWS_DIR, home: HOME }),
 
@@ -131,6 +141,23 @@ export function installFakeFlowFs(): FakeFlowFs {
         dragOut: (path) => {
             fs.dragged.push(path);
             return Promise.resolve();
+        },
+
+        listFlows: (dir) => {
+            fs.listed.push(dir);
+            if (fs.failLists) return Promise.reject(fs.failLists);
+            const held = [...fs.files].map(([path, text]) => ({
+                path,
+                text,
+                mtimeMs: fs.stamps.get(path) ?? 1,
+            }));
+            const listing = listingOf(dir, held);
+            return Promise.resolve({
+                ...listing,
+                flows: listing.flows.map((f) =>
+                    fs.cloudOnly.has(f.path) ? { ...f, cloudOnly: true, header: null } : f,
+                ),
+            });
         },
     };
 

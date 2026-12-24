@@ -34,6 +34,7 @@ describe("the message about who syncs a doc", () => {
         { type: "sync", host: false, doc: "room", decided: DECIDED },
         { type: "sync", host: true, doc: "room", picked: { doc: "room", id: "b", name: "Sam" } },
         { type: "sync", host: true, doc: null, picked: { doc: "r", id: "b", decided: DECIDED } },
+        { type: "sync", host: false, doc: "room", missing: ["one", "two"], lacks: [] },
     ])("is read as it was sent: %o", (message) => {
         expect(parse(message)).toEqual(message);
     });
@@ -62,6 +63,8 @@ describe("the message about who syncs a doc", () => {
                 },
             },
         ],
+        ["missing lines that are no list", { host: true, doc: "r", missing: "one" }],
+        ["lines it lacks that are no names", { host: true, doc: "r", lacks: [7] }],
         ["no style", { host: true, doc: "r", decided: { ...DECIDED, style: undefined } }],
     ])("is dropped whole for %s", (_, word) => {
         expect(parse({ type: "sync", ...word })).toBeNull();

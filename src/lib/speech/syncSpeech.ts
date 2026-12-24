@@ -59,11 +59,11 @@ import {
     hatsFor,
     headingsFor,
     nameCells,
-    sayingOf,
     oneOfEach,
     pagesFor,
     pagesIn,
     renameCell,
+    sayingOf,
     strayHeadings,
 } from "./naming";
 import { readDoc, type DocLine, type DocReading } from "./readDoc";
@@ -773,6 +773,8 @@ export class SpeechSync {
     }
 
     private readonly heldSince = new Map<string, number>();
+    /** The ones of those that the debater has been told of. */
+    private readonly heldSaid = new Set<string>();
     /** Since when each line is known to be in nobody's copy of the doc. */
     private readonly nowhereSince = new Map<string, number>();
     /** Lines that are being put in the doc right now. */
@@ -791,6 +793,8 @@ export class SpeechSync {
         if (ids.length === 0) return;
         const left = Math.min(...this.heldSince.values()) + HELD_MS - Date.now();
         if (left > 0) return this.soon(left);
+        if (ids.every((id) => this.heldSaid.has(id))) return;
+        for (const id of ids) this.heldSaid.add(id);
         toast(
             ids.length === 1
                 ? "A line your partner's computer put in the doc has not reached it here."
@@ -840,9 +844,13 @@ export class SpeechSync {
     /** Hears that whose turn it is may have changed. */
     private turned(): void {
         if (this.stopped) return;
-        // One that went was not there for a while before that was seen.
+        // One that went was not there for a while before that was seen, or was back
+        // before it ever was.
         for (const [id, at] of this.putAt) {
-            if (Math.abs(at - sharing.leftAt) < UNSEEN_MS) this.putAlone.add(id);
+            const { leftAt, metAt } = sharing;
+            if ([leftAt, metAt].some((when) => Math.abs(at - when) < UNSEEN_MS)) {
+                this.putAlone.add(id);
+            }
         }
         if (!this.heard) return;
         const turn = this.turnNow();

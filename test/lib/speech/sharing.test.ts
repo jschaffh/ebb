@@ -264,3 +264,51 @@ describe("what is said", () => {
         expect(room.said.slice(count).map(([from, to]) => [from, to])).toContainEqual(["a", "b"]);
     });
 });
+
+describe("a line that has not reached the doc here", () => {
+    const pair = () => {
+        const a = room.join("a");
+        const b = room.join("b", { guest: true });
+        room.link("a", "b");
+        a.ask("room");
+        b.ask("room");
+        return { a, b };
+    };
+
+    it("is nowhere once everybody in the doc has said they do not have it either", () => {
+        const { a, b } = pair();
+        const held = new Set(["one"]);
+        b.answerWith((id) => held.has(id));
+        a.askAfter(["one", "two"]);
+        expect(a.isNowhere("one")).toBe(false);
+        expect(a.isNowhere("two")).toBe(true);
+        // It is still to come from somebody who got it in the meantime.
+        held.add("two");
+        b.ask("room", DECIDED);
+        expect(a.isNowhere("two")).toBe(false);
+    });
+
+    it("is still to come while nobody can say, or nobody has the doc", () => {
+        const { a, b } = pair();
+        b.answerWith(() => false);
+        b.ask(null);
+        a.askAfter(["one"]);
+        expect(a.isNowhere("one")).toBe(false);
+        b.ask("room");
+        expect(a.isNowhere("one")).toBe(true);
+        a.partners([]);
+        expect(a.isNowhere("one")).toBe(false);
+    });
+
+    it("has a partner be there from when they last came", () => {
+        const { a, b } = pair();
+        const at = Date.now();
+        expect(a.hereSince("b")).toBe(at);
+        vi.advanceTimersByTime(3_000);
+        b.ask(null);
+        expect(a.hereSince("b")).toBe(0);
+        b.ask("room");
+        expect(a.hereSince("b")).toBe(at + 3_000);
+        expect(a.hereSince("nobody")).toBe(0);
+    });
+});

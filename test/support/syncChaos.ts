@@ -458,7 +458,10 @@ export class Chaos implements Doings {
             for (const token of this.clip.flatMap(({ text }) => tokensIn(text))) {
                 if (left.has(token)) this.twice.add(token);
             }
-            if (this.desk.state() !== "synced" || Date.now() < this.newUntil) this.unseen();
+            // Nor can the other computer be sure of it when it takes over later.
+            const isAway = this.partner?.state() === "off";
+            const isNew = Date.now() < this.newUntil;
+            if (this.desk.state() !== "synced" || isAway || isNew) this.unseen();
             return;
         }
         const line = fake.lines[at];

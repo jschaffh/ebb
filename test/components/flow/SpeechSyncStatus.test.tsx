@@ -146,6 +146,21 @@ describe("a doc shared with a partner", () => {
         await user.click(screen.getByTestId("speech-sync-here"));
         expect(takeOver).toHaveBeenCalledOnce();
     });
+
+    it("offers it too while the doc here is missing what a partner put in", async () => {
+        const user = userEvent.setup();
+        await start();
+        act(() =>
+            useSpeechSync.setState({
+                status: { state: "paused", title: "Speech 2NC", why: "behind" },
+            }),
+        );
+        await user.click(status()!);
+        expect(await screen.findByTestId("speech-sync-menu")).toHaveTextContent(
+            "Lines put in on your partner's computer have not reached this doc yet.",
+        );
+        expect(screen.getByTestId("speech-sync-here")).toBeInTheDocument();
+    });
 });
 
 describe("what it asks", () => {

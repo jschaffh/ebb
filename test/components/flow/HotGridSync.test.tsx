@@ -29,7 +29,7 @@ import { FakeCardMirror, type Trouble } from "../../support/fakeCardMirror";
 import { unmountNumbers } from "../../support/numberedPage";
 import { randomFrom } from "../../support/speechDoc";
 import { diceFrom, type Dice } from "../../support/speechFlow";
-import { Chaos, expectSame, flowCells } from "../../support/syncChaos";
+import { Chaos, expectSame, flowCells, isSame } from "../../support/syncChaos";
 import { loadPages, round, settle, startSync } from "../../support/syncing";
 
 const FROM = Number(process.env.FROM ?? 0);
@@ -111,6 +111,8 @@ async function gesture(dice: Dice, chaos: Chaos): Promise<void> {
     if (cells.length === 0) return;
     const { row, text } = dice.pick(cells);
     const before = flowTokens();
+    const same = () => flowCells().filter((cell) => isSame(cell.text)).length;
+    const had = same();
     if (dice.chance(0.3)) {
         const to = dice.upTo(Math.min(grid().countRows(), 9));
         const hand = handOn(grid());
@@ -144,6 +146,8 @@ async function gesture(dice: Dice, chaos: Chaos): Promise<void> {
     // Undoing half of a move leaves the cell in both places, which is two lines.
     const twice = after.filter((token, i) => after.indexOf(token) < i);
     for (const token of twice) chaos.twice.add(token);
+    // One was undone, crossed out or deleted, or came in from the doc just now.
+    if (same() !== had) chaos.same = null;
 }
 
 beforeEach(() => {

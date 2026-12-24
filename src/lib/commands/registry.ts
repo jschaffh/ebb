@@ -285,7 +285,7 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
         keywords: "file search panel blocks cards outline cardmirror doc",
     },
     "theme.light": { id: "theme.light", label: "Theme: Light" },
-    "theme.dark": { id: "theme.dark", label: "Theme: Dark" },
+    "theme.dark": { id: "theme.dark", label: "Theme: Dark/White" },
     "theme.system": { id: "theme.system", label: "Theme: System" },
     "collab.share": { id: "collab.share", label: "Generate a code to edit" },
     "collab.shareView": { id: "collab.shareView", label: "Generate a code to view" },

@@ -57,6 +57,7 @@ function SearchPaletteInner() {
     const cardmirrorOn = useFlowStore((s) => s.cardmirrorEnabled) && isDesktop();
     const revealCell = useFlowStore((s) => s.revealCell);
     const switchSpeech = useFlowStore((s) => s.switchSpeech);
+    const themes = useFlowStore((s) => s.plus.themes);
     const setOpen = useFlowStore((s) => s.setQuickSwitcherOpen);
 
     const [query, setQuery] = useState(seed);
@@ -79,7 +80,7 @@ function SearchPaletteInner() {
             const speeches = round
                 ? speechOrder(getEvent(round.event), round.firstSide ?? "aff")
                 : [];
-            return searchPaletteCommands(query.slice(1), speeches)
+            return searchPaletteCommands(query.slice(1), speeches, themes)
                 .filter(
                     (c) =>
                         c.kind !== "command" ||
@@ -105,13 +106,21 @@ function SearchPaletteInner() {
                               hint: keyHintFor(c.id),
                               run: () => executeCommand(c.id),
                           }
-                        : {
-                              kind: "command",
-                              id: `speech:${c.speechId}`,
-                              text: c.label,
-                              hint: null,
-                              run: () => switchSpeech(c.speechId),
-                          },
+                        : c.kind === "theme"
+                          ? {
+                                kind: "command",
+                                id: `theme:${c.themeId}`,
+                                text: c.label,
+                                hint: null,
+                                run: () => useFlowStore.getState().setPlus({ theme: c.themeId }),
+                            }
+                          : {
+                                kind: "command",
+                                id: `speech:${c.speechId}`,
+                                text: c.label,
+                                hint: null,
+                                run: () => switchSpeech(c.speechId),
+                            },
                 );
         }
         if (!round) return [];
@@ -124,7 +133,7 @@ function SearchPaletteInner() {
             meta: hit.card ? `${hit.sheetTitle} · Card` : hit.sheetTitle,
             run: () => revealCell(hit.sheetId, hit.row, hit.col),
         }));
-    }, [isCommandMode, query, round, numbering, cardmirrorOn, revealCell, switchSpeech]);
+    }, [isCommandMode, query, round, numbering, cardmirrorOn, revealCell, switchSpeech, themes]);
 
     const rows = visibleCount < allRows.length ? allRows.slice(0, visibleCount) : allRows;
 

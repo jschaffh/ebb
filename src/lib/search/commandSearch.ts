@@ -7,6 +7,8 @@
 
 import { COMMANDS, type CommandId } from "@/lib/commands/registry";
 import { speechTerms, type SpeechDef } from "@/lib/format/events";
+import { themeCommands, type ThemeCommandHit } from "@/lib/plus/themeCommands";
+import type { CustomThemes } from "@/lib/plus/themes";
 
 import { rank } from "./match";
 
@@ -72,17 +74,20 @@ const speechPrimary = (s: SpeechDef) => `${speechCommandLabel(s)} ${speechTerms(
 
 export type PaletteCommandHit =
     | ({ kind: "command" } & CommandHit)
-    | ({ kind: "speech" } & SpeechCommandHit);
+    | ({ kind: "speech" } & SpeechCommandHit)
+    | ({ kind: "theme" } & ThemeCommandHit);
 
 /**
  * Commands and the round's speeches ranked as one list, so a speech the query
  * names outranks a command it only reaches through keywords: "2ar" is the
  * 2AR before it is a keyword of the decision view. An empty query lists the
- * commands in registry order, then the speeches in speaking order.
+ * commands in registry order, then the themes, then the speeches in speaking
+ * order.
  */
 export function searchPaletteCommands(
     query: string,
     speeches: readonly SpeechDef[],
+    themes: CustomThemes = {},
 ): PaletteCommandHit[] {
     type Entry = { hit: PaletteCommandHit; primary: string; secondary: string };
     const entries: Entry[] = [
@@ -90,6 +95,11 @@ export function searchPaletteCommands(
             hit: { kind: "command" as const, id: c.id, label: c.label },
             primary: commandPrimary(c),
             secondary: commandSecondary(c),
+        })),
+        ...themeCommands(themes).map((t) => ({
+            hit: { kind: "theme" as const, ...t },
+            primary: t.label,
+            secondary: "",
         })),
         ...speeches.map((s) => ({
             hit: { kind: "speech" as const, speechId: s.id, label: speechCommandLabel(s) },

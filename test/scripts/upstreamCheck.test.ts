@@ -33,6 +33,12 @@ describe("the weekly look at ebb", () => {
         for (const change of gone) expect(change.ours).not.toBe("gone");
     });
 
+    it("reads a file that is not in a commit as empty, and goes on", () => {
+        const at = check.fileAt("HEAD");
+        expect(at("src/lib/collab/ticket.ts")).toContain("TICKET_PREFIX");
+        expect(at("src/lib/collab/moved-away.ts")).toBe("");
+    });
+
     it("calls out a release that would stop rounds being shared", () => {
         const theirs = (file: string) =>
             read(file).replace("PROTOCOL_MAJOR = 1", "PROTOCOL_MAJOR = 2");

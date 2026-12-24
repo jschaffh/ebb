@@ -36,8 +36,10 @@ against it.
   Anything added to a flow is optional and survives a trip through ebb.
 - ebb's releases come in by `git merge`, not rebase, because ebb+'s history is
   published. The preference for a linear history is for work inside ebb+.
-- `CHANGELOG.md` and `src-tauri/tauri.conf.json` are ebb's files. Use
-  `CHANGELOG-PLUS.md` and `src-tauri/tauri.plus.conf.json`.
+- `CHANGELOG.md`, `docs/RELEASE.md` and `src-tauri/tauri.conf.json` are ebb's
+  files. Use `CHANGELOG-PLUS.md`, "Releasing ebb+" in `docs/EBB-PLUS.md`, and
+  `src-tauri/tauri.plus.conf.json`. Never push a `v*` tag, or use `--tags` or
+  `--follow-tags`: those are ebb's releases, and would run ebb's release workflow.
 
 ## Conventions
 

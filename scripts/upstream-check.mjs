@@ -101,6 +101,16 @@ function git(...args) {
     return execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
+/**
+ * Reads files as they are in one commit. A file that is not there reads as
+ * empty, so a release that moves one is reported as changing it and does not
+ * stop the report.
+ */
+export function fileAt(rev) {
+    return (file) =>
+        git("ls-tree", "--name-only", rev, "--", file) ? git("show", `${rev}:${file}`) : "";
+}
+
 /** Runs git where a non-zero exit is an answer rather than a failure. */
 function ask(...args) {
     try {
@@ -127,14 +137,13 @@ function main(target) {
         return;
     }
 
-    const at = (rev) => (file) => ask("show", `${rev}:${file}`).out;
     const text = report({
         tag,
         commits: git("log", "--no-merges", "--format=%s", `HEAD..${theirs}`).trim().split("\n"),
         conflicts: conflictedFiles(
             ask("merge-tree", "--write-tree", "--name-only", "HEAD", theirs).out,
         ),
-        changes: protocolChanges(at("HEAD"), at(theirs)),
+        changes: protocolChanges(fileAt("HEAD"), fileAt(theirs)),
     });
     if (target) writeFileSync(target, text);
     else process.stdout.write(text);

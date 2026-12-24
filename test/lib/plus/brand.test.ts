@@ -39,6 +39,14 @@ describe("the desktop build", () => {
         expect(release).not.toMatch(/- "v\*"/);
     });
 
+    it("is signed by a key ebb's own workflow cannot find", () => {
+        // GitHub runs the workflow in the commit a tag points at. For one of
+        // ebb's tags that is ebb's workflow, which asks for a key by this name.
+        expect(read(".github/workflows/release.yml")).not.toMatch(
+            /secrets\.TAURI_SIGNING_PRIVATE_KEY/,
+        );
+    });
+
     it("installs beside ebb and updates from its own releases", () => {
         expect(overlay.identifier).not.toBe(ebb.identifier);
         expect(overlay.mainBinaryName).toBe("ebb-plus");

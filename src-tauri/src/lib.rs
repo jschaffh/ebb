@@ -213,7 +213,7 @@ pub fn run() {
             }
             _ => {}
         })
-        .build(tauri::generate_context!())
+        .build(brand::built_as_ebb_plus(tauri::generate_context!()))
         .expect("error while running Ebb")
         // The session handshake advertises a port that dies with the process,
         // so it has to go on the way out; the identity file stays.

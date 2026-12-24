@@ -18,7 +18,7 @@ import { join } from "node:path";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 
-const [out = "theme-shots", url = "http://localhost:3000", ...only] = process.argv.slice(2);
+const [out = "theme-shots", url = "http://localhost:1280", ...only] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 
 const OCEAN = {

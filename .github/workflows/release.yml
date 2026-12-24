@@ -4,7 +4,9 @@ name: Release desktop app
 # GitHub Release, along with the `latest.json` manifest the in-app updater
 # reads. Triggered by pushing a version tag (e.g. `plus-v1.0.0`), or by
 # dispatching the workflow against an existing `plus-v*` tag to rebuild one.
-# ebb's own `v*` tags come along with every sync and must never release ebb+.
+# A pushed `v*` tag is ebb's, and GitHub runs the workflow in the tagged commit:
+# ebb's own, which would build ebb and publish it here. The signing key goes by a
+# name of its own so that build gets none and stops, but never push one.
 on:
     push:
         tags:
@@ -91,8 +93,8 @@ jobs:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   # Ed25519 updater signing — mandatory. Generate with
                   # `npm run tauri signer generate` and store these as repo secrets.
-                  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-                  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+                  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.EBB_PLUS_SIGNING_PRIVATE_KEY }}
+                  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.EBB_PLUS_SIGNING_PRIVATE_KEY_PASSWORD }}
                   # OS code signing (deferred, ships unsigned beta builds). Do NOT wire
                   # the APPLE_* env vars from unset secrets: an unset secret becomes a
                   # defined-but-empty env var, and the bundler treats a *present*

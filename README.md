@@ -15,9 +15,10 @@ ebb's updates as they come, and shares rounds and files with people who use ebb.
 See [what it adds](docs/EBB-PLUS.md) and [what changed](CHANGELOG-PLUS.md).
 
 ebb+ builds are on [this repository's releases
-page](https://github.com/jschaffh/ebb/releases) once one is published. Everything
-below is ebb's own README, and its instructions hold for ebb+ with the name
-changed.
+page](https://github.com/jschaffh/ebb/releases) once one is published. The files are
+named `ebb+` on Mac and Windows, and `ebb-plus` on Linux and for the portable Windows
+app. There is no AUR package: `ebb-bin` is the original ebb, so on Arch use the
+AppImage. Otherwise ebb's own README, below, holds for ebb+ too.
 
 ---
 

@@ -18,6 +18,23 @@ pub const SLUG: &str = "ebb-plus";
 pub const IDENTITY_FILE: &str = "ebb-plus.json";
 pub const SESSION_FILE: &str = "ebb-plus.session.json";
 
+/// What the overlay config makes this app to the system.
+const IDENTIFIER: &str = "io.github.jschaffh.ebb-plus";
+
+/// Refuses to start a build made without `tauri.plus.conf.json`.
+///
+/// Such a build is called ebb+ and carries ebb's identifier and ebb's update
+/// address, so it would install over ebb and then update itself into it.
+/// Stopping at launch is what makes that a mistake somebody sees.
+pub fn built_as_ebb_plus<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri::Context<R> {
+    assert_eq!(
+        context.config().identifier,
+        IDENTIFIER,
+        "built without --config src-tauri/tauri.plus.conf.json; use the desktop: scripts"
+    );
+    context
+}
+
 /// The folder ebb keeps its settings in, beside this app's own.
 const EBB_SLUG: &str = "ebb";
 

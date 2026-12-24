@@ -15,8 +15,8 @@ loses it.
 - **New settings go in one group**, `src/lib/plus/settings.ts`, which is `[plus]`
   in `config.toml`. ebb's store and config code carry one field for all of them.
 - **ebb's config stays ebb's.** `src-tauri/tauri.plus.conf.json` is laid over
-  `tauri.conf.json` and holds the name, the identifier, the version, the icons
-  and the update address. `test/lib/plus/brand.test.ts` fails if a script or a
+  `tauri.conf.json` and holds the identifier, the version, the icons and the update
+  address. `test/lib/plus/brand.test.ts` fails if a script or a
   workflow builds without it.
 - **`CHANGELOG.md` is ebb's file.** What ebb+ changes goes in
   `CHANGELOG-PLUS.md`.
@@ -35,24 +35,37 @@ A round has to work between the two, whichever side hosts it.
 
 ## What it adds
 
-Each table lists the hooks in files ebb owns. Everything else a feature needs is in
+Each table lists the hooks in files ebb owns, and `test/lib/plus/hooks.test.ts` fails
+if one goes missing from its file or from here. Everything else a feature needs is in
 `src/lib/plus`, `src/components/plus`, or the Rust module named with it.
 
 ### The app itself
 
-`src/lib/plus/brand.ts`, `src-tauri/src/brand.rs`, `src-tauri/tauri.plus.conf.json`.
-Held by `test/lib/plus/brand.test.ts` and the tests in `brand.rs`.
+`src/lib/plus/brand.ts`, `src-tauri/src/brand.rs`, `src-tauri/tauri.plus.conf.json`,
+the name for each system in `src-tauri/tauri.{macos,windows,linux}.conf.json`,
+`src-tauri/linux/ebb-plus.desktop`, and `src-tauri/icons/plus`. Held by
+`test/lib/plus/brand.test.ts` and the tests in `brand.rs`.
 
-| File                                      | Hook                                                          |
-| ----------------------------------------- | ------------------------------------------------------------- |
-| `config.rs`                               | The settings folder's name; `adopt_ebb_settings` on launch    |
-| `bridge.rs`, `menu.rs`, `windows.rs`      | The name and the CardMirror id come from `brand.rs`           |
-| `next.config.mjs`                         | The version and the update switch, read from the overlay      |
-| `useAutoUpdate.ts`                        | No check while `updatesLive()` is false                       |
-| `Logo.tsx`, `layout.tsx`, `manifest.ts`   | The plus, and the name                                        |
-| `StartScreen.tsx`                         | Both versions, this repository, and the credit                |
-| Messages in `src/lib/bridge`, two dialogs | `APP_NAME` where they said ebb                                |
-| `release.yml`, `release-nightly.yml`      | The overlay, `plus-v*` tags, and the `ebb-plus` binary's name |
+| File                                                                                                     | Hook                                                                           |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `config.rs`                                                                                              | The settings folder's name; `adopt_ebb_settings` on launch                     |
+| `bridge.rs`, `menu.rs`, `windows.rs`                                                                     | The name and the CardMirror id come from `brand.rs`                            |
+| `lib.rs`                                                                                                 | `built_as_ebb_plus`, which stops a build made without the overlay              |
+| `pairing.rs`                                                                                             | The salt is readable by the test that holds it                                 |
+| `dragout.rs`                                                                                             | ebb+'s icon on a flow being dragged out                                        |
+| `capabilities/default.json`                                                                              | This repository's address, which the start screen links to                     |
+| `next.config.mjs`                                                                                        | The version and the update switch, read from the overlay                       |
+| `useAutoUpdate.ts`                                                                                       | No check while `updatesLive()` is false                                        |
+| `Logo.tsx`, `layout.tsx`, `manifest.ts`                                                                  | The plus, and the name                                                         |
+| `StartScreen.tsx`                                                                                        | Both versions, this repository, and the credit                                 |
+| `ConsentDialog.tsx`, `FolderAccessDialog.tsx`, `MigrationDialog.tsx`, `SettingsPanel.tsx`, `flowFile.ts` | `APP_NAME` where they said ebb                                                 |
+| `commands.ts`, `live.ts`, `pushEdits.ts` in `src/lib/bridge`                                             | The same                                                                       |
+| `package.json`                                                                                           | The overlay on every desktop script                                            |
+| `release.yml`, `release-nightly.yml`                                                                     | The overlay, `plus-v*` tags, the signing key's name, and the `ebb-plus` binary |
+| `icon.png`, `apple-icon.png`, `public/icons`, `public/logo.svg`                                          | The logo. ebb's `icon.svg` is gone                                             |
+
+A message about a partner's copy, a ticket, or an `.ebb` file still says ebb, because
+that is what they are.
 
 ### Settings
 
@@ -71,16 +84,17 @@ Held by `test/lib/plus/brand.test.ts` and the tests in `brand.rs`.
 `ebbCompat.ts`, `ebbPeer.ts`, `healSheet.ts`, `OnEbbLine.tsx`. Held by the tests of
 those names, by `protocol.test.ts`, and by `npm run test:compat`.
 
-| File                              | Hook                                                              |
-| --------------------------------- | ----------------------------------------------------------------- |
-| `session.ts`                      | A peer on ebb is synced through `linkToEbb`                       |
-| `handshake.ts`, `peerLink.ts`     | ebb+ says so in `capabilities`, which ebb ignores                 |
-| `runtime.ts`, `useCollabStore.ts` | Which peers are on ebb                                            |
-| `SessionChip.tsx`                 | The line under a peer on ebb                                      |
-| `replica.ts`                      | A sheet that drifted is repaired in place by `healSheet`          |
-| `persist.ts`, `flowFile.ts`       | A CardMirror link without a key is repaired on the way in and out |
-| `commands.ts`, `pushEdits.ts`     | A link is written with an empty key, which ebb needs to be there  |
-| `sourceSearch.ts`                 | An empty key matches nothing                                      |
+| File                                         | Hook                                                                  |
+| -------------------------------------------- | --------------------------------------------------------------------- |
+| `session.ts`                                 | A peer on ebb is synced through `linkToEbb`                           |
+| `handshake.ts`, `peerLink.ts`                | ebb+ says so in `capabilities`, which ebb ignores                     |
+| `runtime.ts`, `useCollabStore.ts`            | Which peers are on ebb                                                |
+| `SessionChip.tsx`                            | The line under a peer on ebb                                          |
+| `replica.ts`                                 | A sheet that drifted is repaired in place by `healSheet`              |
+| `persist.ts`, `flowFile.ts`                  | A CardMirror link without a key is repaired on the way in and out     |
+| `commands.ts`, `pushEdits.ts`                | A link is written with an empty key, which ebb needs to be there      |
+| `sourceSearch.ts`                            | An empty key matches nothing                                          |
+| `ci.yml`, `package.json`, `vitest.config.ts` | `npm run test:compat`, its job, and its place outside the default run |
 
 A mark ebb does not know (a star, a type tag, a set number, bold on part of a cell)
 is never sent to a peer on ebb, and ebb+ puts its own back when that peer restyles
@@ -121,11 +135,11 @@ and `infoSheet.test.ts`.
 by the tests of those names, `findFromStart.test.tsx`, and `flowSearchBundle.test.ts`,
 which keeps the flow screen from loading any of it.
 
-| File                     | Hook                                                      |
-| ------------------------ | --------------------------------------------------------- |
-| `StartScreen.tsx`        | The row and the `/` key; the finder is loaded when opened |
-| `flowFs.ts` and adapters | `listFlows`                                               |
-| `lib.rs`                 | `list_flows`                                              |
+| File                                             | Hook                                                      |
+| ------------------------------------------------ | --------------------------------------------------------- |
+| `StartScreen.tsx`                                | The row and the `/` key; the finder is loaded when opened |
+| `flowFs.ts`, `flowFsTauri.ts`, `flowFsMemory.ts` | `listFlows`                                               |
+| `lib.rs`                                         | `list_flows`                                              |
 
 ### Themes and Times
 
@@ -174,7 +188,10 @@ both sides. `node scripts/upstream-check.mjs` gives the same report by hand.
 
 It needs two things GitHub turns off in a fork. Turn on **Actions** in the
 repository's Actions tab, and **Issues** under Settings > General. With Issues
-off, the run fails instead, and GitHub emails about that.
+off, the run fails instead, and GitHub emails about that. It runs from `main`, so it
+starts once ebb+ is merged there. GitHub also turns a scheduled check off after 60
+days without a push, and emails a warning first: if the Actions tab shows it as
+disabled, press Enable.
 
 Then, on a branch of its own:
 
@@ -191,7 +208,8 @@ break every branch and install made from it. `--no-tags` matters, because ebb's
    The tables above say what each hook is for.
 2. **When ebb ships something ebb+ already has**, ebb+'s stays unless you decide
    otherwise. Say so under Skipped, below.
-3. **Move the pin** in `test/compat/ebb.json` to the new release.
+3. **Move the pin** in `test/compat/ebb.json` to the new release, at the commit its
+   tag points at (`git rev-parse FETCH_HEAD^{commit}`, before the merge).
 4. **Run everything:**
     ```bash
     npm ci && npm test && npm run test:compat && npm run lint && npm run build
@@ -225,8 +243,9 @@ npm run tauri signer generate -- -w ~/.tauri/ebb-plus.key
    `src-tauri/tauri.plus.conf.json`, and set `bundle.createUpdaterArtifacts` to
    `true` beside it.
 2. In the repository's Settings > Secrets and variables > Actions, add
-   `TAURI_SIGNING_PRIVATE_KEY` (the contents of the key file) and
-   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+   `EBB_PLUS_SIGNING_PRIVATE_KEY` (the contents of the key file) and
+   `EBB_PLUS_SIGNING_PRIVATE_KEY_PASSWORD`. Use these names and not ebb's: ebb's own
+   release workflow looks for those, and would sign ebb as an update to ebb+.
 3. Keep the key file somewhere safe. Without it, no installed copy can ever be
    updated again.
 
@@ -242,14 +261,19 @@ git tag -s plus-v1.0.0 -m plus-v1.0.0 && git push origin plus-v1.0.0
 `release.yml` builds every platform into a draft and publishes it once all of them
 finish. Installed copies of ebb+ take their updates from there and nowhere else.
 
+`docs/RELEASE.md` is ebb's, and following it does not release ebb+. **Never push a
+`v*` tag here**, which `git push --tags` and `--follow-tags` would do if ebb's tags are
+in the clone: GitHub would run ebb's release workflow in this repository.
+
 ## Installing it beside ebb
 
 The two have their own identifiers, settings and CardMirror entries, so both can be
 installed. They share `Documents/ebb`, where the flows are.
 
 - The first launch copies ebb's settings and recent flows. It does not copy the
-  switches for shared editing, or the key that identifies an install to partners:
-  ebb+ is a new contact, and is asked about the network on its own account.
+  switches for shared editing or automatic update checks, or the key that identifies
+  an install to partners: ebb+ is a new contact, and is asked about the network on its
+  own account.
 - In CardMirror, run **Choose Flow App for ebb Commands** and pick ebb+, once.
 - Both open `.ebb` files. Which one a double-click opens is the system's setting.
 

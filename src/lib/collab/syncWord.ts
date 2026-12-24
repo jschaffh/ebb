@@ -37,6 +37,8 @@ export interface Decided {
     plain?: Record<string, string>;
     /** Lines that wait for their cards, which are on another computer. */
     owed?: string[];
+    /** The last lines ebb took out of the doc because their cells went. */
+    tookOut?: string[];
 }
 
 /** Which computer syncs a doc. */
@@ -131,9 +133,9 @@ function decidedFrom(value: unknown): Decided | null {
     if (names.length > MOST || !names.every(([key, id]) => isField(key) && isField(id))) {
         return null;
     }
-    const { worked = [], owed = [] } = value;
+    const { worked = [], owed = [], tookOut = [] } = value;
     const plain = stampsFrom(value.plain);
-    if (!isList(worked) || !isList(owed) || !plain) return null;
+    if (!isList(worked) || !isList(owed) || !isList(tookOut) || !plain) return null;
     return {
         speech,
         style: { numbers, headings: headings as HeadingStyle, afterNumber, speechName },
@@ -145,6 +147,7 @@ function decidedFrom(value: unknown): Decided | null {
         ...(worked.length > 0 && { worked }),
         ...(Object.keys(plain).length > 0 && { plain }),
         ...(owed.length > 0 && { owed }),
+        ...(tookOut.length > 0 && { tookOut }),
     };
 }
 

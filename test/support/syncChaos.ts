@@ -220,6 +220,9 @@ export class Chaos implements Doings {
         );
         if (said.size > 1) this.anyWords.add(token);
         this.words.set(token, this.lastWord);
+        // ebb quit before it wrote down that the two had it alike, and then nothing says
+        // which side has been changed since. So both stay.
+        if (Date.now() - this.quitAt < 10_000) this.twice.add(token);
     }
 
     /** Another way to put a line, with its own word where it was. */
@@ -393,9 +396,12 @@ export class Chaos implements Doings {
         const said = new Map(
             clip.flatMap(({ text }) => tokensIn(text).map((token) => [token, oneLine(text)])),
         );
-        const cells = [this.desk, ...(this.partner ? [this.partner] : [])].flatMap(flowCells);
-        for (const { text } of cells) {
-            const own = lineOf(text.split("\n")[0]);
+        // One that is crossed out counts, since it can be back before the paste is seen.
+        const sheets = [this.desk, ...(this.partner ? [this.partner] : [])].flatMap(
+            ({ round: now }) => now().sheets,
+        );
+        for (const text of sheets.flatMap(({ data }) => data.flat())) {
+            const own = cellSays(text ?? "");
             for (const token of tokensIn(own)) {
                 if (said.has(token) && said.get(token) !== own) this.twice.add(token);
             }
@@ -441,6 +447,10 @@ export class Chaos implements Doings {
         this.log.push(what);
         this.same = null;
         this.unseen();
+        // So can what was pasted just now, before it is seen that it was.
+        if (Date.now() - this.pastedAt < 3_000) {
+            for (const token of this.pasted.keys()) this.twice.add(token);
+        }
     }
 
     /**

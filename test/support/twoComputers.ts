@@ -40,6 +40,8 @@ export interface Computer {
     met(other: Computer): void;
     alone(): void;
     heard(from: string, word: unknown): void;
+    /** Whether the last word from the other had a list by that name with anything in it. */
+    heardOf(list: string): boolean;
     takeOver(): void;
 }
 
@@ -92,6 +94,7 @@ async function computer(name: string, dice: Dice, send: Computer["heard"]): Prom
     };
     const chaos = new Chaos(dice, fake, name, desk);
     let seen: CollabDoc | null = null;
+    let last = "";
     /** Notes what each cell that was written since was given, and by whom. */
     const note = (byHand: boolean) => {
         const now = replica.getReplica()!;
@@ -187,7 +190,11 @@ async function computer(name: string, dice: Dice, send: Computer["heard"]): Prom
             useCollabStore.setState({ peers: [] });
             sharing.partners([]);
         },
-        heard: (from, word) => sharing.heard(from, structuredClone(word) as never),
+        heard: (from, word) => {
+            last = JSON.stringify(word);
+            sharing.heard(from, structuredClone(word) as never);
+        },
+        heardOf: (list) => last.includes(`"${list}":["`),
         takeOver: () => {
             it.sync?.goOn();
             sharing.takeOver();

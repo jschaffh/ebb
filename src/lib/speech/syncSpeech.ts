@@ -143,6 +143,8 @@ const NOWHERE_MS = 2_000;
 const HEARD_MS = 3_000;
 /** How long before it is seen that a partner is not connected any more. */
 const UNSEEN_MS = 5_000;
+/** How many of the lines ebb took out it tells whoever syncs the doc next about. */
+const MOST_TOLD = 100;
 /** How many of the lines ebb took out it remembers for its own doing. */
 const MOST_TAKEN_OUT = 400;
 /** How often it is looked at what lines that are back bring back with them. */
@@ -568,8 +570,9 @@ export class SpeechSync {
         const after = linesOf(now);
         this.noteOut(now, after);
         const names = new Set(mine ? [] : namesOn(now));
+        const inDoc = new Set(this.heard?.lines.map(({ id }) => id));
         for (const { id, text } of cellsOf(after)) {
-            const isTheirs = names.has(id) && !this.named.has(id);
+            const isTheirs = names.has(id) && !this.named.has(id) && !inDoc.has(id);
             if (isTheirs && !this.saidAs.has(id)) this.saidAs.set(id, text);
         }
         for (const id of changedBetween(linesOf(before), after)) {
@@ -891,6 +894,7 @@ export class SpeechSync {
                 worked,
                 plain,
                 owed: [...this.owing],
+                tookOut: memory.tookOut.slice(-MOST_TOLD),
             }),
         );
     }
@@ -1201,9 +1205,14 @@ export class SpeechSync {
         }
         const memory = this.memory!;
         if (decided) {
-            const { style, worked, plain = {}, owed: _owed, ...rest } = structuredClone(decided);
+            const { style, worked, plain = {}, ...others } = structuredClone(decided);
+            const { owed: _owed, tookOut = [], ...rest } = others;
             Object.assign(memory, rest);
             this.style = style;
+            // It can stop before it has put one of them in again for a cell that is back.
+            const inDoc = new Set(this.heard!.lines.map(({ id }) => id));
+            const more = tookOut.filter((id) => !inDoc.has(id) && !memory.tookOut.includes(id));
+            memory.tookOut.push(...more);
             // What its ebb reworded looks worked on from here.
             if (worked) memory.worked = worked;
             for (const { id, stamp } of this.heard!.lines) {
@@ -1560,8 +1569,11 @@ export class SpeechSync {
 
         // Taken out by another computer's ebb while the two were apart, and its cell is on
         // the flow after all, so nobody deleted it.
+        const tookOut = new Set(memory.tookOut);
         const isTaken = (id: string) =>
-            !here.has(id) && this.coEditing && (sharing.wasTakenOut(id) || this.wasOut.has(id));
+            !here.has(id) &&
+            this.coEditing &&
+            (tookOut.has(id) || sharing.wasTakenOut(id) || this.wasOut.has(id));
         base = base.filter(({ id }) => !(wanted.has(id) && isTaken(id)));
         // One who has only just come has yet to say what their ebb took out.
         const heardIn = this.coEditing ? sharing.lastHere() + HEARD_MS - Date.now() : 0;
@@ -1638,6 +1650,7 @@ export class SpeechSync {
         { lines }: Heard,
     ): { unsettled: string[]; back: Set<string>; said: Map<string, string> } {
         const inDoc = new Map(lines.map(({ id, text }) => [id, oneLine(text)]));
+        const stamps = new Map(lines.map(({ id, stamp }) => [id, stamp]));
         const unsettled: string[] = [];
         const back = new Set<string>();
         const said = new Map<string, string>();
@@ -1666,7 +1679,10 @@ export class SpeechSync {
             // was saved some time before.
             const isSent = memory.sent[id]?.includes(there);
             const isOld = this.first && since.includes(text);
-            const last = isSent && !isOld ? there : lastAlike(text, there, since);
+            // Nobody has touched one that is just as ebb put it in, so the flow has been
+            // changed since, whoever's ebb that was.
+            const isPlain = was === undefined && !this.first && memory.bare[id] === stamps.get(id);
+            const last = (isSent || isPlain) && !isOld ? there : lastAlike(text, there, since);
             if (last !== null && (!role || was !== undefined)) said.set(id, last);
             if (role || was !== undefined) continue;
             if (said.has(id) || id in memory.retired || this.saidAs.has(id)) back.add(id);

@@ -664,6 +664,26 @@ describe("a line that goes out of a speech two share and comes back", () => {
         expect(linesOf(a, text)).toHaveLength(1);
     });
 
+    it("was not deleted when the one that took it out stopped before putting it back", async () => {
+        await both();
+        const text = "Counterinterp solves";
+        const marks = marksOf(a, text);
+        pair.dropEbb();
+        put(a, "K", 0, text, { ...marks, kicked: true });
+        while (linesOf(b, text).length > 0) await pass(50);
+        put(a, "K", 0, text, marks);
+        pair.mendEbb();
+        // Long enough to say so, and not to have put the line in again.
+        while (!b.heardOf("tookOut")) await pass(20);
+        expect(linesOf(a, text)).toEqual([]);
+        a.stop();
+        await pass(30_000);
+        for (const who of [a, b]) {
+            expect(column(who)).toContain(text);
+            expect(linesOf(who, text)).toHaveLength(1);
+        }
+    });
+
     it("comes on the flow by a paste though its emptied cell was crossed out", async () => {
         await both();
         const text = "Counterinterp solves";
@@ -750,5 +770,32 @@ describe("a doc reworded while nobody was syncing it", () => {
         const texts = ["Signal matters most", "Signal, not intent"];
         expect(column(b).toSorted()).toEqual(texts);
         for (const text of texts) expect(b.fake.texts()).toContain(`analytic: ${text}`);
+    });
+});
+
+describe("a cell reworded before its name got to the other computer", () => {
+    it("has its new words, whether or not the old ones stay beside them", async () => {
+        await open();
+        a.start();
+        await pass();
+        b.start();
+        await pass();
+        put(b, "DA", 1, "Perm do both");
+        while (!a.fake.texts().includes("analytic: Perm do both")) await pass(10);
+        // Its name is on the way, and it goes no further.
+        pair.dropEbb();
+        await pass(12_000);
+        const named = (who: Computer) =>
+            flowCells(who.desk).find(({ text }) => text === "Perm do both")!.marks;
+        expect(named(b).id).toBeUndefined();
+        put(a, "DA", 1, "Perm do the counterplan", named(a));
+        a.stop();
+        pair.mendEbb();
+        await pass(30_000);
+        expect(b.status()).toBe("synced");
+        for (const who of [a, b]) {
+            expect(column(who)).toContain("Perm do the counterplan");
+            expect(who.fake.texts()).toContain("analytic: Perm do the counterplan");
+        }
     });
 });

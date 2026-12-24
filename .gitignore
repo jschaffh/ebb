@@ -28,5 +28,6 @@ docs/*
 !docs/PRODUCT.md
 !docs/RELEASE.md
 !docs/ebb.md
+!docs/EBB-PLUS.md
 
 TODO.md

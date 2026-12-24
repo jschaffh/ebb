@@ -102,4 +102,24 @@ describe("a cell moved while the partner is in the column", () => {
             expect(said).toEqual([]);
         }),
     );
+
+    it.each([
+        ["put down", "Enter", "plus"],
+        ["put down", "Enter", "ebb"],
+        ["let go", "Escape", "plus"],
+    ] as const)("keeps what they typed before it was %s (%s, with %s)", (_, key, other) =>
+        seated(async (seat) => {
+            const { net, a, b } = await together(seat, "plus", other);
+            await carry(a, 0, 1);
+            await b.type(4, 0, "five, by B");
+            await b.type(2, 0, "three, by B");
+            await settle(net);
+            await a.press(key);
+            await settle(net);
+            const top = key === "Enter" ? ["two", "one"] : ["one", "two"];
+            for (const app of [a, b]) {
+                expect(lines(app)).toEqual([...top, "three, by B", "four", "five, by B"]);
+            }
+        }),
+    );
 });

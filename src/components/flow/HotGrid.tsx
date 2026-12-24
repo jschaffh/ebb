@@ -136,6 +136,7 @@ import { resolveCommand } from "@/lib/keymap/resolve";
 import { isInDocument, type CellMeta, type CellSource, type FlowSheet } from "@/lib/model/flow";
 import { expandTyped } from "@/lib/plus/expandTyped";
 import { moveOps } from "@/lib/plus/moveOps";
+import { pauseMove } from "@/lib/plus/pauseMove";
 import { textWordCount } from "@/lib/speechTime";
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { useFilesPanel } from "@/lib/store/useFilesPanel";
@@ -598,9 +599,10 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             const sid = currentSheetIdRef.current;
             if (!hot || !sid) return;
 
+            const lead = loadedSpacersRef.current;
+            const resumeMove = pauseMove(hot, before.sheets[sid], after.sheets[sid], lead);
             const editor = hot.getActiveEditor();
             const editorOpen = Boolean(editor?.isOpened?.());
-            const lead = loadedSpacersRef.current;
             // Null for a cursor inside the pad: it names no cell of this
             // sheet, so the plan is made as if nothing were selected rather
             // than against the sheet's first column.
@@ -684,9 +686,14 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     }
                 }
             }
+
+            if (resumeMove) {
+                resumeMove();
+                snapshot();
+            }
         };
         return onRemoteApply(onRemote);
-    }, [pane, cursorCell, flushDeferred]);
+    }, [pane, cursorCell, flushDeferred, snapshot]);
 
     // A peer moving, claiming, or releasing a cell has to show up without
     // waiting for an unrelated render, so the table's own change drives the

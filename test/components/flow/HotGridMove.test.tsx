@@ -1,12 +1,16 @@
 /** Move cells, and what a partner is left holding once the move is put down. */
 
 import { act, render, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import HotGrid from "@/components/flow/HotGrid";
 import { projectDoc } from "@/lib/collab/doc";
 import { merge } from "@/lib/collab/merge";
+import { applyOp, type CollabOp } from "@/lib/collab/ops";
 import { driftedSheetIds, getReplica } from "@/lib/collab/replica";
+import { applyRemoteDoc } from "@/lib/collab/runtime";
+import { createClock } from "@/lib/collab/stamp";
 import type { CollabDoc } from "@/lib/collab/types";
 import { executeCommand } from "@/lib/commands/commands";
 import { getActiveHot } from "@/lib/grid/hotInstance";
@@ -64,6 +68,7 @@ async function mount(group: "aff" | "neg" = "aff") {
             press("ArrowDown");
             press("Enter");
         },
+        press,
         undo: () => act(() => executeCommand("edit.undo")),
         mine: () => page(useFlowStore.getState().round!.sheets.find(({ id }) => id === sheet.id)!),
         /** The sheet of a partner who had this one's copy and has heard the rest. */
@@ -124,5 +129,136 @@ describe("moving a cell down a row", () => {
         expect(m.mine()).toEqual(before);
         expect(m.theirs()).toEqual(before);
         expect(driftedSheetIds(useFlowStore.getState().round!)).toEqual([]);
+    });
+});
+
+/** An op on the sheet the test is about, which is not named until it is mounted. */
+type Told = CollabOp extends infer Op
+    ? Op extends { sheetId: string }
+        ? Omit<Op, "sheetId">
+        : never
+    : never;
+
+describe("a partner writing in the column while a cell is in the air", () => {
+    /** Picks up a2 and takes it down two rows, and has the partner do something. */
+    async function interrupted(...ops: Told[]) {
+        const m = await mount();
+        const warned = vi.spyOn(toast, "warning").mockImplementation(() => "");
+        const hot = getActiveHot()!;
+        act(() => {
+            hot.selectCell(2, 0);
+            executeCommand("cell.move");
+        });
+        for (const key of ["ArrowDown", "ArrowDown"]) m.press(key);
+        const sam = { actor: "sam", clock: createClock("sam") };
+        const sent = ops.reduce(
+            (doc, op) => applyOp(doc, { ...op, sheetId: m.sheet.id } as CollabOp, sam),
+            getReplica()!,
+        );
+        act(() => void applyRemoteDoc(useFlowStore.getState().round!, sent));
+        const column = () =>
+            hot
+                .getDataAtCol(0)
+                .slice(0, 8)
+                .map((text) => text || null);
+        /** What is on the grid is what is saved and what the partner hears. */
+        const settled = () => {
+            expect(m.mine().text).toEqual(
+                Object.fromEntries(
+                    hot
+                        .getData()
+                        .flatMap((row, r) =>
+                            (row as (string | null)[]).flatMap((text, c) =>
+                                text ? [[`${r},${c}`, text]] : [],
+                            ),
+                        ),
+                ),
+            );
+            expect(driftedSheetIds(useFlowStore.getState().round!)).toEqual([]);
+        };
+        return { ...m, hot, column, settled, warned };
+    }
+    const type = (row: number, text: string) => ({ kind: "cellText", col: 0, row, text }) as const;
+    afterEach(() => void vi.restoreAllMocks());
+
+    it("has it there when the cell is put down", async () => {
+        const m = await interrupted(type(5, "a5, by Sam"), type(4, "a4, by Sam"));
+        expect(m.column()).toEqual([
+            "a0",
+            "a1",
+            null,
+            "a4, by Sam",
+            "a2",
+            "a5, by Sam",
+            null,
+            null,
+        ]);
+        m.press("Enter");
+        expect(m.column()).toEqual([
+            "a0",
+            "a1",
+            null,
+            "a4, by Sam",
+            "a2",
+            "a5, by Sam",
+            null,
+            null,
+        ]);
+        m.settled();
+        expect(m.mine().meta["4,0"]).toEqual(META["2,0"]);
+        m.undo();
+        expect(m.column()).toEqual([
+            "a0",
+            "a1",
+            "a2",
+            null,
+            "a4, by Sam",
+            "a5, by Sam",
+            null,
+            null,
+        ]);
+        m.settled();
+    });
+
+    it("has it there when the cell is let go", async () => {
+        const m = await interrupted(type(5, "a5, by Sam"), type(2, "a2, by Sam"));
+        m.press("Escape");
+        expect(m.column()).toEqual([
+            "a0",
+            "a1",
+            "a2, by Sam",
+            null,
+            "a4",
+            "a5, by Sam",
+            null,
+            null,
+        ]);
+        m.settled();
+    });
+
+    it("goes on moving the same line when a row is opened above it", async () => {
+        const m = await interrupted({ kind: "insertRow", row: 1 });
+        expect(m.column()).toEqual(["a0", null, "a1", null, "a4", "a2", null, null]);
+        m.press("ArrowUp");
+        m.press("Enter");
+        expect(m.column()).toEqual(["a0", null, "a1", null, "a2", "a4", null, null]);
+        m.settled();
+    });
+
+    it("lets go of a line that was deleted, and says so", async () => {
+        const m = await interrupted({ kind: "removeCell", col: 0, row: 2 });
+        expect(m.warned).toHaveBeenCalledWith(expect.stringContaining("put back"));
+        expect(m.column()).toEqual(["a0", "a1", null, "a4", null, null, null, null]);
+        m.press("ArrowDown");
+        m.settled();
+        expect(m.hot.getSelectedLast()).toEqual([3, 0, 3, 0]);
+    });
+
+    it("does not touch it for a change in another column", async () => {
+        const m = await interrupted({ ...type(2, "b2, by Sam"), col: 1 });
+        expect(m.column()).toEqual(["a0", "a1", null, "a4", "a2", null, null, null]);
+        m.press("Enter");
+        expect(m.mine().text).toMatchObject({ "2,1": "b2, by Sam", "4,0": "a2", "3,0": "a4" });
+        m.settled();
     });
 });

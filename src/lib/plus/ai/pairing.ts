@@ -306,12 +306,29 @@ function fromCode(code: string, size: 1 | 2, old: Pair): Debater[] {
 }
 
 /**
- * Whether one could be the other written shorter, as an initial is. A paste is
+ * Whether one could be the start of the other, as an initial is. A paste is
  * copied as it is punctuated, which says nothing about who it is.
  */
-function agrees(a: string, b: string): boolean {
+function startsAs(a: string, b: string): boolean {
     const [x, y] = [lettersOf(a), lettersOf(b)];
     return x.startsWith(y) || y.startsWith(x);
+}
+
+/** Whether a name has a later word that starts so, as "Garcia Lopez" has "Lopez" and "L". */
+const goesOnAs = (name: string, part: string): boolean =>
+    name
+        .trim()
+        .split(/[\s-]+/)
+        .some((_, i, words) => lettersOf(words.slice(i).join("")).startsWith(lettersOf(part)));
+
+/** Whether one could be the other written shorter. */
+const agrees = (a: string, b: string): boolean =>
+    startsAs(a, b) || goesOnAs(a, b) || goesOnAs(b, a);
+
+/** Which of some initials or names is for a last name, by its start before a later word. */
+function indexFor(last: string, among: string[]): number {
+    const start = among.findIndex((one) => startsAs(one, last));
+    return start >= 0 ? start : among.findIndex((one) => agrees(one, last));
 }
 
 /** Whether one first name is short for the other, as Sam is. Bo and Bob are two. */
@@ -324,6 +341,7 @@ type Slot = Debater & { guess?: boolean };
 /** Both of a side's debaters, first speaker first. */
 type Pair = [Debater, Debater];
 
+const lastsOf = (debaters: Debater[]) => debaters.map((d) => d.last);
 const isEmpty = (d: Debater) => !lettersOf(d.first) && !lettersOf(d.last);
 const isWhole = (d: Debater) => Boolean(lettersOf(d.first) && lettersOf(d.last));
 const isSame = (a: Debater, b: Debater) => agrees(a.first, b.first) && agrees(a.last, b.last);
@@ -347,7 +365,7 @@ function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
         const known =
             whole.find((o) => lettersOf(o.first) === lettersOf(d.first)) ??
             (near.length === 1 ? near[0] : undefined);
-        const theirs = known && coded.find((c) => agrees(c.last, known.last));
+        const theirs = known ? coded[indexFor(known.last, lastsOf(coded))] : undefined;
         return theirs ? { first: d.first, last: theirs.last } : d;
     });
     if (size === 1) {
@@ -355,14 +373,14 @@ function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
         if (!name || !code) return [name ?? code].filter(Boolean);
         return [{ first: name.first || code.first, last: name.last || code.last }];
     }
-    const left = coded.map((d) => d.last);
+    const left = lastsOf(coded);
     for (const { last } of named) {
-        const own = last ? left.findIndex((initial) => agrees(initial, last)) : -1;
+        const own = last ? indexFor(last, left) : -1;
         if (own >= 0) left.splice(own, 1);
     }
     // One that Round Info has a whole name for is taken, unless the paste names two others.
     const isTaken = (initial: string) =>
-        named.length < 2 && old.some((o) => isWhole(o) && agrees(initial, o.last));
+        named.length < 2 && old.some((o) => isWhole(o) && left[indexFor(o.last, left)] === initial);
     const open = left.filter((initial) => !isTaken(initial));
     const initials = [...open, ...left.filter(isTaken)];
     // Read once, since the second of a pair is as much a guess as the first.
@@ -384,11 +402,16 @@ function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
 /** The likeness of "Mike Ng" and "Michael N" or "Michael", who may be one person or two. */
 const NICKNAME = 0.5;
 
-/** How sure it is that two names are one person: more for each half that both have. */
+/**
+ * How sure it is that two names are one person: more for each half that both
+ * have, and a little less for one that is only a later word of the other.
+ */
 function likeness(old: Debater, next: Slot | undefined): number {
     if (!next || isEmpty(old) || !agrees(old.last, next.last)) return 0;
-    const both = (half: "first" | "last") =>
-        lettersOf(old[half]) && lettersOf(next[half]) ? 2 : 0;
+    const both = (half: "first" | "last") => {
+        if (!lettersOf(old[half]) || !lettersOf(next[half])) return 0;
+        return startsAs(old[half], next[half]) ? 2 : 1.5;
+    };
     if (!agrees(old.first, next.first)) return NICKNAME;
     return 1 + both("first") + both("last");
 }

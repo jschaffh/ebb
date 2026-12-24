@@ -555,6 +555,48 @@ describe("what Round Info already says", () => {
         });
     });
 
+    it.each(["Garcia Lopez", "Garcia-Lopez"])("knows %s by either half", (last) => {
+        const read = (names: Scouting["aff"], aff: object, event?: "ld") => {
+            const scouting = named({ affSchool: "Lynbrook", aff: names });
+            const answer = answered({ aff: { school: "Lynbrook", ...aff } });
+            const pasted = "AFF Lynbrook Ana Anita Bo Garcia Lopez Ng GL LG LN AL";
+            return told(changesFor(answer, pasted, event, scouting));
+        };
+        const alone = team(["Ana", last]);
+        for (const debater of [
+            { first: null, last: "Lopez" },
+            { first: null, last: "Garcia" },
+            { first: "Ana", last: "Lopez" },
+        ]) {
+            expect(read(alone, { debaters: [debater] }, "ld")).toEqual({});
+        }
+        expect(read(alone, { code: "AL" }, "ld")).toEqual({});
+        expect(read(alone, { debaters: [{ first: "Anita", last: "Lopez" }] }, "ld")).toEqual({
+            "aff.first": `Anita ${last} (name)`,
+        });
+        // The longer of the two is the one to have, whoever wrote it.
+        const lopez = { debaters: [{ first: null, last: "Garcia Lopez" }] };
+        expect(read(team(["Ana", "Lopez"]), lopez, "ld")).toEqual({
+            "aff.first": "Ana Garcia Lopez",
+        });
+
+        const pair = team(["Ana", last], ["Bo", "Ng"]);
+        const lasts = [
+            { first: null, last: "Ng" },
+            { first: null, last: "Lopez" },
+        ];
+        for (const aff of [{ code: "LN" }, { debaters: lasts }]) {
+            expect(read(pair, aff)).toEqual({});
+        }
+        // The other initial is the partner's when the code has the first one too.
+        for (const code of ["GL", "LG"]) {
+            expect(read(team(["Ana", last], ["Bo", ""]), { code })).toEqual({
+                "aff.second": "Bo L",
+            });
+            expect(read(alone, { code })).toEqual({ "aff.second": "L" });
+        }
+    });
+
     it("asks before a school goes in beside a typed name that may not be from there", () => {
         type Entry = [school: string, code: string, first?: string];
         const read = (event: "ld" | "policy", aff: Entry, neg?: Entry, typed = ana) => {

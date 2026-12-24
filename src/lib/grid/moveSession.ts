@@ -142,5 +142,10 @@ export function commitMove(): void {
     const changes: CellChange[] = [];
     for (const col of s.cols) changes.push(...moveBlock(s.grid, col, s.origin, s.height, delta));
     s.grid.setDataAtCell(changes, STRUCTURED_WRITE);
-    attachMetaUndo({ cols: s.cols, before: s.marks, after: snapshotClasses(s.grid, s.cols) });
+    attachMetaUndo({
+        cols: s.cols,
+        before: s.marks,
+        after: snapshotClasses(s.grid, s.cols),
+        moved: { height: s.height, by: delta },
+    });
 }

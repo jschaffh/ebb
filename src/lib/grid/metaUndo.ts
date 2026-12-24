@@ -54,6 +54,14 @@ export interface MetaSnapshot {
      * extension gave a name. Put back mark by mark, as `marksOnly` is.
      */
     beside?: { before: MarkEntry[]; after: MarkEntry[] };
+    /** Set where the step took a block past other cells of its columns. */
+    moved?: MovedBlock;
+}
+
+/** A block of `height` cells that went `by` rows down, or up where that is negative. */
+interface MovedBlock {
+    height: number;
+    by: number;
 }
 
 /** One cell whose marks a step changed. */
@@ -444,6 +452,19 @@ function slideOf(column: readonly Change[], way: StepWay): number {
 }
 
 /**
+ * Which cell of a column a step moved a block in had the text that the one at `at` has
+ * now, both by their place among the ones it wrote. The texts cannot say: every line the
+ * block went past has slid the other way.
+ */
+function beforeMove(at: number, { height, by }: MovedBlock, way: StepWay): number {
+    const passed = Math.abs(by);
+    // The block is under what it passed on one side of the step, and over it on the other.
+    const isUnder = by > 0 === (way === "undo");
+    const above = isUnder ? passed : height;
+    return at < above ? at + (isUnder ? height : passed) : at - above;
+}
+
+/**
  * Puts an outside edit into one step, and answers with the row the cell was on
  * before it, or null where the step is what put the cell's text there.
  */
@@ -483,11 +504,14 @@ function amendStep(action: UndoAction, way: StepWay, row: number, edit: OutsideE
     const here = column[at];
     if (!same(here[near], was.text)) return null;
 
-    const slide = covered ? slideOf(column, way) : 0;
+    const moved = covered?.moved;
+    const isMove = moved && column.length === moved.height + Math.abs(moved.by);
+    const slide = covered && !isMove ? slideOf(column, way) : 0;
     const unmoved = same(here[far], here[near]);
     // Read before anything is written, since a text can be on both sides.
     let from: Change | undefined;
-    if (slide !== 0) from = column[at - slide];
+    if (isMove) from = column[beforeMove(at, moved, way)];
+    else if (slide !== 0) from = column[at - slide];
     else if (unmoved) from = here;
     else if (was.text) {
         const matches = column.filter((change) => same(change[far], was.text));

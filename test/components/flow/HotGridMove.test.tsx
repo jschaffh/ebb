@@ -132,6 +132,48 @@ describe("moving a cell down a row", () => {
     });
 });
 
+describe("undo of a move, after a partner wrote on a line it passed", () => {
+    const sam = { actor: "sam", clock: createClock("sam", () => Date.now() + 1_000) };
+    const column = () =>
+        getActiveHot()!
+            .getDataAtCol(0)
+            .slice(0, 6)
+            .map((text) => text || null);
+    /** Moves the block at `row` and has the partner write on one row or another. */
+    async function passed(rows: [first: number, last: number], by: number, wrote: number) {
+        const m = await mount();
+        const hot = getActiveHot()!;
+        act(() => {
+            hot.selectCell(rows[0], 0, rows[1], 0);
+            executeCommand("cell.move");
+        });
+        for (let i = 0; i < Math.abs(by); i++) m.press(by > 0 ? "ArrowDown" : "ArrowUp");
+        m.press("Enter");
+        const text = `${column()[wrote] ?? ""} by Sam`;
+        const op = { kind: "cellText", sheetId: m.sheet.id, col: 0, row: wrote, text } as const;
+        const sent = applyOp(getReplica()!, op, sam);
+        act(() => void applyRemoteDoc(useFlowStore.getState().round!, sent));
+        expect(column()[wrote]).toBe(text);
+        return m;
+    }
+
+    it.each([
+        ["two rows down", [0, 0], 2, 0, ["a0", "a1 by Sam", "a2", null, "a4", null]],
+        ["on the block itself", [0, 0], 2, 2, ["a0 by Sam", "a1", "a2", null, "a4", null]],
+        ["three rows up", [4, 4], -3, 3, ["a0", "a1", "a2 by Sam", null, "a4", null]],
+        ["a block of two, three down", [0, 1], 3, 0, ["a0", "a1", "a2 by Sam", null, "a4", null]],
+        ["a block of two, two up", [2, 3], -2, 3, ["a0", "a1 by Sam", "a2", null, "a4", null]],
+    ] as const)("keeps it: %s", async (_, rows, by, wrote, after) => {
+        const m = await passed([...rows], by, wrote);
+        const moved = column();
+        m.undo();
+        expect(column()).toEqual(after);
+        expect(m.theirs()).toEqual(m.mine());
+        act(() => executeCommand("edit.redo"));
+        expect(column()).toEqual(moved);
+    });
+});
+
 /** An op on the sheet the test is about, which is not named until it is mounted. */
 type Told = CollabOp extends infer Op
     ? Op extends { sheetId: string }

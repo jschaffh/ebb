@@ -93,6 +93,34 @@ Block:
     });
 });
 
+describe("a cut through an emoji", () => {
+    /** Half of a character that takes two, which JSON writes and the shell refuses. */
+    const HALF = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+    const emoji = String.fromCodePoint(0x1f600);
+
+    it("takes the whole of it where a cell is shortened", () => {
+        const long = round();
+        const cell = `${"x".repeat(599)}${emoji}${"y".repeat(2000)}`;
+        long.sheets[1].data = Array.from({ length: 10 }, () => [cell]);
+        const { text, cut } = renderRound(long, 10_000);
+        expect(cut).toBe(true);
+        expect(text).toContain(`${"x".repeat(599)}...`);
+        expect(text).not.toMatch(HALF);
+    });
+
+    it("takes the whole of it where the round is", () => {
+        const long = round();
+        long.sheets[2].data = Array.from({ length: 500 }, () => [emoji.repeat(20)]);
+        const lengths = [500, 501].map((limit) => {
+            const { text } = renderRound(long, limit);
+            expect(text).not.toMatch(HALF);
+            return text.length;
+        });
+        // One of the two limits falls inside an emoji.
+        expect(lengths).toEqual([500, 500]);
+    });
+});
+
 describe("asking for a report", () => {
     it("names the speeches with something in them, and allows no others", () => {
         const question = reportQuestion(round())!;

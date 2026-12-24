@@ -19,6 +19,13 @@ export const MAX_FLOW_CHARS = 120_000;
 /** How much of each cell is kept, tried in turn until the round fits. */
 const CELL_CAPS = [Infinity, 600, 300, 150, 75];
 
+/**
+ * The start of a text, without half of a character at the end. Half of an emoji
+ * is no text at all to the shell, which would refuse the whole question.
+ */
+const startOf = (text: string, length: number) =>
+    text.slice(0, length).replace(/[\ud800-\udbff]$/, "");
+
 interface RenderedRound {
     text: string;
     /** Whether anything was left out to fit. */
@@ -32,7 +39,7 @@ export function renderRound(round: FlowRound, limit = MAX_FLOW_CHARS): RenderedR
         if (text.length <= limit) return { text, cut: shortened };
     }
     const { text } = render(round, CELL_CAPS[CELL_CAPS.length - 1]);
-    return { text: text.slice(0, limit), cut: true };
+    return { text: startOf(text, limit), cut: true };
 }
 
 function render(round: FlowRound, cap: number): { text: string; shortened: boolean } {
@@ -41,7 +48,7 @@ function render(round: FlowRound, cap: number): { text: string; shortened: boole
         const line = text.replace(/\s+/g, " ").trim();
         if (line.length <= cap) return line;
         shortened = true;
-        return `${line.slice(0, cap)}...`;
+        return `${startOf(line, cap)}...`;
     };
     const sheets = sortedSheets(round)
         .filter((sheet) => sheet.kind !== "cx")

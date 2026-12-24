@@ -18,6 +18,8 @@ export interface CollabPeerView {
     name: string;
     role: Role;
     connectionType: "direct" | "relayed";
+    /** Whether they run ebb and not ebb+, and so miss what only ebb+ draws. */
+    onEbb?: boolean;
 }
 
 /** A peer a dial is still out for, and why it has not landed. */

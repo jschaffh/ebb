@@ -69,7 +69,7 @@ export type WireMessage =
      * let it in says. An ack with no role is an older host, and partner is
      * what every one of those granted.
      */
-    | { type: "helloAck"; ok: true; name?: string; role?: Role }
+    | { type: "helloAck"; ok: true; name?: string; role?: Role; capabilities?: string[] }
     | { type: "helloAck"; ok: false; reason: string }
     | { type: "state"; doc: CollabDoc }
     | { type: "delta"; doc: CollabDoc }

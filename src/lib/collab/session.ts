@@ -14,6 +14,7 @@
  */
 
 import { setPresences } from "@/lib/grid/presenceBridge";
+import { CAPABILITIES, linkToEbb, saysEbb } from "@/lib/plus/ebbPeer";
 
 import type { Contacts } from "./contacts";
 import { collabSettings, type CollabSettings } from "./enabled";
@@ -54,6 +55,8 @@ export interface CollabPeer {
     endpointId: string;
     role: Role;
     connectionType: "direct" | "relayed";
+    /** Whether the peer runs ebb and not ebb+, going by how it greeted. */
+    onEbb?: boolean;
     /**
      * What the peer calls themselves, when they said. A suggestion only: a
      * saved contact's name is the receiver's own word for them and wins.
@@ -515,7 +518,7 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
             onPosition(peer.endpointId, msg.cell, msg.type === "presence" && !readOnly, readOnly);
         });
         const sync = attachSync({
-            conn,
+            conn: peer.onEbb ? linkToEbb(conn, deps.doc) : conn,
             doc: deps.doc,
             apply: (incoming) => {
                 const dropped = deps.apply(incoming);
@@ -629,12 +632,19 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
             rememberRoundRole(deps.roundId, remoteId, verdict.role);
             // The role goes back with the ack because the guest has no other
             // way to know it: it asked to be a partner and the ticket decided.
-            conn.send({ type: "helloAck", ok: true, name: deps.displayName, role: verdict.role });
+            conn.send({
+                type: "helloAck",
+                ok: true,
+                name: deps.displayName,
+                role: verdict.role,
+                capabilities: CAPABILITIES,
+            });
             const sync = track(
                 conn,
                 {
                     endpointId: remoteId,
                     role: verdict.role,
+                    onEbb: saysEbb(msg),
                     connectionType: conn.connectionType(),
                     // Where the guest says it lives, over where its packets
                     // came in: a guest that dialled this host's relay reaches
@@ -685,6 +695,7 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
                         // guest's one peer is the host, which holds the file
                         // and is graded by nobody.
                         role: grantedRole(policy, target) ?? "editor",
+                        onEbb: saysEbb(msg),
                         connectionType: conn.connectionType(),
                         relayUrl: conn.relayUrl() ?? undefined,
                         name: typeof msg.name === "string" ? msg.name : undefined,

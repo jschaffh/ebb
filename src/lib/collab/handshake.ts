@@ -10,6 +10,8 @@
  * authenticated, never the one the hello claims to come from.
  */
 
+import { CAPABILITIES } from "@/lib/plus/ebbPeer";
+
 import { INVITED } from "./invite";
 import { PROTOCOL_MAJOR, type WireMessage } from "./peerLink";
 import { isRole, type Role } from "./types";
@@ -82,7 +84,7 @@ export function helloFrom(input: {
         role: input.role,
         // Shipped from day one so the first real skew can be negotiated
         // instead of refused.
-        capabilities: [],
+        capabilities: CAPABILITIES,
     };
     if (input.label) hello.label = input.label;
     if (input.name) hello.name = input.name;

@@ -197,6 +197,7 @@ function publish(peers: CollabPeer[]): void {
         name: contactName(contacts, p.endpointId, p.name),
         role: p.role,
         connectionType: p.connectionType,
+        onEbb: p.onEbb,
     }));
     useCollabStore.getState().setPeers(view);
     // An empty list is two different situations, and the chip has a word for

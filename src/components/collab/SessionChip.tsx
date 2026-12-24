@@ -2,6 +2,7 @@
 
 import { useEffect, useId } from "react";
 
+import OnEbbLine from "@/components/plus/OnEbbLine";
 import { Button } from "@/components/ui/button";
 import { disconnectPeer, endSession } from "@/lib/collab/runtime";
 import { chipSummary, pendingLine } from "@/lib/collab/statusLine";
@@ -136,6 +137,7 @@ export default function SessionChip({ className }: SessionChipProps) {
                                         {peer.connectionType}
                                     </span>
                                 </div>
+                                {peer.onEbb && <OnEbbLine />}
                             </div>
                         ))}
                         {pending.map((peer) => (

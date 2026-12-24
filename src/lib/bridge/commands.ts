@@ -18,6 +18,7 @@ import { isForeignSource, sourceOwner } from "@/lib/collab/foreignSource";
 import { getReplica, replicaActor } from "@/lib/collab/replica";
 import { getActiveHot, getActiveSheetId, notifyGridMutated } from "@/lib/grid/hotInstance";
 import { isInDocument, type CellSource } from "@/lib/model/flow";
+import { APP_NAME } from "@/lib/plus/brand";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 import type { BridgeCall, BridgeFailure, CardMirrorReply } from "./cardmirror";
@@ -29,8 +30,8 @@ const TRANSPORT_MESSAGE: Record<BridgeFailure, string> = {
     "not-registered": "CardMirror has never run on this machine.",
     "not-running": "CardMirror is not running.",
     timeout: "CardMirror did not answer.",
-    "bad-response": "CardMirror sent something ebb could not read.",
-    unsupported: "This works in the ebb desktop app.",
+    "bad-response": `CardMirror sent something ${APP_NAME} could not read.`,
+    unsupported: `This works in the ${APP_NAME} desktop app.`,
 };
 
 const JUMP_MESSAGE: Record<string, string> = {
@@ -54,9 +55,9 @@ const INSERT_MESSAGE: Record<string, string> = {
  * so ebb does neither - it says what happened and stops.
  */
 export const CONSENT_MESSAGE: Record<string, string> = {
-    unidentified: "CardMirror did not recognize ebb. Check for an ebb update.",
+    unidentified: `CardMirror did not recognize ${APP_NAME}. Check for an ${APP_NAME} update.`,
     "inserts-disabled": "CardMirror is refusing inserts from other apps.",
-    "not-allowed": "CardMirror is blocking ebb. Allow it under External apps in its settings.",
+    "not-allowed": `CardMirror is blocking ${APP_NAME}. Allow it under External apps in its settings.`,
 };
 
 /**

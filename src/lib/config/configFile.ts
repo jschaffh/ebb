@@ -17,6 +17,7 @@ import { COMMANDS } from "@/lib/commands/registry";
 import { fontLabel, resolveFontName } from "@/lib/fonts/registry";
 import { effectiveKeymap } from "@/lib/keymap/effective";
 import { getPresetKeymap, RETIRED_DEFAULTS } from "@/lib/keymap/presets";
+import { type PlusFileShape, plusFromFile, plusToFile } from "@/lib/plus/settings";
 import {
     type AppConfig,
     bool,
@@ -117,6 +118,8 @@ export interface ConfigFileShape {
      * Reading keeps only the leaves that differ from the preset as overrides.
      */
     keymap: KeymapTree;
+    /** Every setting ebb+ adds, in a table of its own. */
+    plus: PlusFileShape;
     update: { auto_check_enabled: boolean };
 }
 
@@ -203,6 +206,7 @@ export function configFromState(s: AppConfig): ConfigFileShape {
         aff_color: s.affColor,
         neg_color: s.negColor,
         keymap: nestByNamespace(byCommand(effectiveKeymap(s.keymapOverrides).bindings)),
+        plus: plusToFile(s.plus),
         update: {
             auto_check_enabled: s.updateConfig.autoCheckEnabled,
         },
@@ -279,6 +283,7 @@ export function toAppConfig(raw: unknown): AppConfig {
         flowsDir: typeof o.flows_dir === "string" && o.flows_dir.trim() ? o.flows_dir.trim() : null,
         affColor: resolveColor(o.aff_color),
         negColor: resolveColor(o.neg_color),
+        plus: plusFromFile(o.plus),
         keymapOverrides,
         updateConfig: {
             autoCheckEnabled: bool(

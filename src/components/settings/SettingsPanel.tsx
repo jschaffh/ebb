@@ -7,12 +7,16 @@ import {
     Keyboard,
     Palette,
     PencilSimpleLine,
+    Sparkle,
+    TextAa,
     UsersThree,
     X,
 } from "@phosphor-icons/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import AbbreviationSettings from "@/components/plus/AbbreviationSettings";
+import AiSettings from "@/components/plus/AiSettings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -53,6 +57,7 @@ import type { Side } from "@/lib/model/types";
 import { getFlowFs } from "@/lib/persistence/flowFs";
 import { displayPath } from "@/lib/persistence/flowPaths";
 import { isMacPlatform } from "@/lib/platform";
+import { APP_NAME, updatesLive } from "@/lib/plus/brand";
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { type SidebarPosition, useFlowStore } from "@/lib/store/useFlowStore";
 import { DEFAULT_SIDE_COLORS } from "@/lib/theme/applySideColors";
@@ -105,21 +110,33 @@ function isReservedChord(chord: string): boolean {
     return [`${mod}+a`, `${mod}+c`, `${mod}+v`, `${mod}+x`, `${mod}+q`].includes(chord);
 }
 
-type Category = "display" | "editor" | "keyboard" | "collaboration" | "updates";
+type Category =
+    | "display"
+    | "editor"
+    | "abbreviations"
+    | "keyboard"
+    | "collaboration"
+    | "ai"
+    | "updates";
 
 const BASE_CATEGORIES: { id: Category; label: string; icon: Icon }[] = [
     { id: "display", label: "Display", icon: Palette },
     { id: "editor", label: "Editor", icon: PencilSimpleLine },
+    { id: "abbreviations", label: "Abbreviations", icon: TextAa },
     { id: "keyboard", label: "Keyboard", icon: Keyboard },
 ];
 
-// Both trailing categories are desktop-only: the web build has no updater, and
-// shared editing runs on an endpoint only the desktop app can bind.
+// The trailing categories are desktop-only: the web build has no updater, shared
+// editing runs on an endpoint only the desktop app can bind, and an AI key has
+// nowhere safe to live in a browser.
 const CATEGORIES: { id: Category; label: string; icon: Icon }[] = isDesktop()
     ? [
           ...BASE_CATEGORIES,
           { id: "collaboration", label: "Collaboration", icon: UsersThree },
-          { id: "updates", label: "Updates", icon: ArrowsClockwise },
+          { id: "ai", label: "AI", icon: Sparkle },
+          ...(updatesLive()
+              ? [{ id: "updates" as const, label: "Updates", icon: ArrowsClockwise }]
+              : []),
       ]
     : BASE_CATEGORIES;
 
@@ -348,6 +365,8 @@ export default function SettingsPanel() {
                     {/* Right content */}
                     <div className="flex-1 overflow-y-auto px-5 py-2">
                         {category === "updates" && <UpdateSettings />}
+                        {category === "abbreviations" && <AbbreviationSettings />}
+                        {category === "ai" && <AiSettings />}
                         {category === "display" && (
                             <div className="flex flex-col">
                                 <SettingRow
@@ -740,7 +759,7 @@ export default function SettingsPanel() {
                                                 />
                                                 <SettingRow
                                                     title="Send to CardMirror as"
-                                                    description="What style ebb should apply to text sent to CardMirror."
+                                                    description={`What style ${APP_NAME} should apply to text sent to CardMirror.`}
                                                     control={
                                                         <Select
                                                             value={cardmirrorTextType}

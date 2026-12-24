@@ -44,6 +44,7 @@ import {
     notifyGridMutated,
 } from "@/lib/grid/hotInstance";
 import type { CellSource } from "@/lib/model/flow";
+import { APP_NAME } from "@/lib/plus/brand";
 
 import type { BridgeCall, CardMirrorReply } from "./cardmirror";
 import { cardmirrorInsertAfter, cardmirrorReplace } from "./cardmirror";
@@ -82,8 +83,8 @@ const PUSH_MESSAGE: Record<string, string> = {
     "not-registered": "CardMirror has never run here, so your edit stayed in your flow.",
     "not-running": "CardMirror is not running. Your edits are staying in your flow.",
     timeout: "CardMirror did not answer, so your edit stayed in your flow.",
-    "bad-response": "CardMirror sent an answer ebb could not read, so your edit stayed.",
-    "not-found": "ebb could not find that card in the document, so your edit stayed in your flow.",
+    "bad-response": `CardMirror sent an answer ${APP_NAME} could not read, so your edit stayed.`,
+    "not-found": `${APP_NAME} could not find that card in the document, so your edit stayed in your flow.`,
     "doc-readonly": "That CardMirror document is in read mode, so your edit stayed in your flow.",
     // ebb sends a token it was handed and one trimmed, non-empty line, so a
     // refusal for a malformed request means the route is not there: a
@@ -100,16 +101,14 @@ const PUSH_FALLBACK = "CardMirror could not take that edit, so it stayed in your
  */
 const PENDING_REASON = "pending";
 
-const PENDING_MESSAGE =
-    "Waiting for approval in CardMirror. Your edit lands there when you allow ebb.";
+const PENDING_MESSAGE = `Waiting for approval in CardMirror. Your edit lands there when you allow ${APP_NAME}.`;
 
 /**
  * What a new line gets instead of the ordinary failure line. Every message
  * above promises the text stayed in the flow, and about a line CardMirror may
  * have written and lost the handle to, that is a promise ebb cannot make.
  */
-const UNSETTLED_MESSAGE =
-    "CardMirror did not say where that new line went, so ebb will not send it again.";
+const UNSETTLED_MESSAGE = `CardMirror did not say where that new line went, so ${APP_NAME} will not send it again.`;
 
 /** One address in the queue. */
 interface QueuedCell {

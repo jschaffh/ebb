@@ -21,6 +21,7 @@
             "allow": [
                 { "url": "https://ebb.smodi.net/*" },
                 { "url": "https://github.com/shreerammodi/ebb*" },
+                { "url": "https://github.com/jschaffh/ebb*" },
                 { "url": "https://smodi.net" },
                 { "url": "https://smodi.net/*" }
             ]

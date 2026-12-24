@@ -107,7 +107,7 @@ describe("jump to source", () => {
             ["not-registered", "CardMirror has never run on this machine."],
             ["not-running", "CardMirror is not running."],
             ["timeout", "CardMirror did not answer."],
-            ["bad-response", "CardMirror sent something ebb could not read."],
+            ["bad-response", "CardMirror sent something ebb+ could not read."],
         ];
         for (const [error, message] of cases) {
             invoked.mockRejectedValue(error);
@@ -120,7 +120,7 @@ describe("jump to source", () => {
         setActiveHot(makeGrid("Perm solves", SOURCE) as never, vi.fn(), null, 0);
         invoked.mockRejectedValue(new Error("boom"));
         await runJumpToSource();
-        expect(lastToast()).toBe("CardMirror sent something ebb could not read.");
+        expect(lastToast()).toBe("CardMirror sent something ebb+ could not read.");
     });
 });
 
@@ -440,11 +440,11 @@ describe("CardMirror's consent gate", () => {
 
     it("explains every consent refusal, on both routes alike", async () => {
         const cases: [string, string][] = [
-            ["unidentified", "CardMirror did not recognize ebb. Check for an ebb update."],
+            ["unidentified", "CardMirror did not recognize ebb+. Check for an ebb+ update."],
             ["inserts-disabled", "CardMirror is refusing inserts from other apps."],
             [
                 "not-allowed",
-                "CardMirror is blocking ebb. Allow it under External apps in its settings.",
+                "CardMirror is blocking ebb+. Allow it under External apps in its settings.",
             ],
         ];
         for (const [error, message] of cases) {

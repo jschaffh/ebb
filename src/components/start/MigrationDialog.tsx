@@ -13,6 +13,7 @@ import {
     markMigrationSettled,
     migrateFromIndexedDb,
 } from "@/lib/persistence/migrateIdb";
+import { APP_NAME } from "@/lib/plus/brand";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 interface Props {
@@ -100,7 +101,7 @@ export default function MigrationDialog({ onMigrated }: Props) {
                 </DialogHeader>
                 <div className="space-y-4 text-sm">
                     <p className="text-muted-foreground">
-                        Ebb now keeps each flow as a <code>.ebb</code> file you own. Your {count}{" "}
+                        {APP_NAME} keeps each flow as a <code>.ebb</code> file you own. Your {count}{" "}
                         existing {noun} can be moved out of the old browser storage into a folder of
                         your choosing. Nothing is deleted until every file has been written and read
                         back.

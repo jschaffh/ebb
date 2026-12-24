@@ -14,6 +14,7 @@ import {
 import { errorMessage } from "@/lib/errorMessage";
 import { getFlowFs } from "@/lib/persistence/flowFs";
 import { allowEbbInControlledFolders, blockedFlowsDir } from "@/lib/persistence/folderAccess";
+import { APP_NAME } from "@/lib/plus/brand";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 /**
@@ -57,13 +58,13 @@ export default function FolderAccessDialog() {
             const accepted = await allowEbbInControlledFolders();
             const fs = await getFlowFs();
             if ((await fs.probeDir(dir)) === "ok") {
-                done("ebb can save your flows now.");
+                done(`${APP_NAME} can save your flows now.`);
                 return;
             }
             setNote(
                 accepted
                     ? "Windows took the change but still blocks this folder. Your school may manage this setting. Choose another folder instead."
-                    : "Windows did not allow ebb. Choose another folder instead.",
+                    : `Windows did not allow ${APP_NAME}. Choose another folder instead.`,
             );
         } finally {
             setBusy(false);
@@ -95,11 +96,11 @@ export default function FolderAccessDialog() {
         <Dialog open={dir !== null} onOpenChange={(next) => !next && setDir(null)}>
             <DialogContent className="max-w-lg" data-testid="folder-access">
                 <DialogHeader>
-                    <DialogTitle>Windows is blocking ebb from saving</DialogTitle>
+                    <DialogTitle>Windows is blocking {APP_NAME} from saving</DialogTitle>
                     <DialogDescription>
                         Controlled folder access in Windows Security stops apps it does not know
-                        from writing to {dir}. Until ebb is allowed, flows there cannot be created
-                        or saved.
+                        from writing to {dir}. Until {APP_NAME} is allowed, flows there cannot be
+                        created or saved.
                     </DialogDescription>
                 </DialogHeader>
                 {note && (
@@ -136,7 +137,7 @@ export default function FolderAccessDialog() {
                         data-testid="folder-access-allow"
                         onClick={() => void allow()}
                     >
-                        Allow ebb
+                        Allow {APP_NAME}
                     </Button>
                 </div>
             </DialogContent>

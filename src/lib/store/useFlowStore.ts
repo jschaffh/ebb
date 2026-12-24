@@ -29,6 +29,7 @@ import {
     type FlowSheet,
 } from "@/lib/model/flow";
 import type { Scouting, Side } from "@/lib/model/types";
+import { type PlusSettings, resolvePlus } from "@/lib/plus/settings";
 import { DECISION_SPEECHES_DEFAULT } from "@/lib/rfd/decisionView";
 import { resolveThemeMode, type ThemeMode } from "@/lib/theme/mode";
 import { loadUpdateConfig, saveUpdateConfig } from "@/lib/update/settings";
@@ -90,6 +91,8 @@ export interface FlowState {
      * `flow_paths` resolves; a value here overrides it.
      */
     flowsDir: string | null;
+    /** Every setting ebb+ adds to ebb, kept as one group. */
+    plus: PlusSettings;
     /** Desktop auto-update behavior (background checks opt-in). */
     updateConfig: UpdateConfig;
     /** The unified command/search palette. */
@@ -324,6 +327,8 @@ export interface FlowActions {
     setSideColor(side: Side, color: string | null): void;
     /** null restores the platform default. */
     setFlowsDir(dir: string | null): void;
+    /** Merges a change into the ebb+ settings, persisting the result. */
+    setPlus(patch: Partial<PlusSettings>): void;
     /** Merges a partial update config, persisting the result. */
     setUpdateConfig(patch: Partial<UpdateConfig>): void;
     /**
@@ -465,6 +470,7 @@ interface DisplaySettings {
     affColor: string | null;
     negColor: string | null;
     flowsDir: string | null;
+    plus: PlusSettings;
 }
 
 /** Accepts only a `#rrggbb` literal, the shape native color inputs emit. */
@@ -540,6 +546,7 @@ function loadDisplaySettings(): DisplaySettings {
         affColor: null,
         negColor: null,
         flowsDir: null,
+        plus: resolvePlus(null),
     };
     if (typeof window === "undefined") return fallback;
     try {
@@ -586,6 +593,7 @@ function loadDisplaySettings(): DisplaySettings {
             flowsDir: typeof p.flowsDir === "string" && p.flowsDir ? p.flowsDir : null,
             affColor: resolveColor(p.affColor),
             negColor: resolveColor(p.negColor),
+            plus: resolvePlus(p.plus),
         };
     } catch {
         return fallback;
@@ -643,6 +651,7 @@ function displaySettingsOf(s: FlowState): DisplaySettings {
         flowsDir: s.flowsDir,
         affColor: s.affColor,
         negColor: s.negColor,
+        plus: s.plus,
     };
 }
 
@@ -718,6 +727,7 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
     flowsDir: initialDisplaySettings.flowsDir,
     affColor: initialDisplaySettings.affColor,
     negColor: initialDisplaySettings.negColor,
+    plus: initialDisplaySettings.plus,
     updateConfig: loadUpdateConfig(),
     quickSwitcherOpen: false,
     paletteSeed: "",
@@ -1151,6 +1161,8 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
         saveDisplaySettings({ ...displaySettingsOf(get()), flowsDir });
         set({ flowsDir });
     },
+
+    setPlus: (patch) => persistDisplay(set, get, { plus: { ...get().plus, ...patch } }),
 
     setUpdateConfig(patch) {
         const updateConfig = { ...get().updateConfig, ...patch };

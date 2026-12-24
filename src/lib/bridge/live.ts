@@ -7,6 +7,8 @@
  * trusted, and every failure is a value that names what the debater can do.
  */
 
+import { APP_NAME } from "@/lib/plus/brand";
+
 import { call, type BridgeFailure } from "./cardmirror";
 import { cardmirrorLive } from "./enabled";
 
@@ -55,13 +57,13 @@ export type FileAnswer<T> = { ok: true; value: T } | { ok: false; problem: FileP
 /** What to tell the debater. The integration being off shows nothing at all. */
 export const PROBLEM_TEXT: Record<Exclude<FileProblem, "off">, string> = {
     closed: "Open CardMirror to see your files.",
-    unsupported: "This CardMirror can't share its file list with ebb.",
+    unsupported: `This CardMirror can't share its file list with ${APP_NAME}.`,
     "files-disabled": "Allow file search for other apps in CardMirror's settings.",
     "no-folders": "Add a search folder in CardMirror's settings.",
     "no-file": "CardMirror can't open that file. It may have been moved or deleted.",
     "no-window": "Open a window in CardMirror to see your files.",
     consent: "Click Always Allow in CardMirror to see your files.",
-    denied: "CardMirror is blocking ebb. Allow it under External apps in its settings.",
+    denied: `CardMirror is blocking ${APP_NAME}. Allow it under External apps in its settings.`,
     "no-answer": "CardMirror did not answer. Press Enter to try again.",
 };
 

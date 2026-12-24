@@ -1,12 +1,14 @@
 import type { MetadataRoute } from "next";
 
+import { APP_NAME } from "@/lib/plus/brand";
+
 // Static export requires this route to be statically generated.
 export const dynamic = "force-static";
 
 export default function manifest(): MetadataRoute.Manifest {
     return {
-        name: "ebb · Debate Flow",
-        short_name: "ebb",
+        name: `${APP_NAME} · Debate Flow`,
+        short_name: APP_NAME,
         description:
             "A local-first, privacy-centric, keyboard-first app for flowing competitive debate rounds.",
         start_url: "/",

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use tauri::{Runtime, WebviewWindow};
 
 /// The drag preview: the app icon, so the file reads as an ebb flow in flight.
-const ICON: &[u8] = include_bytes!("../icons/64x64.png");
+const ICON: &[u8] = include_bytes!("../icons/plus/64x64.png");
 
 /// Resolves the path to drag, refusing anything that is not an existing flow.
 fn flow_to_drag(path: &str) -> Result<PathBuf, String> {

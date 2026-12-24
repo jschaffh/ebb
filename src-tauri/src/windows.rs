@@ -30,7 +30,7 @@ use tauri::{
 
 /// Chrome shared by every window; mirrors the single static entry
 /// tauri.conf.json declared before windows became dynamic.
-const TITLE: &str = "ebb";
+const TITLE: &str = crate::brand::NAME;
 const WIDTH: f64 = 1280.0;
 const HEIGHT: f64 = 800.0;
 const MIN_HEIGHT: f64 = 600.0;
@@ -80,7 +80,7 @@ pub fn report_open_path<R: Runtime>(window: WebviewWindow<R>, path: Option<Strin
     }
 }
 
-/// "<flow> - ebb" for the flow's filename without its `.ebb`, or the app's name
+/// "<flow> - ebb+" for the flow's filename without its `.ebb`, or the app's name
 /// alone when none is open.
 /// Paths arrive verbatim from the OS, so either separator ends a segment.
 fn title_for(path: Option<&str>) -> String {
@@ -387,10 +387,10 @@ mod tests {
     fn a_window_is_titled_after_its_flow() {
         assert_eq!(
             title_for(Some("/Users/d/Flows/Lynbrook AB vs CME.ebb")),
-            "Lynbrook AB vs CME - ebb"
+            "Lynbrook AB vs CME - ebb+"
         );
-        assert_eq!(title_for(Some("C:\\Flows\\Round 3.EBB")), "Round 3 - ebb");
-        assert_eq!(title_for(Some("notes.txt")), "notes.txt - ebb");
+        assert_eq!(title_for(Some("C:\\Flows\\Round 3.EBB")), "Round 3 - ebb+");
+        assert_eq!(title_for(Some("notes.txt")), "notes.txt - ebb+");
         assert_eq!(title_for(Some("/Flows/.ebb")), TITLE);
         assert_eq!(title_for(None), TITLE);
     }

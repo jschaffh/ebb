@@ -170,7 +170,7 @@ describe("StartScreen", () => {
         );
         expect(screen.getByRole("link", { name: "GitHub" })).toHaveAttribute(
             "href",
-            "https://github.com/shreerammodi/ebb",
+            "https://github.com/jschaffh/ebb",
         );
         // Only the name is the link; "Developed by" is plain text beside it.
         expect(screen.getByRole("link", { name: "Shreeram Modi" })).toHaveAttribute(

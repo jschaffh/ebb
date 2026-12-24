@@ -417,7 +417,7 @@ describe("a line typed inside a linked run", () => {
         // node CardMirror may have written is not a promise ebb can make.
         expect(toasted).toHaveBeenCalledTimes(1);
         expect(toasted).toHaveBeenCalledWith(
-            "CardMirror did not say where that new line went, so ebb will not send it again.",
+            "CardMirror did not say where that new line went, so ebb+ will not send it again.",
         );
     });
 
@@ -588,7 +588,7 @@ describe("a push CardMirror would not take", () => {
         expect(replaced()).toHaveLength(2);
         expect(toasted).toHaveBeenCalledTimes(1);
         expect(toasted).toHaveBeenCalledWith(
-            "ebb could not find that card in the document, so your edit stayed in your flow.",
+            "ebb+ could not find that card in the document, so your edit stayed in your flow.",
         );
     });
 
@@ -649,7 +649,7 @@ describe("a push CardMirror would not take", () => {
         await settle();
 
         expect(toasted).toHaveBeenCalledWith(
-            "CardMirror is blocking ebb. Allow it under External apps in its settings.",
+            "CardMirror is blocking ebb+. Allow it under External apps in its settings.",
         );
     });
 
@@ -670,7 +670,7 @@ describe("a push CardMirror would not take", () => {
         expect(grid.at(0, 0).source?.token).toBe("cmsrc1.a");
         expect(toasted).toHaveBeenCalledTimes(1);
         expect(toasted).toHaveBeenCalledWith(
-            "Waiting for approval in CardMirror. Your edit lands there when you allow ebb.",
+            "Waiting for approval in CardMirror. Your edit lands there when you allow ebb+.",
         );
     });
 });

@@ -9,6 +9,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // instead of the 0.0.0 placeholder getCurrentVersion falls back to.
 const { version } = JSON.parse(readFileSync(path.join(__dirname, "package.json"), "utf8"));
 
+// What ebb+ calls itself and whether it has a release channel come from the same
+// overlay the desktop build is made with, so the two cannot disagree.
+const plus = JSON.parse(
+    readFileSync(path.join(__dirname, "src-tauri/tauri.plus.conf.json"), "utf8"),
+);
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
     output: "export",
@@ -20,6 +26,8 @@ const nextConfig = {
     outputFileTracingRoot: __dirname,
     env: {
         NEXT_PUBLIC_EBB_VERSION: version,
+        NEXT_PUBLIC_EBB_PLUS_VERSION: plus.version,
+        NEXT_PUBLIC_EBB_PLUS_UPDATES: plus.plugins.updater.pubkey ? "on" : "off",
     },
     images: {
         unoptimized: true,

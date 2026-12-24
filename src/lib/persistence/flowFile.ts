@@ -24,6 +24,7 @@ import { EVENTS } from "@/lib/format/events";
 import { isCellRuns } from "@/lib/grid/textRuns";
 import { normalizeFlow, type CellMeta, type FlowRound } from "@/lib/model/flow";
 import { uid } from "@/lib/model/ids";
+import { APP_NAME } from "@/lib/plus/brand";
 
 export const FLOW_FILE_VERSION = 3;
 
@@ -113,6 +114,7 @@ function checkScouting(value: unknown, path: string): void {
         "flight",
         "date",
         "judge",
+        "report",
     ]) {
         optStr(sc[key], `${path}.${key}`);
     }
@@ -413,7 +415,7 @@ function parseEnvelope(text: string): Obj {
     const version = finiteNum(envelope.version, "the file version");
     if (version > FLOW_FILE_VERSION) {
         throw new Error(
-            `This flow was written by a newer version of ebb (file version ${version}). Update ebb to open it.`,
+            `This flow was written by a newer version of ebb (file version ${version}). Update ${APP_NAME} to open it.`,
         );
     }
     if (version < FLOW_FILE_VERSION) {

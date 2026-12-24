@@ -24,9 +24,11 @@ use serde_json::{json, Value as Json};
 use subtle::ConstantTimeEq;
 use tauri::{AppHandle, Manager, State};
 
+use crate::brand::{IDENTITY_FILE, SESSION_FILE};
+
 /// Handshake directory shared by every bridge-speaking app.
 const DIR_NAME: &str = "cardmirror-bridge";
-const APP_ID: &str = "ebb";
+const APP_ID: &str = crate::brand::SLUG;
 const KIND: &str = "flow";
 const SCHEMA: u32 = 1;
 const TOKEN_HEADER: &str = "x-bridge-token";
@@ -165,15 +167,15 @@ pub fn write_handshake(port: u16, token: &str, app_version: &str) -> std::io::Re
         "kind": KIND,
     });
     let session = json!({ "port": port, "token": token, "pid": std::process::id() });
-    write_private_json(&dir.join("ebb.json"), &identity)?;
-    write_private_json(&dir.join("ebb.session.json"), &session)
+    write_private_json(&dir.join(IDENTITY_FILE), &identity)?;
+    write_private_json(&dir.join(SESSION_FILE), &session)
 }
 
 /// Quit path. Only the session half goes: the identity file is what keeps a
 /// closed ebb selectable in CardMirror's flow-app picker.
 pub fn remove_session() {
     if let Some(dir) = bridge_dir() {
-        let _ = std::fs::remove_file(dir.join("ebb.session.json"));
+        let _ = std::fs::remove_file(dir.join(SESSION_FILE));
     }
 }
 
@@ -751,7 +753,7 @@ mod tests {
 
         assert!(!peer_running(), "no directory, no peer");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("ebb.session.json"), "{}").unwrap();
+        std::fs::write(dir.join(SESSION_FILE), "{}").unwrap();
         assert!(!peer_running(), "ebb's own session is not a peer");
         std::fs::write(dir.join("cardmirror.json"), "{}").unwrap();
         assert!(!peer_running(), "installed is not running");
@@ -773,18 +775,18 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap()
         };
 
-        let identity = read("ebb.json");
+        let identity = read(IDENTITY_FILE);
         assert_eq!(
             identity,
-            json!({ "schema": 1, "app": "ebb", "appVersion": "0.6.1", "kind": "flow" }),
+            json!({ "schema": 1, "app": APP_ID, "appVersion": "0.6.1", "kind": "flow" }),
             "the identity file carries no port and no token"
         );
-        let session = read("ebb.session.json");
+        let session = read(SESSION_FILE);
         assert_eq!(session["port"], 49213);
         assert_eq!(session["token"], "sekrit");
         assert_eq!(session["pid"], std::process::id());
         assert!(
-            !dir.join("ebb.session.json.tmp").exists(),
+            !dir.join(format!("{SESSION_FILE}.tmp")).exists(),
             "the atomic write renamed its tmp file away"
         );
 
@@ -794,13 +796,16 @@ mod tests {
             let mode =
                 |path: PathBuf| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode(dir.clone()), 0o700);
-            assert_eq!(mode(dir.join("ebb.json")), 0o600);
-            assert_eq!(mode(dir.join("ebb.session.json")), 0o600);
+            assert_eq!(mode(dir.join(IDENTITY_FILE)), 0o600);
+            assert_eq!(mode(dir.join(SESSION_FILE)), 0o600);
         }
 
         remove_session();
-        assert!(!dir.join("ebb.session.json").exists(), "session cleared");
-        assert!(dir.join("ebb.json").exists(), "identity outlives the run");
+        assert!(!dir.join(SESSION_FILE).exists(), "session cleared");
+        assert!(
+            dir.join(IDENTITY_FILE).exists(),
+            "identity outlives the run"
+        );
 
         std::env::remove_var("CARDMIRROR_BRIDGE_DIR");
         let _ = std::fs::remove_dir_all(&dir);
@@ -821,7 +826,7 @@ mod tests {
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
         let planted = dir.join("planted");
         std::fs::write(&planted, b"untouched").unwrap();
-        std::os::unix::fs::symlink(&planted, dir.join("ebb.session.json.tmp")).unwrap();
+        std::os::unix::fs::symlink(&planted, dir.join(format!("{SESSION_FILE}.tmp"))).unwrap();
 
         write_handshake(49213, "sekrit", "0.6.1").unwrap();
 
@@ -832,7 +837,7 @@ mod tests {
             "untouched",
             "the token never reached the symlink's target"
         );
-        let session = dir.join("ebb.session.json");
+        let session = dir.join(SESSION_FILE);
         let kind = std::fs::symlink_metadata(&session).unwrap().file_type();
         assert!(kind.is_file(), "the session file is the one this run made");
         assert_eq!(mode(session.clone()), 0o600);
@@ -891,7 +896,7 @@ mod tests {
         assert_eq!(
             body,
             json!({
-                "ok": true, "app": "ebb", "appVersion": "0.6.1",
+                "ok": true, "app": APP_ID, "appVersion": "0.6.1",
                 "schema": 1, "kind": "flow"
             })
         );
@@ -1050,7 +1055,7 @@ mod tests {
 
         let ok = outcome(get("/ping").call().unwrap());
         assert_eq!(ok.0, 200);
-        assert_eq!(ok.1["app"], "ebb");
+        assert_eq!(ok.1["app"], APP_ID);
 
         let refused = get("/ping")
             .header("Origin", "http://evil.example")
@@ -1132,7 +1137,7 @@ mod tests {
         let _guard = ENV_LOCK.lock();
         let dir = scratch_dir("relaunch");
         std::env::set_var("CARDMIRROR_BRIDGE_DIR", &dir);
-        let session = dir.join("ebb.session.json");
+        let session = dir.join(SESSION_FILE);
         let stale = || json!({ "port": 1, "token": "dead-token", "pid": 1 });
         let read_session = || -> Json {
             serde_json::from_str(&std::fs::read_to_string(&session).unwrap()).unwrap()
@@ -1148,7 +1153,7 @@ mod tests {
         // The identity write fails, so this launch never reaches its own session
         // write, let alone a port it could answer on.
         write_private_json(&session, &stale()).unwrap();
-        std::fs::create_dir(dir.join("ebb.json.tmp")).unwrap();
+        std::fs::create_dir(dir.join(format!("{IDENTITY_FILE}.tmp"))).unwrap();
         assert!(
             bind_and_publish("0.6.1").is_none(),
             "a failed publish is no start"

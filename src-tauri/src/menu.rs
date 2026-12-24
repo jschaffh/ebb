@@ -29,6 +29,8 @@ use std::collections::HashMap;
 use tauri::menu::{AboutMetadata, Menu, MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Runtime};
 
+use crate::brand::NAME;
+
 /// Menu item id for the single deliberate-exit path.
 pub const QUIT_ID: &str = "quit";
 
@@ -64,17 +66,17 @@ pub fn build<R: Runtime>(
 
     // Custom Quit so we own the only deliberate exit (handled in lib.rs via
     // app.exit). Meta+Q is not an app binding, so the accelerator is safe.
-    let quit = MenuItemBuilder::new("Quit ebb")
+    let quit = MenuItemBuilder::new(format!("Quit {NAME}"))
         .id(QUIT_ID)
         .accelerator("CmdOrCtrl+Q")
         .build(app)?;
 
     // macOS application menu (the bold first menu). On other platforms this
     // simply contributes a leading "ebb" submenu, which is harmless.
-    let app_menu = SubmenuBuilder::new(app, "ebb")
+    let app_menu = SubmenuBuilder::new(app, NAME)
         .item(&PredefinedMenuItem::about(
             app,
-            Some("About ebb"),
+            Some(&format!("About {NAME}")),
             Some(AboutMetadata::default()),
         )?)
         .separator()

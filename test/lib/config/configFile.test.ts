@@ -49,6 +49,15 @@ const sample: AppConfig = {
     affColor: "#1d4ed8",
     negColor: null,
     flowsDir: null,
+    plus: {
+        abbreviationsEnabled: false,
+        abbreviations: { "t/": "Turn:" },
+        theme: "cream",
+        themes: {},
+        aiEnabled: true,
+        aiProvider: "openrouter",
+        aiModels: { anthropic: "claude-haiku-5-5", openrouter: "anthropic/claude-sonnet-5.6" },
+    },
     keymapOverrides: { [aCommandId]: "g g" },
     updateConfig: { autoCheckEnabled: true },
 };

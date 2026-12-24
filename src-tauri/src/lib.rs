@@ -4,6 +4,7 @@
 //! frontend (the same `src/` that powers the web build). Rust owns only window
 //! creation, the native menu, lifecycle guards, and (later) the updater.
 
+mod brand;
 mod bridge;
 mod collab;
 mod config;
@@ -11,6 +12,7 @@ mod dragout;
 mod export;
 mod flowfile;
 mod folder_access;
+mod library;
 mod menu;
 mod pairing;
 mod shutdown;
@@ -163,6 +165,7 @@ pub fn run() {
             flowfile::write_recents,
             folder_access::allow_in_controlled_folders,
             folder_access::probe_flows_dir,
+            library::list_flows,
             menu::rebuild_menu,
             sidecar::read_sidecar,
             sidecar::write_sidecar,

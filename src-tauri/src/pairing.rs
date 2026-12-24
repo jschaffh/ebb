@@ -38,7 +38,7 @@ const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// Names this derivation. A later scheme takes a new salt, so a code minted by
 /// one build can never be misread by the other.
-const SALT: &[u8] = b"ebb-pair-v1";
+pub(crate) const SALT: &[u8] = b"ebb-pair-v1";
 
 /// The relays a code can name.
 ///

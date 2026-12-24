@@ -2,6 +2,8 @@
 
 import { X } from "@phosphor-icons/react";
 
+import PairingPaste from "@/components/plus/PairingPaste";
+import RoundReport from "@/components/plus/RoundReport";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Tip } from "@/components/ui/tooltip";
@@ -58,6 +60,7 @@ function InfoPanelInner() {
                 </div>
 
                 <div className="max-h-[78vh] overflow-y-auto">
+                    <PairingPaste />
                     <div className="grid grid-cols-2 gap-4 p-4">
                         <div className="flex flex-col gap-2">
                             <div className="text-aff font-mono text-[9px] font-bold tracking-widest uppercase">
@@ -196,6 +199,7 @@ function InfoPanelInner() {
                             })}
                         </div>
                     </div>
+                    <RoundReport />
                 </div>
             </DialogContent>
         </Dialog>

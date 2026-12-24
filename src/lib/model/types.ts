@@ -37,5 +37,7 @@ export interface Scouting {
     flight?: string;
     date?: string;
     judge?: string;
+    /** What was read, speech by speech, in the shape a wiki disclosure takes. */
+    report?: string;
     decision?: Decision;
 }

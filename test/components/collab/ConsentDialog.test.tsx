@@ -20,7 +20,7 @@ describe("ConsentDialog", () => {
         render(<ConsentDialog />);
         act(() => useCollabConsent.getState().ask());
         expect(screen.getByTestId("collab-consent").textContent).toContain(
-            "Sharing lets ebb connect to your partner over the network. Nothing is sent anywhere until you share a round.",
+            "Sharing lets ebb+ connect to your partner over the network. Nothing is sent anywhere until you share a round.",
         );
     });
 

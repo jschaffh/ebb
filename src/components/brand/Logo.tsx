@@ -1,8 +1,9 @@
 import type { SVGProps } from "react";
 
+import { APP_NAME } from "@/lib/plus/brand";
+
 /**
- * The ebb brand marks, as inline SVG. Paths sourced verbatim from
- * assets/logo/svg/. Letters use `currentColor` so the parent's text color
+ * The ebb+ wordmark, as inline SVG: ebb's own letters and a plus. Letters use `currentColor` so the parent's text color
  * controls them; the block caret is always the brand violet.
  */
 
@@ -17,16 +18,16 @@ interface WordmarkProps extends SVGProps<SVGSVGElement> {
     animated?: boolean;
 }
 
-/** Wordmark: "ebb" + block caret. Letters follow `currentColor`. */
+/** Wordmark: "ebb+" and the block caret. Letters follow `currentColor`. */
 export function Wordmark({
-    "aria-label": ariaLabel = "ebb",
+    "aria-label": ariaLabel = APP_NAME,
     animated = false,
     ...props
 }: WordmarkProps) {
     return (
         <svg
             xmlns="http://www.w3.org/2000/svg"
-            viewBox="89 0 4471 1513"
+            viewBox="89 0 5011 1513"
             role="img"
             aria-label={ariaLabel}
             {...props}
@@ -41,10 +42,12 @@ export function Wordmark({
                     transform="translate(2407.8357522123897 0)"
                     d="M728 -20Q633 -20 569 12.5Q505 45 467 91Q429 137 409 177L392 177L392 0L138 0L138 1490L398 1490L398 933L409 933Q429 973 466 1019Q503 1065 566.5 1098.5Q630 1132 729 1132Q859 1132 963 1066Q1067 1000 1128.5 871.5Q1190 743 1190 557Q1190 373 1130 244Q1070 115 965.5 47.5Q861 -20 728 -20ZM658 194Q745 194 804 241.5Q863 289 893 371.5Q923 454 923 558Q923 662 893.5 743.5Q864 825 805 871.5Q746 918 658 918Q572 918 513 873Q454 828 423.5 747.5Q393 667 393 558Q393 449 423.5 367Q454 285 513.5 239.5Q573 194 658 194Z"
                 />
+                {/* The plus of the app icon, raised to the top of the ascenders. */}
+                <path d="M3900 1490L4110 1490L4110 1260L4340 1260L4340 1050L4110 1050L4110 820L3900 820L3900 1050L3670 1050L3670 1260L3900 1260Z" />
             </g>
             <rect
                 className={animated ? "ebb-caret" : undefined}
-                x="4000"
+                x="4540"
                 y="0"
                 width="560"
                 height="1510"

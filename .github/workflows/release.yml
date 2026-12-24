@@ -2,12 +2,13 @@ name: Release desktop app
 
 # Builds signed, cross-platform desktop installers and publishes them to a
 # GitHub Release, along with the `latest.json` manifest the in-app updater
-# reads. Triggered by pushing a version tag (e.g. `v0.2.0`), or by dispatching
-# the workflow against an existing `v*` tag to rebuild one.
+# reads. Triggered by pushing a version tag (e.g. `plus-v1.0.0`), or by
+# dispatching the workflow against an existing `plus-v*` tag to rebuild one.
+# ebb's own `v*` tags come along with every sync and must never release ebb+.
 on:
     push:
         tags:
-            - "v*"
+            - "plus-v*"
     workflow_dispatch:
 
 # Every job below names the scope it needs, so a job added later starts with no
@@ -22,13 +23,13 @@ jobs:
                 include:
                     # macOS universal (Apple Silicon + Intel)
                     - platform: macos-latest
-                      args: "--target universal-apple-darwin"
+                      args: "--config src-tauri/tauri.plus.conf.json --target universal-apple-darwin"
                     # Linux x64
                     - platform: ubuntu-22.04
-                      args: ""
+                      args: "--config src-tauri/tauri.plus.conf.json"
                     # Windows x64
                     - platform: windows-latest
-                      args: ""
+                      args: "--config src-tauri/tauri.plus.conf.json"
 
         runs-on: ${{ matrix.platform }}
         # tauri-action creates the release and uploads the installers with this
@@ -45,8 +46,8 @@ jobs:
               shell: bash
               run: |
                   case "$GITHUB_REF" in
-                      refs/tags/v*) ;;
-                      *) echo "release.yml must run on a v* tag, got $GITHUB_REF" >&2; exit 1 ;;
+                      refs/tags/plus-v*) ;;
+                      *) echo "release.yml must run on a plus-v* tag, got $GITHUB_REF" >&2; exit 1 ;;
                   esac
 
             - name: Checkout
@@ -105,10 +106,10 @@ jobs:
                   # signs the updater artifacts, generates latest.json, and uploads all
                   # of it. The tag that triggered the run names the release.
                   tagName: ${{ github.ref_name }}
-                  releaseName: "ebb ${{ github.ref_name }}"
+                  releaseName: "ebb+ ${{ github.ref_name }}"
                   # The changelog is pinned to the tag, not to main: linking main
                   # would show entries written after this release went out.
-                  releaseBody: "See the assets below to download and run or install, and the [changelog](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG.md) for a log of updates."
+                  releaseBody: "See the assets below to download and run or install, and the [changelog](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/CHANGELOG-PLUS.md) for a log of updates."
                   # Every matrix job uploads into this one release, so it stays a draft
                   # until the last platform lands. The updater reads
                   # `releases/latest/download/latest.json` and a draft is never
@@ -126,9 +127,9 @@ jobs:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   TAG: ${{ github.ref_name }}
               run: |
-                  version=$(node -p "require('./package.json').version")
-                  portable="ebb_${version}_x64-portable.exe"
-                  cp src-tauri/target/release/ebb.exe "$portable"
+                  version=$(node -p "require('./src-tauri/tauri.plus.conf.json').version")
+                  portable="ebb-plus_${version}_x64-portable.exe"
+                  cp src-tauri/target/release/ebb-plus.exe "$portable"
                   gh release upload "$TAG" "$portable" --repo "$GITHUB_REPOSITORY"
 
     # Runs only when every matrix platform built, so a release reaches users whole

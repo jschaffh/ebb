@@ -13,6 +13,7 @@ import { openFlowFromPicker } from "@/lib/commands/fileCommands";
 import { flowRouteFor } from "@/lib/commands/flowNav";
 import { openNewWindow } from "@/lib/commands/windowCommands";
 import { openExternal } from "@/lib/openExternal";
+import { APP_NAME, EBB_VERSION, PLUS_VERSION, REPO_URL } from "@/lib/plus/brand";
 import { relativeTime } from "@/lib/start/format";
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { useFlowStore } from "@/lib/store/useFlowStore";
@@ -25,8 +26,8 @@ import { useRecentFlows, type RecentEntry } from "./useRecentFlows";
 
 const LINKS = [
     { label: "Documentation", href: "https://ebb.smodi.net/docs" },
-    { label: "GitHub", href: "https://github.com/shreerammodi/ebb" },
-    { label: "Shreeram Modi", href: "https://smodi.net", prefix: "Developed by " },
+    { label: "GitHub", href: REPO_URL },
+    { label: "Shreeram Modi", href: "https://smodi.net", prefix: "Based on ebb by " },
 ];
 
 function Rule() {
@@ -47,7 +48,7 @@ export default function StartScreen() {
     const setSettingsOpen = useFlowStore((s) => s.setSettingsOpen);
     const { entries, refresh } = useRecentFlows();
     const [cursor, setCursor] = useState(0);
-    const [version, setVersion] = useState(process.env.NEXT_PUBLIC_EBB_VERSION ?? "");
+    const [version, setVersion] = useState(PLUS_VERSION);
     const invites = useCollabStore((s) => s.invites);
     const contacts = useFlowStore((s) => s.contacts);
     // For render only: this page is prerendered, so a branch on isDesktop()
@@ -165,7 +166,9 @@ export default function StartScreen() {
                 <div className="flex flex-col items-center gap-3">
                     <Wordmark animated className="h-10 w-auto" />
                     <div className="text-muted-foreground text-xs tracking-wide">
-                        ebb{version && ` v${version}`}
+                        {APP_NAME}
+                        {version && ` ${version}`}
+                        {EBB_VERSION && `, based on ebb ${EBB_VERSION}`}
                     </div>
                 </div>
 

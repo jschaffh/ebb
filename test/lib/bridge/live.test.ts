@@ -143,7 +143,7 @@ describe("with nothing to call", () => {
 it("says what the debater can do, in the words of the design", () => {
     expect(PROBLEM_TEXT).toMatchObject({
         closed: "Open CardMirror to see your files.",
-        unsupported: "This CardMirror can't share its file list with ebb.",
+        unsupported: "This CardMirror can't share its file list with ebb+.",
         "files-disabled": "Allow file search for other apps in CardMirror's settings.",
         "no-folders": "Add a search folder in CardMirror's settings.",
     });

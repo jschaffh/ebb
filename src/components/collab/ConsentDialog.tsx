@@ -10,6 +10,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog";
+import { APP_NAME } from "@/lib/plus/brand";
 import { useCollabConsent } from "@/lib/store/useCollabConsent";
 
 /**
@@ -34,8 +35,8 @@ export default function ConsentDialog() {
                 <DialogHeader>
                     <DialogTitle>Turn on sharing?</DialogTitle>
                     <DialogDescription>
-                        Sharing lets ebb connect to your partner over the network. Nothing is sent
-                        anywhere until you share a round.
+                        Sharing lets {APP_NAME} connect to your partner over the network. Nothing is
+                        sent anywhere until you share a round.
                     </DialogDescription>
                 </DialogHeader>
                 <div className="flex justify-end gap-2">

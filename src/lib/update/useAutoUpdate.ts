@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { saveBeforeLeaving } from "@/lib/commands/fileCommands";
+import { updatesLive } from "@/lib/plus/brand";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
 import {
@@ -60,7 +61,7 @@ export function useAutoUpdate(): AutoUpdate {
     const autoCheckEnabled = useFlowStore((s) => s.updateConfig.autoCheckEnabled);
 
     const run = useCallback(async (manual: boolean) => {
-        if (!isDesktop() || running.current) return;
+        if (!isDesktop() || !updatesLive() || running.current) return;
         running.current = true;
         try {
             setState({ status: "checking" });

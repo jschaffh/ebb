@@ -21,6 +21,7 @@ import ThemeSync from "@/components/ThemeSync";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import UpdateChip from "@/components/update/UpdateChip";
 import { UpdateProvider } from "@/components/update/UpdateProvider";
+import { APP_NAME } from "@/lib/plus/brand";
 
 import "./globals.css";
 
@@ -347,12 +348,12 @@ const geistSans = localFont({
 
 export const metadata: Metadata = {
     title: {
-        default: "ebb",
-        template: "%s · ebb",
+        default: APP_NAME,
+        template: `%s · ${APP_NAME}`,
     },
     description:
         "A local-first, privacy-centric, keyboard-first app for flowing competitive debate rounds.",
-    applicationName: "ebb",
+    applicationName: APP_NAME,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

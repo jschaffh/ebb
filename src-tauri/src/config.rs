@@ -28,26 +28,26 @@ pub struct ConfigState {
     last: LastSeen,
 }
 
-/// `$XDG_CONFIG_HOME/ebb`, else the platform-native config dir.
+/// `$XDG_CONFIG_HOME/ebb-plus`, else the platform-native config dir.
 ///
 /// Honors `XDG_CONFIG_HOME` on any platform when set; otherwise `%APPDATA%\ebb`
-/// on Windows and `~/.config/ebb` elsewhere. Shared with `flowfile.rs`, which
+/// on Windows and `~/.config/ebb-plus` elsewhere. Shared with `flowfile.rs`, which
 /// keeps the recent-flows list alongside the config file.
 pub fn config_dir() -> Option<PathBuf> {
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
         if !xdg.is_empty() {
-            return Some(PathBuf::from(xdg).join("ebb"));
+            return Some(PathBuf::from(xdg).join(crate::brand::SLUG));
         }
     }
     #[cfg(windows)]
     {
         let appdata = std::env::var_os("APPDATA")?;
-        Some(PathBuf::from(appdata).join("ebb"))
+        Some(PathBuf::from(appdata).join(crate::brand::SLUG))
     }
     #[cfg(not(windows))]
     {
         let home = std::env::var_os("HOME")?;
-        Some(PathBuf::from(home).join(".config").join("ebb"))
+        Some(PathBuf::from(home).join(".config").join(crate::brand::SLUG))
     }
 }
 
@@ -272,6 +272,7 @@ pub fn init(app: &AppHandle) {
         return;
     };
     if let Some(dir) = path.parent() {
+        crate::brand::adopt_ebb_settings(dir);
         let _ = std::fs::create_dir_all(dir);
     }
 

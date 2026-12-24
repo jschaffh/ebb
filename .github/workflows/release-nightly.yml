@@ -73,7 +73,7 @@ jobs:
                   > [!WARNING]
                   > **This is a nightly build, not a tagged release. We recommend using tagged releases; a nightly updates itself to the next tagged release rather than to a newer nightly.**
                   >
-                  > For releases meant to be used in a round, please see the [ebb website](https://ebb.smodi.net).
+                  > For releases meant to be used in a round, please see the [releases page](https://github.com/jschaffh/ebb/releases).
                   EOF
                   )
 
@@ -83,7 +83,7 @@ jobs:
                   id=$(gh api "repos/$GITHUB_REPOSITORY/releases" \
                     -f tag_name=nightly \
                     -f target_commitish="$GITHUB_SHA" \
-                    -f name="ebb nightly" \
+                    -f name="ebb+ nightly" \
                     -f body="$body" \
                     -F draft=true \
                     -F prerelease=true \
@@ -159,7 +159,7 @@ jobs:
                   # an earlier run would now collide with this one instead of
                   # being overwritten, so the directory starts empty.
                   rm -rf src-tauri/target/release/bundle src-tauri/target/*/release/bundle
-                  npm run tauri build -- --config src-tauri/tauri.nightly.conf.json ${{ matrix.args }}
+                  npm run tauri build -- --config src-tauri/tauri.plus.conf.json --config src-tauri/tauri.nightly.conf.json ${{ matrix.args }}
 
             # Names carry the platform and nothing else, so a download URL under
             # the `nightly` tag is stable and a file on disk never claims to be a
@@ -172,7 +172,7 @@ jobs:
                   RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
               run: |
                   set -euo pipefail
-                  version=$(node -p "require('./package.json').version")
+                  version=$(node -p "require('./src-tauri/tauri.plus.conf.json').version")
                   escaped=${version//./\\.}
 
                   found=0
@@ -198,8 +198,8 @@ jobs:
                                 -o -name '*.rpm' -o -name '*.exe' -o -name '*.msi' \) | sort)
 
                   if [ "${{ matrix.platform }}" = windows-latest ]; then
-                    file=src-tauri/target/release/ebb.exe
-                    name=ebb_x64-portable.exe
+                    file=src-tauri/target/release/ebb-plus.exe
+                    name=ebb-plus_x64-portable.exe
                     echo "$(basename "$file") -> $name"
                     curl -sSf -X POST \
                       -H "Authorization: Bearer $GH_TOKEN" \

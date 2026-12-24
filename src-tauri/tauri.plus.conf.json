@@ -1,6 +1,5 @@
 {
     "$schema": "https://schema.tauri.app/config/2",
-    "productName": "ebb+",
     "mainBinaryName": "ebb-plus",
     "version": "1.0.0",
     "identifier": "io.github.jschaffh.ebb-plus",
@@ -26,7 +25,20 @@
                     "/usr/share/mime/packages/ebb-plus.xml": "mime/ebb.xml"
                 }
             }
-        }
+        },
+        "fileAssociations": [
+            {
+                "ext": ["ebb"],
+                "name": "ebb+ flow",
+                "description": "ebb debate flow",
+                "role": "Editor",
+                "mimeType": "application/x-ebb-flow",
+                "exportedType": {
+                    "identifier": "net.smodi.ebb.flow",
+                    "conformsTo": ["public.json"]
+                }
+            }
+        ]
     },
     "plugins": {
         "updater": {

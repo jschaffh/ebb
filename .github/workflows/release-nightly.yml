@@ -185,6 +185,8 @@ jobs:
                           echo "refusing to upload $name: the version was not in the name where expected" >&2
                           exit 1
                       fi
+                      # A plus in a query string is a space.
+                      name=${name//+/-plus}
                       echo "$(basename "$file") -> $name"
                       curl -sSf -X POST \
                         -H "Authorization: Bearer $GH_TOKEN" \

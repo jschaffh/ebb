@@ -49,6 +49,31 @@ describe("the desktop build", () => {
         expect(overlay.plugins.updater.pubkey).not.toBe(ebb.plugins.updater.pubkey);
     });
 
+    it("is called ebb+ everywhere, and by a package name Linux keeps apart", () => {
+        const named = (os: string) => JSON.parse(read(`src-tauri/tauri.${os}.conf.json`));
+        expect(named("macos").productName).toBe("ebb+");
+        expect(named("windows").productName).toBe("ebb+");
+        // The bundler makes a package name of the product name by dropping what
+        // is not a letter, so "ebb+" would install as "ebb" and replace it.
+        const linux = named("linux");
+        expect(linux.productName).toBe("ebb-plus");
+        for (const kind of ["deb", "rpm"]) {
+            const template = linux.bundle.linux[kind].desktopTemplate;
+            expect(read(`src-tauri/${template}`)).toContain("\nName=ebb+\n");
+        }
+        // The overlay is laid over these and would win.
+        expect(overlay.productName).toBeUndefined();
+    });
+
+    it("opens the files ebb opens, under a registration of its own", () => {
+        // Windows files an association under its name, so sharing ebb's would
+        // let uninstalling one app take the other's with it.
+        const [ours] = overlay.bundle.fileAssociations;
+        const [theirs] = ebb.bundle.fileAssociations;
+        expect(ours.name).not.toBe(theirs.name);
+        expect({ ...ours, name: theirs.name }).toEqual(theirs);
+    });
+
     it("signs updates exactly when it can check for them", () => {
         expect(overlay.bundle.createUpdaterArtifacts).toBe(Boolean(overlay.plugins.updater.pubkey));
     });

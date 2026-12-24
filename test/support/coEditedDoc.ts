@@ -73,8 +73,14 @@ export class CoEdited {
                 }
                 return;
             }
+            // What each computer puts in one place stays together, the one's all over the
+            // other's, as in a list that keeps what was put in one after another.
             const next = lines.slice(i + 1).find((other) => settled(other.key!));
-            const at = next ? (last + this.nodes.get(next.key!)!.at) / 2 : last + 1;
+            const before = lines.slice(0, i).findLast((other) => settled(other.key!));
+            const low = before ? this.nodes.get(before.key!)!.at : 0;
+            const room = (next ? this.nodes.get(next.key!)!.at : low + 1_024) - low;
+            const start = low + (this.who === "a" ? 0 : room / 2);
+            const at = Math.max(start, last) + room / 50 / lines.length;
             last = at;
             this.nodes.set(key, {
                 line: { ...line },

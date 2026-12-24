@@ -10,22 +10,20 @@ import { everySeed } from "../../support/seeds";
 import { randomFrom } from "../../support/speechDoc";
 import { diceFrom } from "../../support/speechFlow";
 import { roundOf } from "../../support/speechRound";
-import { expectSame, flowCells, together, tokensIn } from "../../support/syncChaos";
+import {
+    expectSame,
+    flowCells,
+    isSame,
+    startingPage,
+    together,
+    tokensIn,
+} from "../../support/syncChaos";
 import { pairOf } from "../../support/twoComputers";
 
 const FROM = Number(process.env.FROM ?? 0);
 const SEEDS = Number(process.env.SEEDS ?? 25);
 
 vi.setConfig({ testTimeout: 60_000 + SEEDS * 1_000 });
-
-const page = (title: string) => ({
-    title,
-    group: "neg" as const,
-    rows: `| No link   | first #${title}0
-           | No impact |
-           |           | second #${title}1 {card}
-           | Turn      | third #${title}2`,
-});
 
 beforeEach(() => {
     vi.useFakeTimers();
@@ -44,7 +42,9 @@ const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 async function work(seed: number): Promise<void> {
     const dice = diceFrom(randomFrom(seed));
     window.localStorage.clear();
-    const pair = await pairOf(roundOf(page("A"), page("B")), dice);
+    const isTyped = dice.chance(0.3);
+    const pages = [startingPage("A", isTyped), startingPage("B", isTyped)];
+    const pair = await pairOf(roundOf(...pages), dice, isTyped);
     const { a, b } = pair;
     const both = [a, b];
     b.chaos.written = a.chaos.written;
@@ -66,6 +66,7 @@ async function work(seed: number): Promise<void> {
     for (const { fake, chaos, name } of both) {
         fake.trouble = trouble;
         chaos.files = true;
+        chaos.typed = isTyped;
         chaos.log.push = (...lines) => log.push(...lines.map((l) => `${name}: ${l}`));
     }
     const [early, late] = dice.chance(0.5) ? [a, b] : [b, a];
@@ -87,6 +88,7 @@ async function work(seed: number): Promise<void> {
         } else if (what < 9) one.chaos.onFlow();
         else one.chaos.inDoc();
         if (dice.chance(0.8)) await pass(dice.upTo(2_500));
+        if (dice.chance(0.03)) await pass(dice.pick([70_000, 11 * 60_000]));
         noteApart();
         for (const { chaos, sync } of both) if (sync) chaos.answer(sync);
     }
@@ -113,16 +115,25 @@ async function work(seed: number): Promise<void> {
         flowCells(desk).map(({ sheetId, row, id, text }) => [sheetId, row, id, text]),
     );
     expect(cells[0], said).toEqual(cells[1]);
-    // Kept both, and said so.
     for (const text of both.flatMap(({ toasts }) => toasts)) {
-        if (!text.includes("is in the doc twice")) continue;
-        for (const token of tokensIn(text)) a.chaos.twice.add(token);
+        // Kept both, and said so.
+        const isTwice = text.includes("is in the doc twice");
+        // Off the flow and still in the doc, and said so.
+        const isLeft = text.includes("still in the speech doc");
+        for (const token of tokensIn(text)) {
+            if (isTwice) a.chaos.twice.add(token);
+            if (isLeft) a.chaos.deleted.add(token);
+        }
     }
+    // The ones the fake gave another id, for there being two with one.
+    const again = a.fake.lines.filter(({ id }) => id.startsWith("dddddddd"));
+    for (const { text } of again) for (const token of tokensIn(text)) apart.add(token);
+    const sameTwice = again.filter(({ text }) => isSame(text)).length;
     const chaos = together(
         log,
         both.map((one) => one.chaos),
     );
-    for (const { fake, desk } of both) expectSame({ ...chaos, apart }, fake, why, desk);
+    for (const { fake, desk } of both) expectSame({ ...chaos, apart, sameTwice }, fake, why, desk);
     for (const one of both) one.stop();
     await pass(30_000);
 }

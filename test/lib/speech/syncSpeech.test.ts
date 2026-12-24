@@ -1071,3 +1071,192 @@ describe("stopping", () => {
         expect(JSON.stringify(sheetOf("DA"))).not.toContain("stamp");
     });
 });
+
+describe("the same few words, written again", () => {
+    const ROWS = off(`| No link | Conceded
+                      | Turn    | Not unique
+                      | Perm    | Arms sales / Smith 24 {card} {ref=r1}`);
+    const typeIn = (
+        fake: FakeCardMirror,
+        after: string,
+        text: string,
+        rest: Partial<FakeLine> = {},
+    ) =>
+        fake.edit((lines) =>
+            lines.toSpliced(lines.findIndex((one) => one.text === after) + 1, 0, {
+                id: crypto.randomUUID(),
+                kind: "analytic",
+                text,
+                ...rest,
+            }),
+        );
+    const count = (texts: string[], text: string) =>
+        texts.filter((one) => one.endsWith(text)).length;
+    /** Has the whole speech go in another doc, and the first try at it refused. */
+    async function movedOn(fake: FakeCardMirror) {
+        let tries = 0;
+        fake.trouble = () => (tries++ === 0 ? "refuse" : null);
+        fake.mark({ id: "d2", title: "Speech 2NC 12-23 2-05PM.cmir" });
+        await settle();
+        fake.trouble = () => null;
+        expect(fake.texts()).toHaveLength(10);
+    }
+
+    it("are another line after the first went in on a second try", async () => {
+        const { fake } = await synced(ROWS);
+        await movedOn(fake);
+        typeIn(fake, "Not unique", "Conceded");
+        await settle();
+        expect(count(fake.texts(), "Conceded")).toBe(2);
+        expect(count(column("DA"), "Conceded")).toBe(2);
+    });
+
+    it("are another card, and the first one keeps its text", async () => {
+        const { fake } = await synced(ROWS);
+        await movedOn(fake);
+        await settle(5 * 60_000);
+        const jones = { kind: "tag", cite: "Jones 25", body: "jones" } as const;
+        typeIn(fake, "Conceded", "Arms sales", jones);
+        await settle();
+        const bodies = fake.lines.flatMap(({ body }) => body ?? []);
+        expect(bodies).toEqual(["jones", "evidence"]);
+        expect(column("DA")).toContain("Arms sales\nJones 25");
+        expect(column("DA")).toContain("Arms sales\nSmith 24");
+    });
+
+    it("are another line after one was put back at the next start", async () => {
+        const { fake, sync, idOf } = await synced(ROWS);
+        const id = idOf("Conceded");
+        sync.stop();
+        fake.edit((lines) => lines.filter((one) => one.id !== id));
+        start(fake);
+        await settle();
+        const before = count(fake.texts(), "Conceded");
+        typeIn(fake, "Not unique", "Conceded");
+        await settle();
+        expect(count(fake.texts(), "Conceded")).toBe(before + 1);
+        expect(count(column("DA"), "Conceded")).toBe(2);
+    });
+
+    it("are another line after CardMirror opened from before the first", async () => {
+        const { fake } = await synced(ROWS);
+        const saved = structuredClone(fake.lines);
+        write("DA", 3, "They dropped it", {});
+        await settle();
+        fake.quit();
+        await settle(1_000);
+        fake.restart(saved);
+        await settle();
+        expect(count(fake.texts(), "They dropped it")).toBe(1);
+        typeIn(fake, "Conceded", "They dropped it");
+        await settle();
+        expect(count(fake.texts(), "They dropped it")).toBe(2);
+        expect(count(column("DA"), "They dropped it")).toBe(2);
+    });
+
+    it("are two lines when each side got one while nothing was synced", async () => {
+        const { fake, sync } = await synced(ROWS);
+        sync.stop();
+        write("DA", 3, "Dropped", {});
+        typeIn(fake, "Conceded", "Dropped");
+        start(fake);
+        await settle();
+        if (question()) running.at(-1)!.answer({ ask: "lines", add: true });
+        await settle();
+        expect(count(fake.texts(), "Dropped")).toBe(2);
+        expect(count(column("DA"), "Dropped")).toBe(2);
+    });
+
+    it("are a line of the flow though they open as a number line does", async () => {
+        const { fake } = await synced(off("| Condo | Counterinterp"));
+        for (const text of ["2AC 1 dropped Condo", "2AC 1 is conceded"]) {
+            typeIn(fake, "Counterinterp", text);
+            await settle();
+            expect(column("DA")).toContain(text);
+        }
+    });
+});
+
+describe("a flow that changes while CardMirror is putting lines in", () => {
+    /** Has every change take a while to be made, as a block of cards from a file does. */
+    const slow = (fake: FakeCardMirror) => {
+        const apply = fake.apply.bind(fake);
+        fake.apply = async (...args) => {
+            await new Promise((resolve) => setTimeout(resolve, 1_500));
+            return apply(...args);
+        };
+    };
+    const cardFrom = (ref: string) => ({
+        card: true,
+        source: { app: "cardmirror", token: "", key: "", ref } as const,
+    });
+
+    it("keeps a cell that was deleted off it, and what another was reworded to", async () => {
+        const { fake } = await synced(
+            off(
+                `| No link | Signal
+                 | Turn    | `,
+            ),
+        );
+        for (const i of [0, 1, 2]) {
+            const text = `Card number ${i}`;
+            fake.files.set(`c${i}`, { kind: "tag", text, cite: `Au${i} 24`, body: `body ${i}` });
+        }
+        slow(fake);
+        for (const i of [0, 1, 2]) {
+            write("DA", 1 + i, `Card number ${i}\nAu${i} 24`, cardFrom(`c${i}`));
+        }
+        await settle(1_200);
+        write("DA", 1, null);
+        write("DA", 2, "Card one, my words\nAu1 24", marksAt("DA", 2));
+        await settle(20_000);
+        expect(column("DA")).toEqual([
+            "Signal",
+            "Card one, my words\nAu1 24",
+            "Card number 2\nAu2 24",
+        ]);
+        const cards = fake.lines.filter(({ body }) => body);
+        expect(cards.map(({ text }) => text)).toEqual(["Card one, my words", "Card number 2"]);
+    });
+
+    it("keeps the words a cell was given while another one was deleted", async () => {
+        const { fake } = await synced(
+            off(
+                `| No link | Signal
+                 | Turn    | Not unique
+                 | Perm    | `,
+            ),
+        );
+        slow(fake);
+        write("DA", 2, "Perm do both", {});
+        write("DA", 3, "Severance is fine", {});
+        await settle(1_200);
+        write("DA", 2, null);
+        write("DA", 3, "Severance is a voter", marksAt("DA", 3));
+        await settle(20_000);
+        const texts = ["Signal", "Not unique", "Severance is a voter"];
+        expect(column("DA")).toEqual(texts);
+        const analytics = fake.lines.filter(({ text }) => texts.includes(text));
+        expect(analytics.map(({ text }) => text)).toEqual(texts);
+    });
+});
+
+describe("a hat with an id CardMirror would not take from ebb", () => {
+    it("is put in under another once it has gone", async () => {
+        loadPages(off("| Condo | Counterinterp"));
+        const fake = new FakeCardMirror();
+        fake.lines = [{ id: "docx-7", kind: "hat", text: "DA" }];
+        start(fake);
+        await settle();
+        expect(status().state).toBe("synced");
+        fake.edit(() => []);
+        await settle();
+        if (question()) running.at(-1)!.answer({ ask: "gone", remove: true });
+        await settle();
+        write("DA", 0, "Counterinterp again", {});
+        await settle();
+        expect(status().state).toBe("synced");
+        expect(fake.texts()).toContain("hat: DA");
+        expect(fake.texts()).toContain("analytic: Counterinterp again");
+    });
+});

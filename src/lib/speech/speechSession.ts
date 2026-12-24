@@ -123,9 +123,13 @@ export const setSyncedSpeech = (speech: string) => sync?.setSpeech(speech);
 
 /**
  * Has this computer sync a doc it shares though it cannot reach the one that says
- * who does, for when that one is not coming back.
+ * who does, or has yet to get what that one put in the doc, for when that one is not
+ * coming back.
  */
-export const syncFromHere = () => sharing.takeOver();
+export function syncFromHere(): void {
+    sync?.goOn();
+    sharing.takeOver();
+}
 
 /** Puts a sheet in the speech or takes it out, for the sheet menus and the palette. */
 export function toggleSpeechPage(sheetId: string): void {

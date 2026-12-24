@@ -70,7 +70,7 @@ export default function SpeechSyncStatus() {
                         <DropdownMenuGroupLabel>{PAUSE_TEXT[status.why]}</DropdownMenuGroupLabel>
                     </DropdownMenuGroup>
                 )}
-                {paused && status.why === "partner" && (
+                {paused && (status.why === "partner" || status.why === "behind") && (
                     <DropdownMenuItem data-testid="speech-sync-here" onSelect={syncFromHere}>
                         Sync from here
                     </DropdownMenuItem>

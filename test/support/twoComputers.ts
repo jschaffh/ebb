@@ -13,7 +13,7 @@ import type { SpeechSync } from "@/lib/speech/syncSpeech";
 import { CoEdited, Wire } from "./coEditedDoc";
 import { FakeCardMirror } from "./fakeCardMirror";
 import type { Dice } from "./speechFlow";
-import { DRAWN } from "./speechRound";
+import { DRAWN, TYPED } from "./speechRound";
 import { Chaos, flowCells, tokensIn, type Desk } from "./syncChaos";
 
 export interface Computer {
@@ -36,7 +36,7 @@ export interface Computer {
     /** Takes in the other's flow. */
     takeIn(theirs: CollabDoc): void;
     toasts: string[];
-    load(round: FlowRound): void;
+    load(round: FlowRound, isTyped?: boolean): void;
     met(other: Computer): void;
     alone(): void;
     heard(from: string, word: unknown): void;
@@ -88,6 +88,7 @@ async function computer(name: string, dice: Dice, send: Computer["heard"]): Prom
         round,
         question: () => useSpeechSync.getState().question,
         numbers: () => numberSettingsOf(useFlowStore.getState()),
+        state: () => useSpeechSync.getState().status.state,
     };
     const chaos = new Chaos(dice, fake, name, desk);
     let seen: CollabDoc | null = null;
@@ -152,8 +153,8 @@ async function computer(name: string, dice: Dice, send: Computer["heard"]): Prom
                 if (once(before) && once(theirs)) chaos.twice.add(token);
             }
         },
-        load: (loaded) => {
-            useFlowStore.setState({ ...DRAWN });
+        load: (loaded, isTyped) => {
+            useFlowStore.setState({ ...(isTyped ? TYPED : DRAWN) });
             useFlowStore.getState().loadRound(structuredClone(loaded));
             replica.adoptReplicaActor(name);
             sharing.connected({ me: name, roundId: loaded.id, send });
@@ -192,17 +193,22 @@ const wordsIn = (doc: CollabDoc): string[] =>
         ),
     );
 
-/** Words in two cells that do not go by one name, as when two people moved a cell at once. */
+/**
+ * Words in two cells that do not go by one name or do not say the same, as when two
+ * people moved a cell at once, or one moved it and the other reworded it.
+ */
 function forked(desk: Desk): string[] {
-    const names = new Map<string, (string | undefined)[]>();
+    const found = new Map<string, { ids: (string | undefined)[]; texts: string[] }>();
     for (const { text, marks } of flowCells(desk)) {
         for (const token of tokensIn(text)) {
-            names.set(token, [...(names.get(token) ?? []), marks.id]);
+            const { ids, texts } = found.get(token) ?? { ids: [], texts: [] };
+            found.set(token, { ids: [...ids, marks.id], texts: [...texts, text] });
         }
     }
-    return [...names].flatMap(([token, ids]) =>
-        ids.length > 1 && (new Set(ids).size > 1 || ids[0] === undefined) ? [token] : [],
-    );
+    return [...found].flatMap(([token, { ids, texts }]) => {
+        const isFork = new Set(ids).size > 1 || new Set(texts).size > 1 || ids[0] === undefined;
+        return ids.length > 1 && isFork ? [token] : [];
+    });
 }
 
 /** The cells that something was in and is not, and what was typed in which, on either. */
@@ -246,7 +252,7 @@ export interface Pair {
  * Two computers with everything between them up. The first hosts the flow and the
  * second joined it.
  */
-export async function pairOf(round: FlowRound, dice: Dice): Promise<Pair> {
+export async function pairOf(round: FlowRound, dice: Dice, isTyped = false): Promise<Pair> {
     emptied.clear();
     typed.clear();
     const delay = () => 20 + dice.upTo(400);
@@ -263,8 +269,8 @@ export async function pairOf(round: FlowRound, dice: Dice): Promise<Pair> {
     const setB = await import("@/lib/collab/replica");
     const { joinFlow } = await import("@/lib/speech/syncMemory");
     Object.assign(both, { a, b });
-    a.load(round);
-    b.load(round);
+    a.load(round, isTyped);
+    b.load(round, isTyped);
     joinFlow(round.id);
 
     // Changes to the flow go out a moment later, several at a time.

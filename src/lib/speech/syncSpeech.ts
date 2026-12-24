@@ -51,7 +51,7 @@ import { citeIn, oneLine } from "./cellLine";
 import { bringsCard, docAfter, docChanges, idsIn } from "./docEdits";
 import { editFlow, type Cell } from "./flowEdits";
 import { flowAuthor, writeFromDoc, type OpenCell } from "./flowPort";
-import { cellId, headingKey, madeFor, newCellId, uuidFrom } from "./lineIds";
+import { cellId, headingKey, isUuid, madeFor, newCellId, uuidFrom } from "./lineIds";
 import { changesTo } from "./mergeLines";
 import { agreedOn, mergeSpeech } from "./mergeSpeech";
 import {
@@ -59,6 +59,7 @@ import {
     hatsFor,
     headingsFor,
     nameCells,
+    sayingOf,
     oneOfEach,
     pagesFor,
     pagesIn,
@@ -66,7 +67,7 @@ import {
     strayHeadings,
 } from "./naming";
 import { readDoc, type DocLine, type DocReading } from "./readDoc";
-import { headingCopies, pastedAs, twinsIn } from "./sameLine";
+import { headingCopies, pastedAs, putInTwice } from "./sameLine";
 import { sharing, type Turn } from "./sharing";
 import {
     cellsOn,
@@ -116,6 +117,8 @@ const MOST_TRIES = 6;
  * did last to arrive by both ways.
  */
 const TAKEOVER_MS = 2_000;
+/** How long after a partner is connected again before anything is put on either side. */
+const JOINED_MS = 1_500;
 /** How long a partner has to put in a block that only their computer has the cards of. */
 const AWAIT_MS = 5_000;
 /**
@@ -130,8 +133,12 @@ const PASTED_MS = 10 * 60_000;
  * says as much can then be another, and taking it for this one would take this one out.
  */
 const PASTED_BACK_MS = 60_000;
-/** How long after another computer synced the doc what it did can still come in. */
-const OVERLAP_MS = 30 * 60_000;
+/** How long a line another computer put in the doc can take before it is said. */
+const HELD_MS = 10_000;
+/** How long a line has to be in no copy of the doc for it not to be on its way. */
+const NOWHERE_MS = 2_000;
+/** How long before it is seen that a partner is not connected any more. */
+const UNSEEN_MS = 5_000;
 /** What it takes for lines going from the doc to be asked about. */
 const MANY_GONE = 5;
 /** How often in a row the flow can come out other than it should before ebb gives up. */
@@ -148,6 +155,15 @@ interface Heard {
     lines: DocLine[];
     /** Whether CardMirror listed it, or ebb worked it out from what it changed. */
     listed: boolean;
+}
+
+/** What waits for its card to come from a partner's computer. */
+interface Waiting {
+    /** The lines that do, by the names of their cells, and where all those cells are. */
+    ids: Set<string>;
+    places: Set<string>;
+    /** Whose files the card in each place is in, whether or not it waits. */
+    whose: Map<string, string>;
 }
 
 /** A line of the doc that is one too many, and the one that stays, where that is known. */
@@ -201,16 +217,17 @@ export class SpeechSync {
     private touched = new Set<string>();
     /** What the doc was at after ebb changed it last, by CardMirror's number for that. */
     private changedAt: number | null = null;
-    /** The ids the doc had when it was last heard of. */
-    private seen: ReadonlySet<string> = new Set();
-    /** Lines that came into the doc as a copy of one ebb put in, by their ids. */
-    private readonly copyOf = new Map<string, string>();
+    /** The last stamp that each line of the doc is known to have had. */
+    private readonly stampsBefore: Record<string, string> = {};
     /** When lines that had gone from the doc were back in it. */
     private readonly returned = new Map<string, number>();
     /** Lines known again by a paste and not agreed on since. */
     private readonly pasted = new Map<string, SpeechLine>();
-    /** Lines this computer has put in the doc. */
-    private readonly put = new Set<string>();
+    /** Lines this computer has named or put in the doc. */
+    private readonly named = new Set<string>();
+    /** When it put each one in, and the ones it did while no partner could have told it so. */
+    private readonly putAt = new Map<string, number>();
+    private readonly putAlone = new Set<string>();
     /** Lines the debater asked to have deleted in the doc as well. */
     private doomed = new Set<string>();
     /** What they have said to go ahead with, until a pass has. */
@@ -219,6 +236,8 @@ export class SpeechSync {
 
     // --- Sharing it ----------------------------------------------------------------
     private was: Turn["is"] = "mine";
+    /** Since when another computer has been syncing, or null while this one does. */
+    private besideSince: number | null = null;
     /** When it is this computer's turn to write, after another's. */
     private startsAt = 0;
     /** How the computer that synced before this one wrote the speech out. */
@@ -229,10 +248,18 @@ export class SpeechSync {
     private readonly owners = new Map<string, string>();
     /** When each of those was first seen, while it is waited for. */
     private readonly awaited = new Map<string, number>();
+    /** The cells this computer named for its own cards, and when it saw others were named. */
+    private readonly ownNames = new Set<string>();
+    private readonly namedSince = new Map<string, number>();
     /** When each line that is on one side alone was first seen to be. */
     private readonly alone = new Map<string, number>();
-    /** When it was last seen that another computer had synced the doc, or could have. */
-    private overlapped = 0;
+    /**
+     * Whether another computer has synced the doc and this one has not had all that it
+     * put there, as far as is known.
+     */
+    private isAfterOther = false;
+    /** Whether the debater has said to go on without waiting for that. */
+    private isGoingOn = false;
     private readonly deaf: () => void;
 
     // --- Passes -----------------------------------------------------------------
@@ -255,6 +282,10 @@ export class SpeechSync {
         this.settings = settingsKey(state);
         this.unsubscribe = useFlowStore.subscribe((now) => this.flowChanged(now));
         sharing.about(roundId, () => knownRoundPeers(roundId).length > 0);
+        sharing.answerWith(
+            (id) =>
+                this.underWay.has(id) || (this.heard?.lines.some((line) => line.id === id) ?? true),
+        );
         this.deaf = sharing.onChange(() => this.turned());
         useSpeechSync.setState({ ...SYNC_OFF, status: { state: "starting" } });
         void this.listen();
@@ -420,6 +451,8 @@ export class SpeechSync {
             this.first = true;
             this.touched.clear();
             this.doomed.clear();
+            this.isAfterOther = false;
+            this.isGoingOn = false;
             this.allowed.clear();
             this.withdraw();
             takeDoc(doc.id);
@@ -443,15 +476,7 @@ export class SpeechSync {
         if (!memory) return;
         const worked = new Set(memory.worked);
         const known = new Map(memory.lines.map((line) => [line.id, line]));
-        // Where a line ebb put in as its words is a card at one stroke, and there is
-        // another that is just what ebb put in, another computer's doc had the card.
-        for (const { id, stamp } of this.coEditing ? lines : []) {
-            const plain = memory.bare[id];
-            if (plain === undefined || memory.stamps[id] !== plain || stamp === plain) continue;
-            const copy = lines.find((line) => line.stamp === plain && !this.seen.has(line.id));
-            if (copy) this.copyOf.set(copy.id, id);
-        }
-        this.seen = new Set(lines.map(({ id }) => id));
+        Object.assign(this.stampsBefore, memory.stamps);
         const stamps: Record<string, string> = {};
         for (const { id, stamp, text } of lines) {
             const was = memory.stamps[id];
@@ -460,12 +485,14 @@ export class SpeechSync {
                 // New words are on the flow too. Whether a card was highlighted at the
                 // same time cannot be told, so for a card they count.
                 const under = line?.text === oneLine(text) || line?.kind === "tag";
-                if (!this.touched.has(id) || (!alone && line?.kind === "tag")) {
+                const byEbb = this.touched.has(id);
+                if (!byEbb || (!alone && line?.kind === "tag")) {
                     if (under) worked.add(id);
-                } else {
-                    if (memory.bare[id] === was) memory.bare[id] = stamp;
-                    const gone = memory.vanished[id];
-                    if (gone?.back === was) gone.back = stamp;
+                } else if (memory.bare[id] === was) memory.bare[id] = stamp;
+                const gone = memory.vanished[id];
+                if (byEbb && gone?.back === was) {
+                    gone.back = stamp;
+                    rememberVanished(this.roundId, memory);
                 }
             }
             if (line || was !== undefined) stamps[id] = stamp;
@@ -511,23 +538,15 @@ export class SpeechSync {
         if (restyled || round !== before) this.soon();
     }
 
-    private noteWording({ wordings }: DocMemory, id: string, text: string | undefined): void {
-        const had = wordings[id] ?? [];
-        if (text && !had.includes(text)) wordings[id] = [...had, text].slice(-5);
-    }
-
     /** Notes which lines a partner changed last, for as long as the doc has them otherwise. */
     private noteWhose(before: FlowRound, now: FlowRound, mine: boolean): void {
         const { memory } = this;
-        if (!memory || (mine && this.theirs.size === 0 && !this.coEditing)) return;
+        if (!memory || (mine && this.theirs.size === 0)) return;
         const linesOf = (round: FlowRound) =>
             speechLines(round, memory.speech, this.settingsFor(round, memory), memory.lines);
-        const were = linesOf(before);
-        const said = new Map(were.map(({ id, text }) => [id, text]));
-        for (const id of changedBetween(were, linesOf(now))) {
+        for (const id of changedBetween(linesOf(before), linesOf(now))) {
             if (mine) this.theirs.delete(id);
             else this.theirs.add(id);
-            this.noteWording(memory, id, said.get(id));
         }
     }
 
@@ -625,6 +644,8 @@ export class SpeechSync {
         }
         if (!known) return this.meet(round, doc.id, speech);
         this.met = true;
+        // Whoever else syncs it can have done so while this computer was not.
+        this.isAfterOther = true;
         // File search can have been turned on since, or a card put back in its file.
         this.memory = { ...known, noFile: [] };
         this.noteStamps(this.heard!.lines);
@@ -661,7 +682,16 @@ export class SpeechSync {
         if (turn.is === "waiting") return;
         if (turn.is === "lost") return this.pause("partner");
         if (turn.is === "theirs") return this.standBy(round, heard, turn);
-        if (Date.now() < this.startsAt) return void this.keepUp(round, heard);
+        this.besideSince = null;
+        // What a partner did while they were gone comes in on the flow and in the doc,
+        // one after the other, and half of it looks like something else.
+        const joined = turn.shared ? sharing.metAt + JOINED_MS - Date.now() : 0;
+        if (joined > 0) this.soon(joined);
+        if (joined > 0 || Date.now() < this.startsAt) {
+            // What a first pass goes by is not for one that settles nothing to use up.
+            if (!this.first) this.keepUp(round, heard);
+            return;
+        }
         const repeated = turn.shared ? extraCopies(heard.lines) : [];
         if (
             await this.dropCopies(
@@ -674,6 +704,11 @@ export class SpeechSync {
         const memory = this.memoryFor(round, heard);
         if (!memory || this.asking) return;
         if (heard.doc.locked) return this.pause("locked");
+        if (this.isBehind(round, memory, heard)) {
+            if (!this.first) this.keepUp(round, heard);
+            this.soon(RETRY_MS);
+            return this.pause("behind");
+        }
         const copies = this.recognise(round, memory, heard.lines, turn.shared);
         if (await this.dropCopies(heard, copies)) return;
 
@@ -688,6 +723,95 @@ export class SpeechSync {
     }
 
     // --- Sharing it ------------------------------------------------------------------------
+
+    /**
+     * The cells whose lines are in the doc on a partner's computer, as far as their names
+     * tell, and have never been in this one's copy of it. With `certain`, only the ones
+     * that got their name by being put there.
+     */
+    private notHere(round: FlowRound, memory: DocMemory, heard: Heard, certain = false): string[] {
+        if (!this.coEditing || this.isGoingOn) return [];
+        const known = new Set([
+            ...heard.lines.map(({ id }) => id),
+            ...memory.lines.map(({ id }) => id),
+            ...Object.keys(memory.retired),
+            ...Object.keys(memory.taken),
+            ...this.named,
+        ]);
+        const numbers = this.styleFor(round, memory).numbers;
+        const missing = pagesFor(round, memory.speech)
+            .filter(({ id }) => memory.pages.includes(id))
+            .flatMap((sheet) => cellsOn(round, sheet, memory.speech, numbers).cells)
+            .flatMap(({ marks: { id, source } }) => {
+                if (!id || known.has(id)) return [];
+                // A cell gets a name when another is linked to it, too.
+                return certain && madeFor(id) === null && !source?.token ? [] : [id];
+            });
+        sharing.askAfter(missing);
+        for (const id of missing) {
+            if (!sharing.isNowhere(id)) this.nowhereSince.delete(id);
+            else if (!this.nowhereSince.has(id)) this.nowhereSince.set(id, Date.now());
+        }
+        if (missing.some((id) => sharing.isNowhere(id))) this.soon(NOWHERE_MS);
+        // One that was deleted in the doc, or never got there, is not on its way.
+        return missing.filter((id) => {
+            const since = this.nowhereSince.get(id);
+            return since === undefined || Date.now() - since < NOWHERE_MS;
+        });
+    }
+
+    /**
+     * Whether this computer took over from another one before its copy of the doc had
+     * all that one put in it. Putting it in here as well would have it there twice as
+     * soon as the two copies meet.
+     */
+    private isBehind(round: FlowRound, memory: DocMemory, heard: Heard): boolean {
+        if (!this.isAfterOther) return false;
+        const isBehind = this.notHere(round, memory, heard).length > 0;
+        this.isAfterOther = isBehind;
+        return isBehind;
+    }
+
+    private readonly heldSince = new Map<string, number>();
+    /** Since when each line is known to be in nobody's copy of the doc. */
+    private readonly nowhereSince = new Map<string, number>();
+    /** Lines that are being put in the doc right now. */
+    private underWay: ReadonlySet<string> = new Set();
+
+    /**
+     * Has lines wait that another computer has put in its copy of the doc, as with the
+     * cards of its own files, and says so once that takes long.
+     */
+    private holdBack(ids: readonly string[], held: Set<string>): void {
+        for (const id of this.heldSince.keys()) if (!ids.includes(id)) this.heldSince.delete(id);
+        for (const id of ids) {
+            held.add(id);
+            if (!this.heldSince.has(id)) this.heldSince.set(id, Date.now());
+        }
+        if (ids.length === 0) return;
+        const left = Math.min(...this.heldSince.values()) + HELD_MS - Date.now();
+        if (left > 0) return this.soon(left);
+        toast(
+            ids.length === 1
+                ? "A line your partner's computer put in the doc has not reached it here."
+                : `${ids.length} lines your partner's computer put in the doc have not reached it here.`,
+            {
+                id: "sync-held",
+                duration: 30_000,
+                action: { label: "Put in here", onClick: () => this.goOn() },
+            },
+        );
+    }
+
+    /** Has this computer go on with the doc as it is here, whatever is still to come. */
+    goOn(): void {
+        const { memory, heard } = this;
+        const round = this.round();
+        if (!memory || !heard || !round) return;
+        this.isGoingOn = true;
+        this.isAfterOther = false;
+        this.soon(0);
+    }
 
     /** Whether partners on the flow have the doc open too. */
     private get coEditing(): boolean {
@@ -715,16 +839,25 @@ export class SpeechSync {
 
     /** Hears that whose turn it is may have changed. */
     private turned(): void {
-        if (this.stopped || !this.heard) return;
+        if (this.stopped) return;
+        // One that went was not there for a while before that was seen.
+        for (const [id, at] of this.putAt) {
+            if (Math.abs(at - sharing.leftAt) < UNSEEN_MS) this.putAlone.add(id);
+        }
+        if (!this.heard) return;
         const turn = this.turnNow();
         const said = JSON.stringify(turn);
-        if (said === this.turnSaid) return;
+        if (said === this.turnSaid) {
+            // What was said can be that nobody has the lines that are being held back.
+            if (this.heldSince.size > 0) this.soon();
+            return;
+        }
         this.turnSaid = said;
         const had = this.was;
         this.was = turn.is;
-        if (turn.is !== "mine" || turn.shared) this.overlapped = Date.now();
         if (turn.is !== "mine") this.withdraw();
         else if (had === "theirs" || had === "lost") {
+            this.isAfterOther = true;
             this.startsAt = Date.now() + TAKEOVER_MS;
             this.after(TAKEOVER_MS, () => this.reread());
             return;
@@ -750,79 +883,75 @@ export class SpeechSync {
         doc: readonly DocLine[],
         shared: boolean,
     ): Copy[] {
-        const here = new Set(doc.map(({ id }) => id));
+        const here = new Map(doc.map((line) => [line.id, line]));
         const known = new Map(
             [...Object.values(memory.retired), ...memory.lines].map((line) => [line.id, line]),
         );
-        const { vanished } = memory;
+        const { vanished, former } = memory;
         const had = JSON.stringify(vanished);
-        this.noteVanished(memory, doc);
-        const onFlow = new Set(
-            round.sheets.flatMap(({ meta }) => Object.values(meta).map(({ id }) => id)),
-        );
+        this.noteVanished(memory, here);
+        const onFlow = new Set(namesOn(round));
         const settings = this.settingsFor(round, memory);
         const flow = speechLines(round, memory.speech, settings, memory.lines);
         // What ebb put in right before it was cut off is not remembered, and nor is what
         // a partner's computer did. But those cells have their names, and what became of
         // the lines since can be a cut. A line that was made in the doc was there.
         const isUnsure = this.first || shared;
-        if (this.met) {
-            const named = new Set(
-                cellsOf(flow).flatMap(({ id, parent }) => (onFlow.has(id) ? [id, parent] : [])),
-            );
-            for (const line of flow) {
-                const { id, role, parent } = line;
-                const was = vanished[id];
-                if (was && was.line.text !== line.text) was.or ??= line.text;
-                if (here.has(id) || vanished[id] || role === "hat") continue;
-                if (!isUnsure && madeFor(id) !== null) continue;
-                if (!named.has(role ? parent : id)) continue;
-                vanished[id] = { line, at: Date.now() };
-            }
+        const named = new Set(
+            cellsOf(flow).flatMap(({ id, parent }) => (onFlow.has(id) ? [id, parent] : [])),
+        );
+        for (const line of this.met ? flow : []) {
+            const { id, role, parent } = line;
+            const was = vanished[id];
+            if (was && this.first) was.or = [...new Set([...(was.or ?? []), line.text])];
+            if (here.has(id) || was || role === "hat") continue;
+            if (!isUnsure && madeFor(id) !== null) continue;
+            if (!named.has(role ? parent : id)) continue;
+            vanished[id] = { line, at: Date.now(), unsure: true };
         }
         if (JSON.stringify(vanished) !== had) rememberVanished(this.roundId, memory);
         const left = new Set(memory.left);
-        const { former } = memory;
-        // Two computers can have come to different names for one cell.
-        const isOverlap = Date.now() - this.overlapped <= OVERLAP_MS;
-        const isUnknown = ({ id }: DocLine) =>
-            !known.has(id) &&
-            !onFlow.has(id) &&
-            !left.has(id) &&
-            (madeFor(id) === null || id in former || (isOverlap && madeFor(id) === "cell"));
-        let unknown = doc.filter(isUnknown);
-        if (unknown.length === 0) return [];
+        const isNew = ({ id }: DocLine) => !known.has(id) && !onFlow.has(id) && !left.has(id);
+        const isUnknown = (line: DocLine) =>
+            isNew(line) && (madeFor(line.id) === null || line.id in former);
 
         const rename = (line: SpeechLine, to: string) => {
             renameLine(memory, line, to);
+            this.named.add(to);
             writeFromDoc(renameCell(this.round()!, line.id, to));
         };
+        const twins = putInTwice(doc, (id) => this.putAlone.has(id), isNew);
+        const copies = twins.map(({ mine, other }): Copy => {
+            if (!other.cite || mine.cite) return { copy: other, of: mine };
+            // The other has the card, so it is the line from here on.
+            rename(known.get(mine.id) ?? flow.find(({ id }) => id === mine.id)!, other.id);
+            return { copy: mine, of: other };
+        });
+        if (copies.length > 0) return copies;
+        const unknown = doc.filter(isUnknown);
+        if (unknown.length === 0) return [];
+
         // One whose cell has gone can be one that a partner's computer knew again, and
         // then that is where it is.
         const isCell = ({ line }: Vanished) => onFlow.has(line.id);
         const isElsewhere = ({ line }: Vanished) =>
             !line.role && flow.some(({ kind, text }) => kind === line.kind && text === line.text);
         const gone = Object.values(vanished).filter(({ line: { id }, at, cite }) => {
-            const now = doc.find((line) => line.id === id);
+            const now = here.get(id);
             return !now || cite || now.cite || Date.now() - at < PASTED_BACK_MS;
         });
-        const pasted = pastedAs(unknown, [
-            ...gone.filter(isCell),
-            ...gone.filter((was) => !isCell(was) && !isElsewhere(was)),
-        ]);
+        const pasted = pastedAs(
+            unknown,
+            [...gone.filter(isCell), ...gone.filter((was) => !isCell(was) && !isElsewhere(was))],
+            new Set(here.keys()),
+        );
         // The one that went back in goes first, so that whatever happens in between,
         // what was pasted is still known for it.
         const again = doc.filter(({ id }) => pasted.has(id));
         if (again.length > 0) {
-            const at = new Map(doc.map((line) => [line.id, line]));
-            return again.map((back) => {
-                const paste = at.get(pasted.get(back.id)!)!;
-                // Nothing tells them apart, so it is the one every computer would take.
-                if (shared && paste.stamp === back.stamp && back.id < paste.id) {
-                    return { copy: paste, of: back };
-                }
-                vanished[back.id].back = "";
-                return { copy: back, of: paste };
+            return again.map((copy) => {
+                vanished[copy.id].back = "";
+                return { copy, of: here.get(pasted.get(copy.id)!) };
             });
         }
         for (const [from, to] of pasted) {
@@ -838,65 +967,20 @@ export class SpeechSync {
             );
         }
         if (pasted.size > 0) rememberVanished(this.roundId, memory);
-        unknown = unknown.filter(isUnknown);
 
+        const rest = unknown.filter(isUnknown);
         const headings = headingCopies(
-            unknown,
+            rest,
             [...known.values(), ...flow],
             oneLine(settings.afterNumber),
         );
+        // Copied along with an answer. It says nothing that has to be on the flow.
+        memory.left = [...memory.left, ...headings.map(({ id }) => id)];
         // CardMirror opened the doc as it was before ebb took out what it had put back.
-        const old = unknown.flatMap((copy): Copy[] => {
-            const of = doc.find(({ id }) => id === former[copy.id]);
+        return rest.flatMap((copy): Copy[] => {
+            const of = here.get(former[copy.id]);
             return of && !headings.includes(copy) && of.stamp === copy.stamp ? [{ copy, of }] : [];
         });
-        if (!isOverlap) {
-            // Copied along with an answer. It says nothing that has to be on the flow.
-            memory.left = [...memory.left, ...headings.map(({ id }) => id)];
-            return old;
-        }
-        const copies: Copy[] = [...old, ...headings.map((copy) => ({ copy }))];
-        const rest = unknown.filter((line) => !copies.some(({ copy }) => copy === line));
-        const now = new Map(flow.map(({ id, text }) => [id, text]));
-        const said = (id: string) =>
-            [known.get(id)?.text, now.get(id), ...(memory.wordings[id] ?? [])].filter(
-                (text) => text !== undefined,
-            );
-        const cites = new Map(
-            pagesFor(round, memory.speech)
-                .flatMap((sheet) => cellsOn(round, sheet, memory.speech, settings.numbers).cells)
-                .map(({ id, text }) => [id, oneLine(citeIn(text))]),
-        );
-        const citeOf = (id: string) => cites.get(id) ?? "";
-        const { put, copyOf } = this;
-        // One that only a partner's computer had synced is known by its cell.
-        for (const line of flow) if (!known.has(line.id)) known.set(line.id, line);
-        const twins = twinsIn({ doc, unknown: rest, known, put, said, citeOf, copyOf });
-        for (const { known: mine, other } of twins) {
-            const plain = memory.bare[mine.id];
-            const isFiled =
-                known.get(mine.id)?.ref !== undefined && Boolean(mine.cite ?? other.cite);
-            // Without the cite it has on the flow or in its file, it is only a card's tag.
-            const isPlain = ({ stamp, cite }: DocLine) =>
-                stamp === plain || (!cite && (citeOf(mine.id) !== "" || isFiled));
-            // Two computers can both be at it for a moment, and must not each take out
-            // the one that the other keeps.
-            const isAlike = other.stamp === mine.stamp;
-            if (isAlike ? mine.id < other.id : isPlain(other)) {
-                copies.push({ copy: other, of: mine });
-            } else if (isAlike || isPlain(mine)) {
-                // The other has the card, so it is the line from here on.
-                rename(known.get(mine.id)!, other.id);
-                copies.push({ copy: mine, of: other });
-            } else this.leaveTwin(memory, other);
-        }
-        return copies;
-    }
-
-    /** Leaves a second copy of a line in the doc, since each has something of its own. */
-    private leaveTwin(memory: DocMemory, { id, text }: DocLine): void {
-        memory.left = [...memory.left, id];
-        toast(`"${oneLine(text)}" is in the doc twice, and only one of them is on the flow.`);
     }
 
     /**
@@ -904,32 +988,37 @@ export class SpeechSync {
      * in as its words alone, or as its file has it. What was cut can still be pasted, and
      * then it is the same line with all that was under it.
      */
-    private noteVanished(memory: DocMemory, doc: readonly DocLine[]): void {
+    private noteVanished(memory: DocMemory, here: ReadonlyMap<string, DocLine>): void {
         const { vanished } = memory;
-        const raw = new Map(doc.map((line) => [line.id, line]));
         const since = Date.now() - PASTED_MS;
         for (const [id, was] of Object.entries(vanished)) {
-            const now = raw.get(id);
+            const now = here.get(id);
             if (now && was.back === "" && (!now.cite || was.line.ref)) was.back = now.stamp;
             // With no stamp, ebb has just reworded it and CardMirror has yet to say.
-            const isBack = now?.stamp && now.stamp !== was.back && now.stamp !== memory.bare[id];
-            if (isBack) this.returned.set(id, Date.now());
+            const isBack =
+                now &&
+                (was.unsure ||
+                    (now.stamp && now.stamp !== was.back && now.stamp !== memory.bare[id]));
+            if (isBack && !was.unsure) this.returned.set(id, Date.now());
             if (isBack || was.at < since) delete vanished[id];
         }
         // One that was pasted can be cut again before both sides have agreed on it.
         for (const { id } of memory.lines) this.pasted.delete(id);
         for (const line of [...memory.lines, ...this.pasted.values()]) {
             const was = vanished[line.id];
-            if (raw.has(line.id) || (was && !was.back)) continue;
+            if (here.has(line.id) || (was && !was.back)) continue;
             if (was) {
                 // Only what ebb had put back went, and what was cut can be pasted yet.
                 const { back: _back, ...cut } = was;
-                vanished[line.id] = { ...cut, cite: undefined, or: line.text, at: Date.now() };
+                const or = [...new Set([...(was.or ?? []), line.text])];
+                vanished[line.id] = { ...cut, cite: undefined, or, at: Date.now() };
                 continue;
             }
             // What was written down last can be from before the cite was changed.
             const cite = this.first ? undefined : (memory.cites[line.id] ?? "");
-            vanished[line.id] = { line, cite, at: Date.now() };
+            const stamp = this.stampsBefore[line.id];
+            const unsure = this.first ? { unsure: true } : {};
+            vanished[line.id] = { line, cite, stamp, at: Date.now(), ...unsure };
         }
     }
 
@@ -974,7 +1063,7 @@ export class SpeechSync {
         const { first } = this;
         const seen = new Set<string>();
         const lines = heard.lines.filter(({ id }) => !seen.has(id) && seen.add(id));
-        this.noteVanished(memory, lines);
+        this.noteVanished(memory, new Map(lines.map((line) => [line.id, line])));
         if (first) this.findHeadings(round, memory, lines);
         const settings = this.settingsFor(round, memory);
         const flow = speechLines(round, memory.speech, settings, memory.lines);
@@ -1091,6 +1180,10 @@ export class SpeechSync {
 
     /** Puts in the doc what this computer put on the flow from its own files. */
     private async putOwnBlocks(round: FlowRound, memory: DocMemory, heard: Heard): Promise<void> {
+        // The one that syncs can have put them in as tags just before it heard of this one.
+        this.besideSince ??= Date.now();
+        const joined = Math.max(this.besideSince, sharing.metAt) + NOWHERE_MS - Date.now();
+        if (joined > 0) return this.soon(joined);
         const inDoc = new Set(heard.lines.map(({ id }) => id));
         const known = new Set([
             ...inDoc,
@@ -1099,29 +1192,29 @@ export class SpeechSync {
             ...memory.left,
         ]);
         const typing = cellsBeingTyped(round, memory.speech);
-        const at = ({ sheetId, row }: Cell) => `${sheetId}:${row}`;
-        const open = new Set(typing.map(at));
+        const open = new Set(typing.map(placeOf));
         const own = this.cellsFromFiles(round, memory).filter(
             (cell) =>
                 !this.ownerOf(cell) &&
-                !open.has(at(cell)) &&
-                !(cell.marks.id && known.has(cell.marks.id)),
+                !open.has(placeOf(cell)) &&
+                !(cell.marks.id && (known.has(cell.marks.id) || this.isComing(cell.marks.id))),
         );
         if (own.length === 0) return;
-        const places = new Set(own.map(at));
+        const places = new Set(own.map(placeOf));
         writeFromDoc(
             nameCells({
                 ...this.namingFor(round, memory, heard.lines),
-                skip: (cell) => !places.has(at(cell)),
+                skip: (cell) => !places.has(placeOf(cell)),
             }),
         );
         const named = this.round();
         if (!named) return;
         const ids = new Set(
             this.cellsFromFiles(named, memory).flatMap((cell) =>
-                places.has(at(cell)) && cell.marks.id ? [cell.marks.id] : [],
+                places.has(placeOf(cell)) && cell.marks.id ? [cell.marks.id] : [],
             ),
         );
+        for (const id of ids) this.ownNames.add(id);
         const settings = this.settingsFor(named, memory);
         const flow = speechLines(named, memory.speech, settings, memory.lines);
         const { lines, blank } = this.read(memory, heard.lines, memory.lines, flow);
@@ -1153,33 +1246,60 @@ export class SpeechSync {
     }
 
     /**
+     * Whether a card is on its way here as its tag. The computer that syncs names a cell
+     * as it puts it in the doc, which it does itself once it has waited long enough for
+     * the one that has the card.
+     */
+    private isComing(id: string): boolean {
+        if (this.ownNames.has(id)) return false;
+        const since = this.namedSince.get(id) ?? Date.now();
+        this.namedSince.set(id, since);
+        const left = since + NOWHERE_MS - Date.now();
+        if (left > 0) this.soon(left);
+        return left > 0;
+    }
+
+    /**
      * Sorts out the cells whose cards only a partner's computer has. That one puts
      * them in a doc they share, and until it has, or has had long enough, they are
      * left out of the speech here. Anywhere else they go in by their tags.
      */
-    private leaveToPartners(
-        round: FlowRound,
-        memory: DocMemory,
-        here: ReadonlySet<string>,
-    ): Set<string> {
-        const held = new Set<string>();
+    private leaveToPartners(round: FlowRound, memory: DocMemory, doc: readonly DocLine[]): Waiting {
+        const ids = new Set<string>();
+        const places = new Set<string>();
+        const whose = new Map<string, string>();
+        const here = new Map(doc.map((line) => [line.id, line]));
         const agreed = new Set(memory.lines.map(({ id }) => id));
+        const awaited = new Map(this.awaited);
+        this.awaited.clear();
         for (const cell of this.cellsFromFiles(round, memory)) {
             const owner = this.ownerOf(cell);
             if (!owner) continue;
-            const id = cell.marks.id ?? deriveName(cell, 0);
-            this.owners.set(id, owner);
-            if (agreed.has(id)) continue;
-            if (!memory.noFile.includes(id)) memory.noFile.push(id);
-            if (here.has(id) || !this.coEditing) continue;
-            const since = this.awaited.get(id) ?? Date.now();
-            this.awaited.set(id, since);
-            const left = since + AWAIT_MS - Date.now();
+            whose.set(placeOf(cell), owner);
+            const { id } = cell.marks;
+            const place = deriveName(cell, 0);
+            if (id) {
+                this.owners.set(id, owner);
+                if (agreed.has(id)) continue;
+                if (!memory.noFile.includes(id)) memory.noFile.push(id);
+                if (here.has(id)) continue;
+            } else if (oneLine(here.get(place)?.text ?? "") === sayingOf(cell)) {
+                // The card is in the doc, and the name it was given there is on its way.
+                continue;
+            }
+            if (!this.coEditing) continue;
+            // Another card can come to be where one was cleared off the flow.
+            const what = `${id ?? place} ${cell.marks.source?.ref}`;
+            const since = awaited.get(what) ?? Date.now();
+            this.awaited.set(what, since);
+            // From when the one who has it could put it in, which has to come first.
+            const left = Math.max(since, sharing.hereSince(owner)) + AWAIT_MS - Date.now();
             if (left <= 0) continue;
-            held.add(id);
+            if (id) ids.add(id);
+            places.add(placeOf(cell));
             this.soon(left);
         }
-        return held;
+        return { ids, places, whose };
     }
 
     /** Says whose computer has the cards of lines that went in as tags. */
@@ -1219,11 +1339,18 @@ export class SpeechSync {
         memory.left = memory.left.filter((id) => here.has(id));
 
         this.forgetAlone(memory);
-        if (first) this.findHats(round, memory, heard.lines);
+        // CardMirror gives some lines an id it would not take from anybody else.
+        memory.names = Object.fromEntries(
+            Object.entries(memory.names).filter(([, id]) => here.has(id) || isUuid(id)),
+        );
+        // One that is pasted or typed again with its page's name is that page's.
+        const pageHats = new Set(pages.map((id) => this.hatOf(memory, id)));
+        const isOther = ({ id, kind }: DocLine) =>
+            (kind === "hat" || kind === "pocket") && !pageHats.has(id);
+        if (first || heard.lines.some(isOther)) this.findHats(round, memory, heard.lines);
         // A page the doc has is in the speech, whoever put it there.
         for (const page of pages) {
-            const key = headingKey("hat", page);
-            if (!here.has(memory.names[key] ?? uuidFrom(key))) continue;
+            if (!here.has(this.hatOf(memory, page))) continue;
             if (memory.pages.includes(page) || memory.out.includes(page)) continue;
             memory.pages = [...memory.pages, page];
         }
@@ -1239,7 +1366,7 @@ export class SpeechSync {
             );
             round = this.round()!;
         }
-        const held = this.leaveToPartners(round, memory, here);
+        const { ids: held, places, whose } = this.leaveToPartners(round, memory, heard.lines);
         // One being typed in is named once the editor has closed on it, and has no
         // line until then.
         const typing = cellsBeingTyped(round, speech);
@@ -1247,7 +1374,7 @@ export class SpeechSync {
         const names = nameCells({
             ...this.namingFor(round, memory, heard.lines),
             skip: (cell) => {
-                if (!cell.marks.id && held.has(deriveName(cell, 0))) return true;
+                if (!cell.marks.id && places.has(placeOf(cell))) return true;
                 const open = typing.some(
                     ({ sheetId, row }) => cell.sheetId === sheetId && cell.row === row,
                 );
@@ -1255,22 +1382,40 @@ export class SpeechSync {
                 return open;
             },
         });
-        for (const id of writtenElsewhere(names)) this.theirs.add(id);
+        for (const op of names) {
+            if (op.kind !== "cellMeta" || !op.meta.id) continue;
+            const { id } = op.meta;
+            this.named.add(id);
+            // To name a cell is to write on it, after which it looks like this computer's.
+            const owner = whose.get(placeOf(op));
+            if (!owner) continue;
+            this.owners.set(id, owner);
+            if (!memory.noFile.includes(id)) memory.noFile.push(id);
+        }
         writeFromDoc(names);
         if (skipped) this.soon(TYPING_MS);
         round = this.round()!;
         if (first) this.findHeadings(round, memory, heard.lines, false);
 
         const settings = this.settingsFor(round, memory);
+        this.holdBack(this.notHere(round, memory, heard, true), held);
         const linesNow = (agreed: readonly SpeechLine[]) =>
-            speechLines(round, speech, this.settingsFor(round, memory), agreed).filter(
-                ({ id }) => !held.has(id),
+            withoutHeld(
+                speechLines(round, speech, this.settingsFor(round, memory), agreed),
+                held,
+                here,
             );
         memory.gone = memory.gone.filter((id) => !this.isHatOfNothing(id, memory, heard.lines));
         let flow = linesNow(memory.lines);
         const wanted = new Set(flow.map(({ id }) => id));
         // Back on the flow, or over something that is, so it is nobody's to leave out.
         const back = new Set(memory.left.filter((id) => wanted.has(id)));
+        // Reworded by a partner before they heard its name, so what it said is in the doc.
+        const agreedOnce = new Set(memory.lines.map(({ id }) => id));
+        for (const { id, text } of this.coEditing ? cellsOf(flow) : []) {
+            const line = heard.lines.find((one) => one.id === id);
+            if (line && !agreedOnce.has(id) && oneLine(line.text) !== text) back.add(id);
+        }
         memory.left = memory.left.filter((id) => !back.has(id));
         let base = first ? trusted(memory.lines, flow, here) : memory.lines;
         this.knowHeadings(round, memory, flow, heard.lines);
@@ -1281,6 +1426,10 @@ export class SpeechSync {
         const missing = this.missing(base, flow, here);
         if (missing === "ask") return null;
         const agreed = missing === "restore" ? base.filter(({ id }) => here.has(id)) : base;
+        if (missing === "restore") {
+            // Pasted as well, they are there twice, which is what the debater has done.
+            for (const { id } of base) if (!here.has(id)) delete memory.vanished[id];
+        }
         // A heading of ebb's that has gone from the doc was deleted there. A hat that
         // went with all of its page is not missed until something is under it again.
         const left = new Set(reading.lines.map(({ page }) => page));
@@ -1371,6 +1520,12 @@ export class SpeechSync {
             ...Object.values(memory.retired),
             ...memory.lines,
         ]);
+    }
+
+    /** The id of a page's hat, or the one it would have. */
+    private hatOf(memory: DocMemory, page: string): string {
+        const key = headingKey("hat", page);
+        return memory.names[key] ?? uuidFrom(key);
     }
 
     private findHats(round: FlowRound, memory: DocMemory, doc: readonly DocLine[]): void {
@@ -1573,6 +1728,9 @@ export class SpeechSync {
             runs: new Map(plan.base.map(({ id, runs }) => [id, runs])),
             canFetch: ({ id }: SpeechLine) => !noFile.has(id),
         };
+        const inDocNow = new Set(heard.lines.map(({ id }) => id));
+        const fresh = new Set(merged.flatMap(({ id }) => (inDocNow.has(id) ? [] : [id])));
+        for (const id of writtenElsewhere(this.round()!)) if (fresh.has(id)) this.theirs.add(id);
         const { theirs } = this;
         this.theirs = new Set();
         const said = new Map(merged.map((line) => [line.id, line]));
@@ -1586,7 +1744,7 @@ export class SpeechSync {
         const make = async (changes: DocChange[], undo: boolean): Promise<boolean> => {
             claimed();
             const again = changes.flatMap(idsIn).flatMap((id) => memory.vanished[id] ?? []);
-            for (const was of again) was.back ??= "";
+            for (const was of again) if (!was.unsure) was.back ??= "";
             if (again.length > 0) rememberVanished(this.roundId, memory);
             this.met = true;
             const { run } = this;
@@ -1668,8 +1826,12 @@ export class SpeechSync {
                 memory.worked = memory.worked.filter((one) => one !== id);
                 // It has what cite it went in with, so the cell's is not taken for deleted.
                 delete memory.cites[id];
-                this.put.add(id);
-                if (memory.vanished[id]) memory.vanished[id].back = stamp;
+                this.named.add(id);
+                this.putAt.set(id, Date.now());
+                if (this.coEditing && (this.isGoingOn || sharing.isAlone())) this.putAlone.add(id);
+                const gone = memory.vanished[id];
+                if (gone?.unsure) delete memory.vanished[id];
+                else if (gone) gone.back = stamp;
                 if (!("lines" in change)) continue;
                 memory.bare[id] = stamp;
                 if (lost.delete(id) && mine.get(id)?.kind === "tag") bareCards++;
@@ -1688,6 +1850,19 @@ export class SpeechSync {
 
     /** Sends a list of changes, and sends it again until it is known what came of it. */
     private async send(doc: string, changes: readonly DocChange[], undo = true): Promise<Applied> {
+        this.underWay = new Set(changes.flatMap(idsIn));
+        try {
+            return await this.sendAgain(doc, changes, undo);
+        } finally {
+            this.underWay = new Set();
+        }
+    }
+
+    private async sendAgain(
+        doc: string,
+        changes: readonly DocChange[],
+        undo: boolean,
+    ): Promise<Applied> {
         const call = crypto.randomUUID();
         for (let tries = 1; ; tries++) {
             this.sent++;
@@ -1781,9 +1956,11 @@ export class SpeechSync {
         });
         // What does not get agreed on after all was still ebb's, and is known for it.
         for (const line of [...memory.lines, ...flow, ...settled]) memory.retired[line.id] = line;
-        if (this.coEditing) for (const { id, text } of flow) this.noteWording(memory, id, text);
+        // What the flow said when this was worked out is in the doc now, whatever it says
+        // since. One that was deleted meanwhile would otherwise look new in the doc.
+        const were = agreedOn(plan.base, flow, settled);
         if (edit.blocked || !writeFromDoc(edit.ops, openCells())) {
-            memory.lines = agreedOn(plan.base, now, settled);
+            memory.lines = agreedOn(were, now, settled);
             this.soon(TYPING_MS);
         } else {
             memory.taken = { ...memory.taken, ...edit.taken };
@@ -1792,7 +1969,7 @@ export class SpeechSync {
             const missed = changesTo(cellsOf(after), cellsOf(target)).length > 0;
             // Agreeing to what the flow does not say would have the next pass undo it
             // in the doc, so only what did come out alike is agreed on.
-            memory.lines = missed ? agreedOn(plan.base, after, settled) : settled;
+            memory.lines = missed ? agreedOn(were, after, settled) : settled;
             this.misses = missed ? this.misses + 1 : 0;
         }
         for (const { id } of memory.lines) delete memory.retired[id];
@@ -1808,6 +1985,10 @@ export class SpeechSync {
         this.met = true;
         this.doubtful.clear();
         this.allowed.clear();
+        if (this.isGoingOn && this.heard) {
+            this.isGoingOn = false;
+            this.isGoingOn = this.notHere(this.round() ?? round, memory, this.heard).length > 0;
+        }
         this.writeDown();
         if (this.misses >= MOST_MISSES) {
             return this.giveUp(
@@ -2012,6 +2193,9 @@ function writtenOn(round: FlowRound, speech: string, everyone: boolean): string[
         .map(({ id }) => id);
 }
 
+/** Where a cell is on its sheet, for a speech has one column there. */
+const placeOf = ({ sheetId, row }: { sheetId: string; row: number }) => `${sheetId}:${row}`;
+
 /** A cell's name from what the replica calls it, which every computer sharing the flow agrees on. */
 function deriveName(
     { sheetId, row, col }: { sheetId: string; row: number; col: number },
@@ -2025,19 +2209,48 @@ function deriveName(
     );
 }
 
-/** The names just given to cells whose words a partner wrote. */
-function writtenElsewhere(names: readonly CollabOp[]): string[] {
-    const replica = getReplica();
+/** The names of the cells whose words a partner wrote. */
+function writtenElsewhere(round: FlowRound): string[] {
     const me = replicaActor();
-    return names.flatMap((op) => {
-        if (op.kind !== "cellMeta" || !op.meta.id) return [];
-        const sheet = replica?.sheets[op.sheetId];
-        const by = sheet && liveCells(sheet, op.col)[op.row]?.textStamp.actor;
-        return by && by !== me ? [op.meta.id] : [];
+    return round.sheets.flatMap(({ id: sheetId, meta }) => {
+        const sheet = getReplica()?.sheets[sheetId];
+        const columns = new Map<number, ReturnType<typeof liveCells>>();
+        return Object.entries(meta).flatMap(([at, { id }]) => {
+            if (!id || !sheet) return [];
+            const [row, col] = at.split(",").map(Number);
+            if (!columns.has(col)) columns.set(col, liveCells(sheet, col));
+            const by = columns.get(col)![row]?.textStamp.actor;
+            return by && by !== me ? [id] : [];
+        });
     });
 }
 
-/** The cells of the speech somebody has an editor open on, here or at a partner's. */
+/** Every name a cell of the flow has. */
+const namesOn = (round: FlowRound): string[] =>
+    round.sheets.flatMap(({ meta }) => Object.values(meta).flatMap(({ id }) => id ?? []));
+
+/**
+ * The lines of the speech without the ones that are to wait, and without a heading that
+ * would be over nothing else, unless the doc has it.
+ */
+function withoutHeld(
+    lines: SpeechLine[],
+    held: ReadonlySet<string>,
+    here: ReadonlySet<string>,
+): SpeechLine[] {
+    if (held.size === 0) return lines;
+    const cells = cellsOf(lines);
+    const waiting = cells.filter(({ id }) => held.has(id));
+    const rest = cells.filter(({ id }) => !held.has(id));
+    const isOver = ({ role, page, parent }: SpeechLine, cell: SpeechLine) =>
+        role === "hat" ? cell.page === page : cell.parent === parent;
+    return lines.filter((line) => {
+        if (!line.role) return !held.has(line.id);
+        const isForThem = waiting.some((cell) => isOver(line, cell));
+        return !isForThem || here.has(line.id) || rest.some((cell) => isOver(line, cell));
+    });
+}
+
 /** Every cell somebody has open to type in, here or on a partner's computer. */
 function openCells(): OpenCell[] {
     const cells: OpenCell[] = [];

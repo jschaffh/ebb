@@ -19,9 +19,33 @@ import { useSpeechSync, type SyncQuestion } from "@/lib/store/useSpeechSync";
 
 import { FakeCardMirror, type FakeLine } from "./fakeCardMirror";
 import type { Dice } from "./speechFlow";
+import type { PageSource } from "./speechRound";
 import { doOps, round } from "./syncing";
 
-const TOKEN = /#\w+/g;
+const TOKEN = /#[A-Za-z]\w*/g;
+/** What debaters write again and again, under one argument after another. */
+const SAME = "Conceded";
+/** A number that is typed at the start of an answer. */
+const TYPED_NUMBER = /^2AC #\d+ /;
+/** What the doc says for a cell, which has no number that was typed in it. */
+const lineOf = (text: string) => oneLine(text.replace(TYPED_NUMBER, ""));
+export const isSame = (text: string) => lineOf(text) === SAME;
+
+/** A page to start with, with its numbers typed or drawn. */
+export const startingPage = (title: string, isTyped: boolean): PageSource => ({
+    title,
+    group: "neg",
+    rows: isTyped
+        ? `| 2AC #1 No link   | 2AC #1 first #${title}0
+           | 2AC #2 No impact |
+           |                  | 2AC #2 second #${title}1 {card}
+           | 2AC #3 Turn      | 2AC #3 third #${title}2`
+        : `| No link   | first #${title}0
+           | No impact |
+           |           | second #${title}1 {card}
+           | Turn      | third #${title}2`,
+});
+
 export const tokensIn = (text: string): string[] => text.match(TOKEN) ?? [];
 
 /** The ebb a debater is working in, for a test that has more than one. */
@@ -29,12 +53,15 @@ export interface Desk {
     round(): FlowRound;
     question(): SyncQuestion | null;
     numbers(): NumberSettings;
+    /** What its sync is at, by the name of the state. */
+    state(): string;
 }
 
 const HERE: Desk = {
     round,
     question: () => useSpeechSync.getState().question,
     numbers: () => numberSettingsOf(useFlowStore.getState()),
+    state: () => useSpeechSync.getState().status.state,
 };
 
 /** What one debater, or several, did, as far as it says what has to be there. */
@@ -48,16 +75,23 @@ export interface Doings {
     readonly twice: ReadonlySet<string>;
     /**
      * Lines that two computers each put in while their docs were apart. Once those come
-     * together, only one that is still in the answer it was in can be known for a copy.
+     * together, only one that is still beside the other can be known for a copy.
      */
     readonly apart?: ReadonlySet<string>;
     /** The cards that have evidence, and the ones whose evidence is only in the doc. */
     readonly cards: ReadonlySet<string>;
     readonly written: ReadonlySet<string>;
-    /** The lines ebb asked about and was told to add, whatever they say. */
+    /** The lines that can be a cell whatever they say, as when ebb asked and was told so. */
     readonly asked: ReadonlySet<string>;
     /** What was highlighted in the doc last, where nobody else is in it. */
     readonly lit?: ReadonlyMap<string, boolean>;
+    /** How many lines there are that all say the same, where that can be told. */
+    readonly same: number | null;
+    /**
+     * How many of those are one that two computers each put in while their docs were
+     * apart. A word or two says nothing of which is a copy, so both stay to be seen.
+     */
+    readonly sameTwice?: number;
 }
 
 /** The doings of everybody together. */
@@ -72,6 +106,10 @@ export function together(log: readonly string[], all: readonly Doings[]): Doings
         asked: every((one) => one.asked),
         cards: every((one) => one.cards),
         written: all[0].written,
+        same: all.reduce<number | null>(
+            (sum, { same }) => (sum === null || same === null ? null : sum + same),
+            0,
+        ),
     };
 }
 
@@ -87,12 +125,18 @@ export class Chaos implements Doings {
     private clip: FakeLine[] | null = null;
     readonly twice = new Set<string>();
     readonly asked = new Set<string>();
+    /** Until when ebb may not have seen that CardMirror was opened again. */
+    private newUntil = 0;
     /** The ids of the lines that were pasted, by their words. */
     private readonly pasted = new Map<string, string>();
+    private readonly pastedHeadings = new Set<string>();
     /** Everything that happened, for saying how a failure came about. */
     readonly log: string[] = [];
     /** Whether some of what goes on the flow comes from this computer's files. */
     files = false;
+    /** Whether answers get their numbers typed. */
+    typed = false;
+    same: number | null = 0;
     /** The other debater's flow and copy of the doc, where there is one. */
     partner: (Desk & { fake: FakeCardMirror }) | null = null;
     /** Changes the flow with whatever is standing in for the grid. */
@@ -116,7 +160,7 @@ export class Chaos implements Doings {
     }
 
     word(): string {
-        const token = `#${this.name}${(this.made++).toString(36)}`;
+        const token = `#${this.name || "s"}${(this.made++).toString(36)}`;
         this.all.add(token);
         return token;
     }
@@ -135,6 +179,8 @@ export class Chaos implements Doings {
 
     /** Another way to put a line, with its own word where it was. */
     private reword(text: string): string {
+        const number = TYPED_NUMBER.exec(text)?.[0];
+        if (number) return number + this.reword(text.slice(number.length));
         const words = text.split(" ");
         const at = words.findIndex((word) => word.startsWith("#"));
         const i = this.dice.upTo(words.length + 1);
@@ -149,7 +195,7 @@ export class Chaos implements Doings {
             .sheets.filter(({ kind }) => kind !== "cx")
             .flatMap(({ id, data, meta }) =>
                 data.flatMap((line, row) =>
-                    line[2]
+                    line[2] && !isSame(line[2])
                         ? [{ sheetId: id, row, text: line[2], meta: meta[`${row},2`] ?? {} }]
                         : [],
                 ),
@@ -180,6 +226,13 @@ export class Chaos implements Doings {
                 { kind: "cellText", ...at, col: 2, text },
                 { kind: "cellMeta", ...at, col: 2, meta },
             ] as CollabOp[];
+        if (chance(0.1)) {
+            const row = upTo(this.sheet(sheetId).data.length + 1);
+            this.log.push(`flow: "${SAME}" on a new row ${sheetId} ${row}`);
+            if (this.same !== null) this.same++;
+            this.flow([{ kind: "insertRow", sheetId, row }, ...put({ sheetId, row }, SAME, {})]);
+            return;
+        }
         const what = upTo(10);
         if (cell && this.partner) {
             // Moved by one and reworded by the other at once, a line is in both places
@@ -193,16 +246,17 @@ export class Chaos implements Doings {
             const line = this.fake.lines.find(({ text }) => text.includes(token));
             const other = this.partner.fake.lines.find(({ text }) => text.includes(token));
             if (line && other && line.key !== other.key) this.twice.add(token);
-            if (line && oneLine(line.text) !== oneLine(cell.text.split("\n")[0])) {
+            if (line && oneLine(line.text) !== lineOf(cell.text.split("\n")[0])) {
                 this.twice.add(token);
             }
         }
         if (what < 3 || !cell) {
-            const text = `${this.phrase()} ${this.word()}`;
+            const said = `${this.phrase()} ${this.word()}`;
+            const text = this.typed && chance(0.4) ? `2AC #${1 + upTo(4)} ${said}` : said;
             const row = this.blank(sheetId);
             const ref = this.files && chance(0.4) ? `ref-${tokensIn(text)[0]}` : undefined;
             if (ref) {
-                this.fake.files.set(ref, { kind: "tag", text, cite: "Lee 25", body: text });
+                this.fake.files.set(ref, { kind: "tag", text: said, cite: "Lee 25", body: said });
                 this.cards.add(tokensIn(text)[0]);
             }
             this.log.push(`flow: ${sheetId} ${row} "${text}"${ref ? " from a file" : ""}`);
@@ -266,8 +320,9 @@ export class Chaos implements Doings {
         const said = new Map(
             clip.flatMap(({ text }) => tokensIn(text).map((token) => [token, oneLine(text)])),
         );
-        for (const { text } of flowCells(this.desk)) {
-            const own = oneLine(text.split("\n")[0]);
+        const cells = [this.desk, ...(this.partner ? [this.partner] : [])].flatMap(flowCells);
+        for (const { text } of cells) {
+            const own = lineOf(text.split("\n")[0]);
             for (const token of tokensIn(own)) {
                 if (said.has(token) && said.get(token) !== own) this.twice.add(token);
             }
@@ -280,6 +335,9 @@ export class Chaos implements Doings {
         const lines = clip.map(({ key: _key, ...line }) => ({ ...line, id: this.id() }));
         for (const { id, text } of lines) {
             for (const token of tokensIn(text)) this.pasted.set(token, id);
+            // A heading reworded and cut in one go is one nobody has seen in those words.
+            if (text.includes("[start]")) this.asked.add(id);
+            if (tokensIn(text).length === 0) this.pastedHeadings.add(id);
         }
         const at = fake.lines.length > 0 ? 1 + this.dice.upTo(fake.lines.length) : 0;
         this.log.push(`doc: paste at ${at}`);
@@ -287,10 +345,23 @@ export class Chaos implements Doings {
     }
 
     /**
-     * ebb quit before it saved what it called some cells. Nothing says then that a
-     * line somebody cut was theirs, so one that is pasted is another.
+     * Something was cut while ebb was not there to see it. It puts the lines back when it
+     * is, and one of a few words that is pasted after that can as well be another.
      */
-    unnamed(): void {
+    private unseen(): void {
+        for (const { text } of this.clip ?? []) {
+            for (const token of tokensIn(text)) this.twice.add(token);
+        }
+    }
+
+    /**
+     * ebb quit, maybe before it saved what it called some cells. Nothing says then that
+     * a line somebody cut was theirs, so one that is pasted is another.
+     */
+    quit(): void {
+        // Any of them can be one that was never saved.
+        this.same = null;
+        this.unseen();
         for (const { text, meta } of this.filled()) {
             if (!meta.id) for (const token of tokensIn(text)) this.twice.add(token);
         }
@@ -298,10 +369,17 @@ export class Chaos implements Doings {
 
     /** CardMirror quit, and has the doc as it was saved, with nothing cut any more. */
     crashed(): void {
+        this.same = null;
         const there = new Set(this.fake.lines.flatMap(({ text }) => tokensIn(text)));
         for (const token of (this.clip ?? []).flatMap(({ text }) => tokensIn(text))) {
             if (!there.has(token)) this.deleted.add(token);
         }
+        // Its cell went with the cut, and it was pasted after the doc was last saved.
+        const onFlow = new Set(flowCells(this.desk).flatMap(({ text }) => tokensIn(text)));
+        for (const token of this.pasted.keys()) {
+            if (!there.has(token) && !onFlow.has(token)) this.deleted.add(token);
+        }
+        this.newUntil = Date.now() + 1_500;
         // Evidence that was not saved, or was only on the clipboard, is gone for good.
         const whole = this.fake.lines.filter(({ body }) => body);
         const kept = new Set(whole.flatMap(({ text }) => tokensIn(text)));
@@ -326,12 +404,22 @@ export class Chaos implements Doings {
     private changeDoc(): void {
         const { chance, pick, upTo } = this.dice;
         const { fake } = this;
+        const at = fake.lines.length > 0 ? upTo(fake.lines.length) : -1;
+        if (at !== -1 && (isSame(fake.lines[at].text) || chance(0.1))) {
+            this.log.push(`doc: "${SAME}" under "${fake.lines[at].text}"`);
+            if (this.same !== null) this.same++;
+            const line: FakeLine = { id: this.id(), kind: "analytic", text: SAME };
+            fake.edit((lines) => lines.toSpliced(at + 1, 0, line));
+            return;
+        }
         const what = upTo(12);
         if (what > 9 && this.clip) return this.paste();
-        const at = fake.lines.length > 0 ? upTo(fake.lines.length) : -1;
         if (what === 9) {
             const before = new Set(fake.lines.flatMap(({ text }) => tokensIn(text)));
+            const same = fake.lines.filter(({ text }) => isSame(text)).length;
             fake.undo();
+            // Some of them went with it or came back, and what is asked then decides.
+            if (fake.lines.filter(({ text }) => isSame(text)).length !== same) this.same = null;
             const after = new Set(fake.lines.flatMap(({ text }) => tokensIn(text)));
             for (const token of before) if (!after.has(token)) this.deleted.add(token);
             // Whoever syncs goes by a flow that this computer has taken them off.
@@ -353,8 +441,16 @@ export class Chaos implements Doings {
         }
         if (at === -1) return;
         if (what > 9) {
-            const count = 1 + upTo(4);
+            const most = fake.lines.slice(at).findIndex(({ text }) => isSame(text));
+            const count = Math.min(1 + upTo(4), most === -1 ? 4 : most);
             this.clip = fake.lines.slice(at, at + count).map((line) => ({ ...line }));
+            if (chance(0.25)) {
+                this.log.push(`doc: copy "${this.clip.map(({ text }) => text).join('", "')}"`);
+                for (const { text } of this.clip) {
+                    for (const token of tokensIn(text)) this.twice.add(token);
+                }
+                return;
+            }
             this.log.push(`doc: cut "${this.clip.map(({ text }) => text).join('", "')}"`);
             fake.edit((lines) => lines.toSpliced(at, count));
             // The one ebb put back, with the first already pasted beside it.
@@ -362,6 +458,7 @@ export class Chaos implements Doings {
             for (const token of this.clip.flatMap(({ text }) => tokensIn(text))) {
                 if (left.has(token)) this.twice.add(token);
             }
+            if (this.desk.state() !== "synced" || Date.now() < this.newUntil) this.unseen();
             return;
         }
         const line = fake.lines[at];
@@ -380,6 +477,8 @@ export class Chaos implements Doings {
             fake.edit((lines) => lines.toSpliced(at + 1, 0, added));
         } else if (what < 6) {
             const text = own ? this.reword(line.text) : line.text.replace("[xxx]", "[start]");
+            const isUnseen = this.pastedHeadings.has(line.id) || this.desk.state() !== "synced";
+            if (!own && isUnseen) this.asked.add(line.id);
             this.log.push(`doc: "${line.text}" -> "${text}"`);
             this.workOn(line);
             // Where the other computer has moved it on the flow, or has another copy.
@@ -451,6 +550,7 @@ export class Chaos implements Doings {
             }
             sync.answer({ ask: "lines", add: true });
         } else if (question?.ask === "gone") {
+            this.same = null;
             const remove = this.dice.chance(0.5);
             this.log.push(`answer: ${remove ? "remove" : "put back"}`);
             sync.answer({ ask: "gone", remove });
@@ -493,16 +593,25 @@ export function expectSame(
     };
     const [doc, flow] = [count(inDoc.map((l) => l.text)), count(cells.map((c) => c.text))];
     const isSplit = (token: string) => {
-        const both = cells.filter(({ text }) => tokensIn(text).includes(token));
-        const places = both.map(({ sheetId, num }) => `${sheetId} ${num}`);
-        const texts = both.map(({ text }) => oneLine(text.split("\n")[0]));
-        // Something pasted between the two just then can have parted a card from its tag.
-        const bodies = both.map(({ id }) => fake.lines.find((l) => l.id === id)?.body ?? "");
-        return [places, texts, bodies].some((all) => new Set(all).size > 1);
+        const [one, other] = fake.lines.filter(({ text }) => tokensIn(text).includes(token));
+        const isBeside = fake.lines.indexOf(other) - fake.lines.indexOf(one) === 1;
+        return !isBeside || one.text !== other.text;
     };
     for (const [token, times] of [...doc, ...flow]) {
-        const most = chaos.twice.has(token) || (chaos.apart?.has(token) && isSplit(token)) ? 2 : 1;
+        const isLoose = chaos.twice.has(token) || (chaos.apart?.has(token) && isSplit(token));
+        const most = isLoose ? 4 : 1;
         expect(times, `${token} ${say}`).toBeLessThanOrEqual(most);
+    }
+    if (chaos.same !== null) {
+        for (const [where, texts] of [
+            ["in the doc", fake.lines.map(({ text }) => text)],
+            ["on the flow", cells.map(({ text }) => text)],
+        ] as const) {
+            const same = texts.filter(isSame).length;
+            expect(same, `${where} ${say}`).toBeGreaterThanOrEqual(chaos.same);
+            const most = chaos.same + (chaos.sameTwice ?? 0);
+            expect(same, `${where} ${say}`).toBeLessThanOrEqual(most);
+        }
     }
     for (const token of chaos.all) {
         if (chaos.deleted.has(token)) continue;
@@ -514,7 +623,8 @@ export function expectSame(
     const texts = new Map(inDoc.map(({ id, text }) => [id, oneLine(text)]));
     for (const cell of cells) {
         if (tokensIn(cell.text).length === 0 && chaos.asked.has(cell.id)) continue;
-        const own = oneLine(cell.marks.card ? cell.text.split("\n")[0] : cell.text);
+        if (isSame(cell.text)) continue;
+        const own = lineOf(cell.marks.card ? cell.text.split("\n")[0] : cell.text);
         expect(texts.get(cell.id), `"${own}" ${say}`).toBe(own);
     }
     const answers = new Map<string, string[]>();

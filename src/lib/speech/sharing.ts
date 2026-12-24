@@ -41,7 +41,7 @@ interface Peer extends Partner {
     since: number | null;
     word: SyncWord | null;
     /** Where they came in the order of who asked, by the doc they asked about. */
-    asked: { doc: string; turn: number } | null;
+    asked: { doc: string; turn: number; at: number } | null;
     told: string;
 }
 
@@ -58,6 +58,8 @@ export interface SharedLink {
  * sync, since one that can answers as soon as it hears.
  */
 const OLD_MS = 10_000;
+/** The most lines to ask the others about at once. */
+const MOST_MISSING = 500;
 
 export class Sharing {
     private link: SharedLink | null = null;
@@ -72,6 +74,9 @@ export class Sharing {
     /** The flow, and whether it is known to be shared with nobody connected. */
     private roundId: string | null = null;
     private shared = () => false;
+    /** When a partner was last connected, and when one last went. */
+    metAt = 0;
+    leftAt = 0;
 
     // --- The flow ------------------------------------------------------------------
 
@@ -88,6 +93,7 @@ export class Sharing {
     }
 
     disconnected(): void {
+        if (this.peers.size > 0) this.leftAt = Date.now();
         this.link = null;
         this.peers.clear();
         this.picks.clear();
@@ -97,7 +103,11 @@ export class Sharing {
     /** Everyone this computer is connected to now. */
     partners(now: readonly Partner[]): void {
         const here = new Set(now.map(({ id }) => id));
-        for (const id of this.peers.keys()) if (!here.has(id)) this.peers.delete(id);
+        for (const id of this.peers.keys()) {
+            if (here.has(id)) continue;
+            this.peers.delete(id);
+            this.leftAt = Date.now();
+        }
         for (const partner of now) {
             const known = this.peers.get(partner.id);
             if (known) Object.assign(known, partner);
@@ -116,6 +126,7 @@ export class Sharing {
 
     /** A connection to somebody was made anew, so nothing said before it counts. */
     met(id: string): void {
+        this.metAt = Date.now();
         const peer = this.peers.get(id);
         if (!peer) return;
         Object.assign(peer, { since: null, word: null, asked: null, told: "" });
@@ -128,7 +139,7 @@ export class Sharing {
         peer.word = word;
         if (!word.doc) peer.asked = null;
         else if (peer.asked?.doc !== word.doc) {
-            peer.asked = { doc: word.doc, turn: ++this.turns };
+            peer.asked = { doc: word.doc, turn: ++this.turns, at: Date.now() };
         }
         this.changed();
     }
@@ -141,6 +152,17 @@ export class Sharing {
         return Boolean(roundId && (this.link || this.shared() || isGuest(roundId)));
     }
 
+    /** Whether no partner is connected, on a flow that has some. */
+    isAlone(): boolean {
+        return this.isFlowShared() && this.peers.size === 0;
+    }
+
+    /** Since when a partner has had a doc to put lines in, or 0 for one that has none. */
+    hereSince(id: string): number {
+        const asked = this.peers.get(id)?.asked;
+        return asked ? Math.max(asked.at, this.metAt) : 0;
+    }
+
     /** Says which shared doc this computer could sync, or none, and what is decided about it. */
     ask(doc: string | null, decided?: Decided): void {
         this.doc = doc;
@@ -148,6 +170,27 @@ export class Sharing {
         if (!doc) this.mine = null;
         else if (this.mine?.doc !== doc) this.mine = { doc, turn: ++this.turns };
         this.changed();
+    }
+
+    private missing: readonly string[] = [];
+    private holds: (id: string) => boolean = () => true;
+
+    /** Has the others say which of these lines are in their copy of the doc. */
+    askAfter(ids: readonly string[]): void {
+        if (ids.join() === this.missing.join()) return;
+        this.missing = ids.slice(0, MOST_MISSING);
+        this.changed();
+    }
+
+    /** Takes how to tell whether a line is in this computer's copy, or about to be. */
+    answerWith(holds: (id: string) => boolean): void {
+        this.holds = holds;
+    }
+
+    /** Whether no copy of the doc that can be asked about has a line. */
+    isNowhere(id: string): boolean {
+        const others = [...this.peers.values()].filter(({ word }) => word?.doc === this.doc);
+        return others.length > 0 && others.every(({ word }) => word!.lacks?.includes(id));
     }
 
     /** Has this computer be the one that picks from now on, for when the one that did is gone. */
@@ -234,7 +277,13 @@ export class Sharing {
             doc: this.doc,
             ...(turn?.is === "mine" && this.decided && { decided: this.decided }),
             ...(picked && { picked }),
+            ...(this.doc && this.missing.length > 0 && { missing: [...this.missing] }),
+            ...(this.doc && word?.doc === this.doc && word.missing && { lacks: this.lacks(word) }),
         };
+    }
+
+    private lacks({ missing = [] }: SyncWord): string[] {
+        return missing.filter((id) => !this.holds(id));
     }
 
     private changed(): void {

@@ -13,7 +13,7 @@ import type { CollabOp } from "@/lib/collab/ops";
 import { sortedSheets, type CellMeta, type FlowRound } from "@/lib/model/flow";
 
 import { kindOf, labelled, oneLine, textInDoc } from "./cellLine";
-import { headingKey, madeFor, newCellId, numberIn, uuidFrom } from "./lineIds";
+import { headingKey, isUuid, madeFor, newCellId, numberIn, uuidFrom } from "./lineIds";
 import type { DocLine } from "./readDoc";
 import { cellsOn, type CellLine, type SpeechLine, type SpeechSettings } from "./speechLines";
 import { columnOf } from "./speechNumbers";
@@ -26,6 +26,10 @@ interface Unclaimed {
     kind: string;
     text: string;
     page: string | null;
+    /** The number of the answer it is under in the doc, where that says one. */
+    num?: string;
+    /** Whether it is under a hat that is no page of the flow. */
+    isApart?: boolean;
 }
 
 /** The sheets a speech has a column on, in the order they are listed. */
@@ -200,13 +204,34 @@ export interface Naming {
     vanished?: Readonly<Record<string, Vanished>>;
 }
 
-const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+/**
+ * The number of the answer each line of the doc is under, and whether the hat over it
+ * is one that ebb does not know.
+ */
+function answersIn(
+    doc: readonly DocLine[],
+    known: ReadonlySet<string>,
+): Map<string, Pick<Unclaimed, "num" | "isApart">> {
+    let num: string | undefined;
+    let isApart = false;
+    return new Map(
+        doc.map(({ id, kind, text }) => {
+            if (kind === "hat" || kind === "pocket") {
+                num = undefined;
+                isApart = !known.has(id);
+            } else if (kind !== "tag") num = numberIn(oneLine(text))?.[1] ?? num;
+            return [id, { isApart, ...(num && { num }) }] as const;
+        }),
+    );
+}
 
 /** How many words it takes for two lines that say the same to be one. */
 const ONE_LINE_WORDS = 3;
 
+const isLong = (text: string) => oneLine(text).split(" ").length >= ONE_LINE_WORDS;
+
 /** What a cell's line says. */
-const sayingOf = ({ label, text, marks, head }: CellLine) =>
+export const sayingOf = ({ label, text, marks, head }: CellLine) =>
     labelled(label, textInDoc(text, marks, head));
 
 /** How many names one place on the flow is given before they stop being worked out. */
@@ -226,14 +251,13 @@ export function nameCells(naming: Naming): CollabOp[] {
     const inDoc = new Map(doc.map((line) => [line.id, line]));
     const known = new Set(agreed.map(({ id }) => id));
     const elsewhere = ({ id, text }: DocLine) =>
-        madeFor(id) === "cell" &&
-        !past.has(id) &&
-        oneLine(text).split(" ").length >= ONE_LINE_WORDS;
+        madeFor(id) === "cell" && !past.has(id) && isLong(text);
     const names = settings.names ?? new Map<string, string>();
     const pages = pagesIn(round, speechId, names, doc);
     const own = new Set([...names.values(), ...hatsOf(round, speechId, names).keys()]);
     const kept = naming.kept ?? [];
     for (const { id } of kept) known.add(id);
+    const under = answersIn(doc, own);
     const free: Unclaimed[] = [
         ...[...agreed, ...kept]
             .filter(({ id, role }) => !role && !onFlow.has(id))
@@ -248,6 +272,7 @@ export function nameCells(naming: Naming): CollabOp[] {
                 kind,
                 text: oneLine(text),
                 page: pages.get(id) ?? null,
+                ...under.get(id),
             })),
     ].filter(({ text }) => text !== "");
     // A line that is still in the doc is worth more than one that is in neither.
@@ -267,7 +292,7 @@ export function nameCells(naming: Naming): CollabOp[] {
             // A cell named by an answer to it can still be a line the doc has.
             // CardMirror gives some lines an id it would not take from anybody else, so
             // one that is not in the doc now could never be put in it under that.
-            const usable = id && (inDoc.has(id) || UUID.test(id));
+            const usable = id && (inDoc.has(id) || isUuid(id));
             const settledName =
                 usable && (!first || inDoc.has(id) || known.has(id) || pointedAt.has(id));
             if (settledName && !seen.has(id) && !swapped(cell)) seen.add(id);
@@ -279,8 +304,16 @@ export function nameCells(naming: Naming): CollabOp[] {
     const claim = (cell: CellLine): string | null => {
         const text = sayingOf(cell);
         const kind = kindOf(cell.marks);
+        // Debaters write the same few words under one argument after another. A line that
+        // came to be in the doc by itself is only the cell's where it can hardly be
+        // another, since taking two for one loses one of them.
+        const isIt = ({ id, num, isApart }: Unclaimed) => {
+            if (wasOurs(id)) return true;
+            if (!isLong(text) && (met || isApart)) return false;
+            return !num || !cell.num || num === cell.num || (isLong(text) && !met);
+        };
         const fits = (line: Unclaimed) =>
-            line.text === text && (line.page === null || line.page === cell.sheetId);
+            line.text === text && (line.page === null || line.page === cell.sheetId) && isIt(line);
         const at = [
             free.findIndex((line) => fits(line) && line.kind === kind),
             free.findIndex(fits),
@@ -288,10 +321,9 @@ export function nameCells(naming: Naming): CollabOp[] {
             // before hearing of the name.
             free.findIndex(
                 (line) =>
-                    (naming.apart || known.has(line.id)) &&
                     line.id === derive(cell, 0) &&
                     line.kind === kind &&
-                    reworks(text, line.text),
+                    (naming.apart || (known.has(line.id) && reworks(text, line.text))),
             ),
             // Moved to another page and unnamed on the way.
             free.findIndex((line) => line.text === text && line.kind === kind && wasOurs(line.id)),
@@ -309,7 +341,7 @@ export function nameCells(naming: Naming): CollabOp[] {
     const named = unnamed.flatMap((cell) => {
         const claimed = claim(cell);
         const current = cell.marks.id;
-        const usable = current && (inDoc.has(current) || UUID.test(current));
+        const usable = current && (inDoc.has(current) || isUuid(current));
         if (!claimed && usable && !seen.has(current) && !swapped(cell)) {
             seen.add(current);
             return [];
@@ -322,12 +354,11 @@ export function nameCells(naming: Naming): CollabOp[] {
             if ([onFlow, known, past, seen].some((s) => s.has(id))) return false;
             const said = sayingOf(cell);
             const isIt = (line: string) =>
-                line === said ||
-                Boolean(naming.apart && !cell.marks.source?.ref && reworks(said, line));
+                line === said || Boolean(naming.apart && !cell.marks.source?.ref);
             const line = inDoc.get(id);
             if (line) return isIt(oneLine(line.text));
             const was = vanished[id];
-            return was !== undefined && [was.line.text, was.or ?? ""].some(isIt);
+            return was !== undefined && [was.line.text, ...(was.or ?? [])].some(isIt);
         };
         let id = claimed ?? derive(cell, 0);
         // The next one is worked out as well, so another computer comes to the same.

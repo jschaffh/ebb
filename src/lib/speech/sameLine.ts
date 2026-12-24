@@ -3,58 +3,55 @@
  *
  * It does when a line is pasted, though it was only cut from somewhere else. And
  * it does when two computers each put a line in and their docs come together,
- * where all but one of the copies get an id of their own. In both, what the line
- * says is what is left to know it by.
+ * where all but one of the copies get an id of their own.
+ *
+ * Debaters say the same few words in many answers, so words alone never have a line
+ * taken out of the doc. That takes a line with all that is under it being the same,
+ * or a whole run of them put in twice in one place.
  */
 
 import { oneLine } from "./cellLine";
-import { madeFor, numberIn } from "./lineIds";
+import { numberIn } from "./lineIds";
 import type { DocLine } from "./readDoc";
 import type { SpeechLine } from "./speechLines";
 import type { Vanished } from "./syncMemory";
-import { reworks } from "./wording";
 
 const saying = (kind: string, text: string, cite = "") =>
     JSON.stringify([kind === "pocket" ? "hat" : kind, oneLine(text), oneLine(cite)]);
 
-const sayingOf = ({ kind, text, cite }: DocLine) => saying(kind, text, cite);
+/** How many words it takes for a line somebody wrote twice to be unlikely. */
+const LONG = 3;
+const isLong = (text: string) => oneLine(text).split(" ").length >= LONG;
 
-/** The new id of each vanished line that is there again under another, the likeliest first. */
+/**
+ * The new id of each vanished line that is there again under another, the likeliest
+ * first. `here` says which of them ebb has put back in the doc. One of those comes
+ * out for it, so there it has to be the very same line.
+ */
 export function pastedAs(
     unknown: readonly DocLine[],
     vanished: readonly Vanished[],
+    here: ReadonlySet<string> = new Set(),
 ): Map<string, string> {
     const free = [...vanished];
     const found = new Map<string, string>();
-    const match = (fits: (gone: Vanished) => boolean, line: DocLine): boolean => {
-        const at = free.findIndex(fits);
-        if (at === -1) return false;
+    for (const line of unknown) {
+        const said = saying(line.kind, line.text, line.cite);
+        const isIt = ({ line: was, or = [], cite = line.cite, stamp, unsure }: Vanished) => {
+            const isSame = [was.text, ...or].some(
+                (words) => saying(was.kind, words, cite) === said,
+            );
+            if (!isSame) return false;
+            const isIts = stamp === line.stamp;
+            const hasCard = Boolean(line.cite);
+            // A card is known by its cite and its tag, whatever is highlighted in it.
+            if (here.has(was.id)) return unsure ? hasCard && isIts : isIts || hasCard;
+            return !unsure || was.role !== undefined || hasCard || isLong(line.text);
+        };
+        const at = free.findIndex(isIt);
+        if (at === -1) continue;
         found.set(free[at].line.id, line.id);
         free.splice(at, 1);
-        return true;
-    };
-    const rest = unknown.filter((line) => {
-        const said = sayingOf(line);
-        const cited = line.cite;
-        return !match(
-            ({ line: { kind, text }, or = text, cite = cited }) =>
-                [text, or].some((words) => saying(kind, words, cite) === said),
-            line,
-        );
-    });
-    // A heading can have been reworded right before, and is one of ebb's all the same.
-    for (const line of rest) {
-        const said = oneLine(line.text);
-        const opening = numberIn(said)?.[0];
-        if (opening === undefined) continue;
-        match(
-            ({ line: v }) =>
-                v.role !== undefined &&
-                v.kind === line.kind &&
-                numberIn(v.text)?.[0] === opening &&
-                reworks(said, v.text),
-            line,
-        );
     }
     return found;
 }
@@ -82,95 +79,59 @@ export function headingCopies(
             role ? [text, made, ...parts(made)].map((words) => saying(kind, words)) : [],
         ),
     );
-    /** As when a heading had a word of it changed and was copied right after. */
-    const isNearly = (one: string, other: string) => {
-        const [a, b] = [one.split(" "), other.split(" ")];
-        return a.length === b.length && a.filter((word, i) => word !== b[i]).length <= 1;
-    };
-    const isReworded = ({ kind, text, cite }: DocLine) => {
-        const said = oneLine(text);
-        const opening = numberIn(said)?.[0];
-        return (
-            opening !== undefined &&
-            !cite &&
-            known.some(
-                ({ role, kind: its, made }) =>
-                    role && its === kind && made?.startsWith(`${opening} `) && isNearly(said, made),
-            )
-        );
-    };
-    return unknown.filter(
-        (line) =>
-            [line.text, ...parts(oneLine(line.text))].some((words) =>
-                headings.has(saying(line.kind, words, line.cite)),
-            ) || isReworded(line),
+    return unknown.filter(({ kind, text, cite }) =>
+        [text, ...parts(oneLine(text))].some((words) => headings.has(saying(kind, words, cite))),
     );
 }
 
-/** A line that is in the doc twice, by the copy that has an id ebb knows and the other. */
+/** A line of the doc and another that is the same one, put in by another computer. */
 export interface Twin {
-    known: DocLine;
+    mine: DocLine;
     other: DocLine;
 }
 
-/** How many words it takes for a line somebody wrote twice to be unlikely. */
-const LONG = 3;
-
-export interface TwinsOf {
-    doc: readonly DocLine[];
-    unknown: readonly DocLine[];
-    known: ReadonlyMap<string, SpeechLine>;
-    /** The lines this computer is known to have put in. */
-    put: ReadonlySet<string>;
-    /** What else a line has said, since each computer can have put in what it had. */
-    said(id: string): readonly string[];
-    /** The cite a line has on the flow. */
-    citeOf(id: string): string;
-    /** The lines already seen to be a copy, by their ids, and what of. */
-    copyOf: ReadonlyMap<string, string>;
-}
-
 /**
- * The lines that are in one answer of the doc twice, where one could have been put
- * in by ebb. Two docs that were apart can have an answer in two places, so a card is
- * known anywhere, by its cite or by coming from a file, when what ebb has there is
- * only its tag. One in other words is another line, however alike: a second one can
- * be seen, and one that is kept off the flow cannot.
+ * The lines that are there twice because two computers each put them in, while neither
+ * could tell the other. Each did it in the same place, so the one's stand right under
+ * the other's, line for line. `isMine` names the ones that this computer put in then.
  */
-export function twinsIn(of: TwinsOf): Twin[] {
-    const { doc, unknown, known, put, said, citeOf, copyOf } = of;
+export function putInTwice(
+    doc: readonly DocLine[],
+    isMine: (id: string) => boolean,
+    isNew: (line: DocLine) => boolean,
+): Twin[] {
+    const whose = doc.map((line) => (isMine(line.id) ? "mine" : isNew(line) ? "new" : null));
     const isSame = (one: DocLine, other: DocLine) =>
-        [one.text, ...said(one.id)].some(
-            (text) => saying(one.kind, text) === saying(other.kind, other.text),
-        );
-    const news = new Set(unknown.map(({ id }) => id));
-    const cells: { line: DocLine; answer: string; isLikely: boolean }[] = [];
-    const others: { line: DocLine; answer: string }[] = [];
-    let answer = "";
-    for (const line of doc) {
-        const was = known.get(line.id);
-        if (was) {
-            answer = was.parent;
-            const isLikely =
-                madeFor(line.id) !== null ||
-                was.ref !== undefined ||
-                put.has(line.id) ||
-                oneLine(line.text).split(" ").length >= LONG;
-            if (!was.role) cells.push({ line, answer, isLikely });
-        } else if (news.has(line.id)) others.push({ line, answer });
+        saying(one.kind, one.text) === saying(other.kind, other.text) &&
+        // One of them can have the card where the other only has its tag.
+        (one.stamp === other.stamp || Boolean(one.cite) !== Boolean(other.cite));
+    const twins: Twin[] = [];
+    for (let at = 0; at < doc.length; at++) {
+        const side = whose[at];
+        if (side === null) continue;
+        let most = 1;
+        while (at + most < doc.length && whose[at + most] === side) most++;
+        for (let count = most; count > 0; count--) {
+            const over = doc.slice(at, at + count);
+            const under = doc.slice(at + count, at + 2 * count);
+            const isTwice =
+                under.length === count &&
+                under.every((line, i) => {
+                    const other = whose[at + count + i];
+                    return other !== null && other !== side && isSame(over[i], line);
+                });
+            const isSure = count > 1 || isLong(over[0].text) || over[0].cite || under[0]?.cite;
+            if (!isTwice || !isSure) continue;
+            over.forEach((line, i) => {
+                twins.push(
+                    side === "mine"
+                        ? { mine: line, other: under[i] }
+                        : { mine: under[i], other: line },
+                );
+            });
+            at += 2 * count - 1;
+            break;
+        }
     }
-    return others.flatMap(({ line, answer: at }): Twin[] => {
-        const isItsCard = ({ line: one }: (typeof cells)[number]) => {
-            if (!line.cite || one.cite || !isSame(one, line)) return false;
-            const cite = citeOf(one.id);
-            return cite ? cite === oneLine(line.cite) : known.get(one.id)?.ref !== undefined;
-        };
-        const i = [
-            cells.findIndex(({ line: { id } }) => id === copyOf.get(line.id)),
-            cells.findIndex((one) => one.isLikely && one.answer === at && isSame(one.line, line)),
-            cells.findIndex(isItsCard),
-        ].find((found) => found !== -1);
-        if (i === undefined) return [];
-        return [{ known: cells.splice(i, 1)[0].line, other: line }];
-    });
+    return twins;
 }

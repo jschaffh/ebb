@@ -53,6 +53,10 @@ export interface SyncWord {
     decided?: Decided;
     /** From the host, about the doc the computer it is told to named. */
     picked?: Picked;
+    /** Lines another computer named that this one's copy of the doc has not had. */
+    missing?: string[];
+    /** The ones the computer it is told to is missing, that this one's copy has not either. */
+    lacks?: string[];
 }
 
 /** More lines than a speech could have, and few enough to read at once. */
@@ -140,6 +144,12 @@ export function syncWordFrom(value: unknown): SyncWord | null {
             if (!decided) return null;
             word.picked.decided = decided;
         }
+    }
+    for (const key of ["missing", "lacks"] as const) {
+        const ids = value[key];
+        if (ids === undefined) continue;
+        if (!isList(ids)) return null;
+        word[key] = ids;
     }
     return word;
 }

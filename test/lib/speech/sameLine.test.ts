@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { cellId, headingKey, uuidFrom } from "@/lib/speech/lineIds";
 import type { DocLine } from "@/lib/speech/readDoc";
-import { headingCopies, pastedAs, twinsIn, type TwinsOf } from "@/lib/speech/sameLine";
+import { headingCopies, pastedAs, putInTwice } from "@/lib/speech/sameLine";
 import type { SpeechLine } from "@/lib/speech/speechLines";
 
 let made = 0;
@@ -54,17 +54,28 @@ describe("a line that was cut and pasted", () => {
     it("can say what the flow does, where ebb was cut off and does not know", () => {
         const [was] = gone;
         const pasted = doc("No link at all");
-        expect(pastedAs([pasted], [{ ...was, or: "No link at all" }]).get("one")).toBe(pasted.id);
+        expect(pastedAs([pasted], [{ ...was, or: ["No link at all"] }]).get("one")).toBe(pasted.id);
     });
 
     it("is one line for each that went", () => {
         expect(pastedAs([doc("No link"), doc("No link")], gone).size).toBe(1);
     });
 
-    it("is a heading of ebb's though it was reworded, by the number it opens with", () => {
-        const was = [{ line: number("2AC 1 [xxx] No link"), at: 0 }];
-        expect(pastedAs([doc("2AC 1 [start] No link")], was).size).toBe(1);
-        expect(pastedAs([doc("2AC 2 [xxx] No link")], was).size).toBe(0);
+    it("is not known by a word or two where it may never have been cut", () => {
+        const [was] = gone;
+        expect(pastedAs([doc("No link")], [{ ...was, unsure: true }]).size).toBe(0);
+        const long = { ...was, line: line("one", "Severance is illegitimate"), unsure: true };
+        expect(pastedAs([doc("Severance is illegitimate")], [long]).size).toBe(1);
+    });
+
+    it("has to be the very same line to come in for one that ebb put back", () => {
+        const [was, card] = gone;
+        const here = new Set(["one", "two"]);
+        expect(pastedAs([doc("No link")], [was], here).size).toBe(0);
+        expect(pastedAs([doc("No link")], [{ ...was, stamp: "No link" }], here).size).toBe(1);
+        const pasted = doc("Arms sales", { kind: "tag", cite: "Smith 24", stamp: "highlighted" });
+        expect(pastedAs([pasted], [card], here).size).toBe(1);
+        expect(pastedAs([pasted], [{ ...card, unsure: true }], here).size).toBe(0);
     });
 });
 
@@ -89,14 +100,9 @@ describe("a copy of a heading of ebb's", () => {
         expect(isCopy("2AC 3 Turn", "analytic", "")).toBe(false);
     });
 
-    it("can have had a word changed", () => {
-        expect(isCopy("2AC 1 [start] No link")).toBe(true);
-        expect(isCopy("2AC 1 [start] No impact")).toBe(false);
-        expect(isCopy("2AC 2 [start] No link")).toBe(false);
-    });
-
     it("is nothing a debater wrote", () => {
         expect(isCopy("2AC 1 no link is wrong")).toBe(false);
+        expect(isCopy("2AC 1 dropped No link")).toBe(false);
         expect(isCopy("2AC 3 is wrong about this")).toBe(false);
         expect(isCopy("1AR 3 [xxx] Turn")).toBe(false);
         expect(isCopy("Signal, not intent")).toBe(false);
@@ -105,61 +111,47 @@ describe("a copy of a heading of ebb's", () => {
 });
 
 describe("one line put in by two computers", () => {
-    const heading = number("2AC 1 [xxx] No link");
-    const over = doc(heading.text, { id: heading.id });
-    const twins = (lines: DocLine[], known: SpeechLine[], more: Partial<TwinsOf> = {}) => {
-        const ids = new Set(known.map(({ id }) => id));
-        return twinsIn({
-            doc: lines,
-            unknown: lines.filter(({ id }) => !ids.has(id)),
-            known: new Map(known.map((one) => [one.id, one])),
-            put: new Set(),
-            said: () => [],
-            citeOf: () => "",
-            copyOf: new Map(),
-            ...more,
-        }).map(({ known: one, other }) => [one.id, other.id]);
-    };
-    const id = cellId("DA|0");
+    const twins = (lines: DocLine[], mine: string[]) =>
+        putInTwice(
+            lines,
+            (id) => mine.includes(id),
+            ({ id }) => id.startsWith("new-"),
+        ).map(({ mine: one, other }) => [one.id, other.id]);
+    const own = (text: string, id: string, rest: Partial<DocLine> = {}) =>
+        doc(text, { id, ...rest });
 
-    it("is there twice in one answer", () => {
-        const [mine, copy] = [doc("Turn", { id }), doc("Turn")];
-        const known = [heading, line(id, "Turn")];
-        expect(twins([over, mine, copy], known)).toEqual([[id, copy.id]]);
-        // One that somebody wrote can well say the same as another of a word or two.
-        const [byHand, other] = [doc("Turn", { id: "hand" }), doc("Turn")];
-        expect(twins([over, byHand, other], [heading, line("hand", "Turn")])).toEqual([]);
+    it("stands right under the other", () => {
+        const copy = doc("Severance is illegitimate");
+        const lines = [doc("Signal", { id: "known" }), own(copy.text, "a"), copy];
+        expect(twins(lines, ["a"])).toEqual([["a", copy.id]]);
+        expect(twins([copy, own(copy.text, "a")], ["a"])).toEqual([["a", copy.id]]);
     });
 
-    it("is not one that is in another answer", () => {
-        const second = number("2AC 2 [xxx] Turn", uuidFrom(headingKey("num", "second")));
-        const known = [heading, line(id, "Turn"), { ...second, parent: "second" }];
-        const lines = [over, doc("Turn", { id }), doc(second.text, { id: second.id }), doc("Turn")];
-        expect(twins(lines, known)).toEqual([]);
+    it("is one of a whole run that is there twice, whatever each says", () => {
+        const texts = ["AT: 2AC 2---2NC", "2AC 2 [xxx] Turn", "Conceded", "Turn"];
+        const copies = texts.map((text) => doc(text));
+        const lines = [...texts.map((text, i) => own(text, `a${i}`)), ...copies];
+        expect(twins(lines, ["a0", "a1", "a2", "a3"])).toEqual(
+            copies.map(({ id }, i) => [`a${i}`, id]),
+        );
     });
 
-    it("can say what the line did before it was reworded", () => {
-        const [mine, copy] = [doc("Turn, reworded", { id }), doc("Turn")];
-        const said = () => ["Turn"];
-        const known = [heading, line(id, "Turn, reworded")];
-        expect(twins([over, mine, copy], known, { said })).toEqual([[id, copy.id]]);
+    it("is not a word or two that somebody wrote again", () => {
+        expect(twins([own("Conceded", "a"), doc("Conceded")], ["a"])).toEqual([]);
     });
 
-    it("is known anywhere by its cite, when only its tag is where ebb has it", () => {
+    it("is not one that is anywhere else, or that this computer did not put in", () => {
+        const text = "Severance is illegitimate";
+        const between = doc("Signal", { id: "known" });
+        expect(twins([own(text, "a"), between, doc(text)], ["a"])).toEqual([]);
+        expect(twins([own(text, "a"), doc(text)], [])).toEqual([]);
+    });
+
+    it("can be the card where the other has its tag, but not another with more under it", () => {
         const tag = { kind: "tag" } as const;
-        const mine = doc("Arms sales", { id, ...tag });
-        const card = doc("Arms sales", { cite: "Smith 24", ...tag });
-        const lines = [card, over, mine];
-        const known = [heading, line(id, "Arms sales", tag)];
-        expect(twins(lines, known, { citeOf: () => "Smith 24" })).toEqual([[id, card.id]]);
-        expect(twins(lines, known, { citeOf: () => "Jones 25" })).toEqual([]);
-    });
-
-    it("is not one in other words, however alike", () => {
-        const tag = { kind: "tag" } as const;
-        const mine = doc("Arms sales", { id, ...tag });
-        const card = doc("Arms sales fail", { cite: "Smith 24", ...tag });
-        const known = [heading, line(id, mine.text, { ...tag, ref: "r1" })];
-        expect(twins([over, mine, card], known)).toEqual([]);
+        const card = doc("Extinction", { ...tag, cite: "Smith 24", stamp: "whole" });
+        expect(twins([own("Extinction", "a", tag), card], ["a"])).toEqual([["a", card.id]]);
+        const worked = doc("Severance is illegitimate", { stamp: "highlighted" });
+        expect(twins([own(worked.text, "a"), worked], ["a"])).toEqual([]);
     });
 });

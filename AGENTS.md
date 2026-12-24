@@ -426,11 +426,16 @@ edge case; otherwise leave the code bare.
   them is ever a cell.
 - **A line's id in the doc is CardMirror's to change.** A paste gives every line a new
   one, though it was only cut, and so does a merge of two docs that both had a line put
-  in. `sameLine.ts` knows such a line by what it says, in the ten minutes after it went
-  or the half hour after another computer synced, and `recognise` in `syncSpeech.ts` has
-  it keep its cell. What went is written down at once and not with the rest, since a
-  crash can come between the cut and the paste. A line it cannot be sure of is a line of
-  its own: it is there twice for the debater to see, and never gone.
+  in. `sameLine.ts` knows a pasted line by what it says in the ten minutes after it was
+  cut, and `recognise` in `syncSpeech.ts` has it keep its cell. What went is written down
+  at once and not with the rest, since a crash can come between the cut and the paste.
+- **Two lines that say the same are two lines.** Debaters write "Conceded" under one
+  argument after another, so words alone never take a line out of the doc or keep one
+  off the flow. A pasted line stands in for one ebb put back only where the whole card
+  is the same, a line of a word or two is never paired with a cell that has no name
+  once the two have been synced (`claim` in `naming.ts`), and a copy two computers made
+  goes only where a whole run is there twice (`putInTwice`). Where ebb cannot be sure, a
+  line is there twice for the debater to see, and never gone.
 - **What comes from the speech doc arrives as a partner's change.** `writeFromDoc`
   records ops and goes through `applyRemote`, so it is on no undo stack, a partner
   hears of it, and an open editor is left alone. Never write it on the grid directly.
@@ -446,7 +451,10 @@ edge case; otherwise leave the code bare.
   on one side to the other, so the computer hosting the flow picks one
   (`src/lib/speech/sharing.ts`) over a `sync` message on the peer link that carries
   ids and settings and none of the words. The others keep up and write nothing but
-  the cards of their own files, and one that cannot reach the host waits. Two can
+  the cards of their own files, and one that cannot reach the host waits. So does one
+  that takes over before its copy of the doc has the lines the last one put in, which it
+  knows by the names those cells have (`isBehind` and `notHere` in `syncSpeech.ts`):
+  putting them in as well would have each there twice once the copies meet. Two can
   still overlap for as long as it takes to hear that a link dropped, so whatever they
   make has to come out the same on both: names worked out from the replica's own name
   for a cell, headings hashed from the answer, and a repeated id settled by a rule

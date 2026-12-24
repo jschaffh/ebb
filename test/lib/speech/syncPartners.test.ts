@@ -253,6 +253,53 @@ describe("a card from a file", () => {
         expect(a.fake.texts().at(-1)).toBe("tag: Arms sales signal");
         expect(a.fake.refused).toEqual([]);
     });
+
+    const cards = ({ fake }: Computer) =>
+        fake.lines.filter(({ text }) => text === "Arms sales signal").map(({ body }) => body);
+
+    it("is waited for in a place that another line had before it", async () => {
+        await open(
+            off(
+                "DA",
+                `| No link | Signal, not intent
+                 | Turn    |
+                 | Perm    | `,
+            ),
+        );
+        a.start();
+        await pass();
+        put(b, "DA", 1, "Uniqueness overwhelms");
+        await pass();
+        const { marks } = flowCells(b.desk).find(({ row }) => row === 1)!;
+        put(b, "DA", 1, null);
+        put(b, "DA", 2, "Uniqueness overwhelms", marks);
+        await pass();
+        b.fake.files.set("r", CARD);
+        put(b, "DA", 1, "Arms sales signal\nSmith 24", cardMarks("r"));
+        await pass(3_000);
+        expect(cards(a)).toEqual([]);
+        b.start();
+        await pass(10_000);
+        for (const who of [a, b]) expect(cards(who)).toEqual(["evidence"]);
+        expect(column(a)).toHaveLength(3);
+    });
+
+    for (const late of [4_700, 4_900, 5_000, 5_100, 5_300]) {
+        it(`is there once when its computer joins ${late} ms after it was put on the flow`, async () => {
+            await open();
+            a.start();
+            await pass();
+            b.fake.files.set("r", CARD);
+            put(b, "DA", 1, "Arms sales signal\nSmith 24", cardMarks("r"));
+            await pass(late);
+            b.start();
+            await pass(15_000);
+            expect(cards(a)).toHaveLength(1);
+            expect(cards(b)).toEqual(cards(a));
+            expect(column(a)).toHaveLength(2);
+            expect(column(b)).toEqual(column(a));
+        });
+    }
 });
 
 describe("undo in the doc", () => {
@@ -276,6 +323,23 @@ describe("undo in the doc", () => {
         expect(a.fake.texts()).toContain("analytic: Signal, not intent");
         expect(column(a)).toEqual(["Signal, not intent", "typed by a partner"]);
     });
+
+    it("nor a line of theirs on a page that was taken out and put back", async () => {
+        await open(DA, off("K", "| Perm | "));
+        a.start();
+        await pass();
+        put(b, "K", 0, "Severance");
+        a.sync!.setPage("K", true);
+        await pass();
+        for (const isIn of [false, true]) {
+            a.sync!.setPage("K", isIn);
+            await pass();
+        }
+        expect(a.fake.texts()).toContain("analytic: Severance");
+        a.fake.undo();
+        await pass();
+        expect(column(b)).toContain("Severance");
+    });
 });
 
 describe("a line that is there twice", () => {
@@ -297,52 +361,167 @@ describe("a line that is there twice", () => {
         expect(left.map(({ body }) => body)).toEqual(["evidence"]);
         expect(column(a)).toHaveLength(2);
     });
+});
 
-    it("loses the copy that each computer put in while their docs were apart", async () => {
-        await open();
-        a.start();
+const CARD_ROWS = `| No link | Signal, not intent
+    | Turn    |
+    | Perm    |
+    | Condo   | `;
+
+describe("a doc that is apart when another computer takes the sync over", () => {
+    const TEXTS = ["Conceded", "Severance is illegitimate", "Conceded"];
+
+    /** Has lines put in by one computer that the other one's copy of the doc has not had. */
+    async function apart(name: "a" | "b"): Promise<{ first: Computer; second: Computer }> {
+        await open(off("DA", CARD_ROWS));
+        const [first, second] = name === "a" ? [a, b] : [b, a];
+        first.start();
         await pass();
-        b.start();
+        second.start();
         await pass();
         pair.dropDoc();
-        put(a, "DA", 1, "typed while apart");
+        TEXTS.forEach((text, i) => put(first, "DA", i + 1, text));
         await pass();
-        expect(a.fake.texts()).toContain("analytic: typed while apart");
-        a.stop();
+        first.stop();
+        await pass(90_000);
+        return { first, second };
+    }
+    const lines = ({ fake }: Computer) =>
+        fake.texts().filter((text) => TEXTS.some((one) => text.endsWith(one)));
+
+    for (const name of ["a", "b"] as const) {
+        it(`waits for it and has every line once, after ${name}`, async () => {
+            const { second } = await apart(name);
+            expect(lines(second)).toEqual([]);
+            expect(second.status()).toBe("paused");
+            pair.mendDoc();
+            await pass(20_000);
+            expect(second.status()).toBe("synced");
+            expect(lines(second)).toEqual(TEXTS.map((text) => `analytic: ${text}`));
+            expect(column(second)).toEqual(["Signal, not intent", ...TEXTS]);
+        });
+    }
+
+    it("goes on when it is told to, and still has every line once in the end", async () => {
+        const { first, second } = await apart("a");
+        second.sync!.goOn();
         await pass();
-        // The other one syncs now, and its doc has yet to hear of the line.
-        expect(b.fake.texts()).toContain("analytic: typed while apart");
+        expect(second.status()).toBe("synced");
+        expect(lines(second)).toHaveLength(3);
         pair.mendDoc();
-        await pass(10_000);
-        for (const { fake } of [a, b]) {
-            const texts = fake.texts().filter((text) => text.includes("while apart"));
-            expect(texts).toHaveLength(1);
-        }
-        expect(column(b)).toEqual(["Signal, not intent", "typed while apart"]);
+        await pass(20_000);
+        for (const who of [first, second]) expect(lines(who)).toHaveLength(3);
+        expect(second.fake.texts()).toHaveLength(13);
+        expect(column(second)).toHaveLength(4);
     });
 
-    it("keeps the card when the other copy is only its tag", async () => {
+    it("leaves a card to come from the computer that has its file, and says so", async () => {
         await open();
         a.start();
         await pass();
         b.start();
         await pass();
-        // Written in the doc, so that its evidence is nowhere else.
-        const card = { id: crypto.randomUUID(), kind: "tag", text: "Written there" } as const;
-        a.fake.edit((lines) => [...lines, { ...card, cite: "Lee 25", body: "only copy" }]);
+        await pass(40 * 60_000);
         pair.dropDoc();
+        b.fake.files.set("r", CARD);
+        put(b, "DA", 1, "Arms sales signal\nSmith 24", cardMarks("r"));
+        await pass(20_000);
+        expect(a.fake.texts()).not.toContain("tag: Arms sales signal");
+        expect(a.toasts.join()).toContain("has not reached it here");
+        // Nothing else has to wait.
+        put(a, "DA", 0, "Signal, reworded", flowCells(a.desk)[0].marks);
         await pass();
-        expect(column(b)).toContain("Written there\nLee 25");
-        a.stop();
-        await pass();
-        expect(b.fake.lines.find(({ text }) => text === "Written there")!.body).toBeUndefined();
+        expect(a.fake.texts()).toContain("analytic: Signal, reworded");
         pair.mendDoc();
-        await pass(10_000);
+        await pass(20_000);
         for (const { fake } of [a, b]) {
-            const copies = fake.lines.filter(({ text }) => text === "Written there");
-            expect(copies).toMatchObject([{ body: "only copy" }]);
+            const cards = fake.lines.filter(({ text }) => text === "Arms sales signal");
+            expect(cards).toMatchObject([{ body: "evidence" }]);
         }
-        expect(column(b).filter((text) => text.startsWith("Written"))).toHaveLength(1);
+        expect(column(a)).toHaveLength(2);
+    });
+});
+
+describe("the same words twice in a doc they share", () => {
+    const type = ({ fake }: Computer, after: string, text: string) =>
+        fake.edit((lines) =>
+            lines.toSpliced(lines.findIndex((line) => line.text === after) + 1, 0, {
+                id: crypto.randomUUID(),
+                kind: "analytic",
+                text,
+            }),
+        );
+    const count = ({ fake }: Computer, text: string) =>
+        fake.lines.filter((line) => line.text === text).length;
+    async function both(...pages: PageSource[]) {
+        await open(...pages);
+        a.start();
+        await pass();
+        b.start();
+        await pass();
+    }
+
+    it("are two lines, whoever writes the second and wherever", async () => {
+        await both(
+            off(
+                "DA",
+                `| No link | Conceded
+                 | Turn    | Not unique`,
+            ),
+        );
+        type(b, "Not unique", "Conceded");
+        await pass();
+        type(a, "Conceded", "Conceded");
+        await pass(20_000);
+        for (const who of [a, b]) {
+            expect(count(who, "Conceded")).toBe(3);
+            expect(column(who).filter((text) => text === "Conceded")).toHaveLength(3);
+        }
+    });
+
+    it("are two lines when the first was reworded before the second was written", async () => {
+        await both(off("DA", "| Perm | Perm do both"));
+        put(b, "DA", 0, "Perm do the counterplan", flowCells(b.desk)[0].marks);
+        await pass(60_000);
+        type(a, "Perm do the counterplan", "Perm do both");
+        await pass(20_000);
+        expect(column(a)).toEqual(["Perm do the counterplan", "Perm do both"]);
+        expect(column(b)).toEqual(column(a));
+    });
+
+    it("are two lines when one opens as a number line of ebb's does", async () => {
+        await both(off("DA", "| Condo | Counterinterp"));
+        for (const text of ["2AC 1 dropped Condo", "2AC 1 is conceded"]) {
+            type(a, "Counterinterp", text);
+            await pass();
+            expect(column(b)).toContain(text);
+        }
+    });
+});
+
+describe("with numbers typed", () => {
+    it("a partner's rewording stays when a line of the doc goes over it", async () => {
+        await open(
+            off(
+                "DA",
+                `| 2AC #1 No link | 2AC #1 Signal, not intent
+                 | 2AC #2 Turn    | `,
+            ),
+        );
+        a.start();
+        await pass();
+        const at = a.fake.lines.findIndex(({ text }) => text.startsWith("2AC 1 [xxx]")) + 1;
+        pair.dropEbb();
+        put(b, "DA", 0, "2AC #1 Signal, reworded", flowCells(b.desk)[0].marks);
+        const over = { id: crypto.randomUUID(), kind: "analytic", text: "Put in over it" } as const;
+        a.fake.edit((lines) => lines.toSpliced(at, 0, over));
+        await pass();
+        pair.mendEbb();
+        await pass(10_000);
+        for (const who of [a, b]) {
+            expect(column(who).join()).toContain("Signal, reworded");
+            expect(column(who).join()).toContain("Put in over it");
+        }
     });
 });
 

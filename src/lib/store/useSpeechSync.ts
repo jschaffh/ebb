@@ -21,6 +21,8 @@ export type SyncPause =
     | "denied"
     /** The shared flow it goes through is out of reach. */
     | "partner"
+    /** This computer's copy of the doc has yet to get what another one put in it. */
+    | "behind"
     /** There is something to answer first. */
     | "asking";
 
@@ -85,5 +87,6 @@ export const PAUSE_TEXT: Record<SyncPause, string> = {
     consent: "Click Always Allow in CardMirror.",
     denied: "CardMirror is blocking ebb. Allow it under External apps in its settings.",
     partner: "Waiting for the computer that hosts the flow.",
+    behind: "Lines put in on your partner's computer have not reached this doc yet.",
     asking: "Answer the question to go on.",
 };

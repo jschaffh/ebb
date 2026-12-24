@@ -53,3 +53,7 @@ export const headingKey = (role: HeadingRole, of: string): string => `${KEYS[rol
  */
 export const numberIn = (text: string): RegExpExecArray | null =>
     /^(?:AT: )?\S+ (\d{1,3}(?:-\d{1,3})?)(?=---| |$)/.exec(text);
+
+/** Whether an id is one that CardMirror takes for a line it is given. */
+export const isUuid = (id: string): boolean =>
+    /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);

@@ -450,7 +450,11 @@ export function editFlow(edit: FlowEdit): FlowEdited {
             const rest = bare(page, content);
             const below = page.shared ? first + 1 : page.roomUnder(first);
             if (page.shared) page.insertAt(first);
-            page.write(below, { text: rest.text, marks: { ...rest.marks, num: "=" } });
+            // A number that is typed is some of the cell's words, which a partner can be
+            // changing. With the same one over it, it says nothing new, so it stays.
+            if (!page.shared || rest.head === "") {
+                page.write(below, { text: rest.text, marks: { ...rest.marks, num: "=" } });
+            }
             if (!page.shared) page.write(first, { text: "", marks: {} });
             waiting = content;
             return first;

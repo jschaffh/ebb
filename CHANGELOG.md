@@ -33,8 +33,9 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
       co-edit one doc in CardMirror too, one computer syncs it for both and the other
       says "Synced by" and your partner's name. Another takes over if that one quits.
       A card goes in from the computer whose file it is in, or as its tag after five
-      seconds without it. A computer cut off from the flow waits, and "Sync from here"
-      starts it again if the one hosting the flow is gone for good.
+      seconds without it. A computer cut off from the flow waits, and so does one whose
+      copy of the doc is missing lines your partner's computer put in it. "Sync from
+      here" goes on without waiting, for when that computer is gone for good.
     - Under Settings > Editor > CardMirror, choose whether it starts by itself, what
       headings say, what goes after a number, and what the neg block is called.
       "Change the text after this number", in the command palette and the right-click

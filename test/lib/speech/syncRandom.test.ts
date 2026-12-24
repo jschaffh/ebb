@@ -11,7 +11,8 @@ import { FakeCardMirror, type FakeLine, type Trouble } from "../../support/fakeC
 import { everySeed } from "../../support/seeds";
 import { randomFrom } from "../../support/speechDoc";
 import { diceFrom } from "../../support/speechFlow";
-import { Chaos, expectSame } from "../../support/syncChaos";
+import { TYPED } from "../../support/speechRound";
+import { Chaos, expectSame, startingPage } from "../../support/syncChaos";
 import { loadPages, round, settle, startSync } from "../../support/syncing";
 
 // A longer run can be split over several at once.
@@ -19,15 +20,6 @@ const FROM = Number(process.env.FROM ?? 0);
 const SEEDS = Number(process.env.SEEDS ?? 80);
 
 vi.setConfig({ testTimeout: 60_000 + SEEDS * 1_000 });
-
-const page = (title: string) => ({
-    title,
-    group: "neg" as const,
-    rows: `| No link   | first #${title}0
-           | No impact |
-           |           | second #${title}1 {card}
-           | Turn      | third #${title}2`,
-});
 
 beforeEach(() => {
     vi.useFakeTimers();
@@ -41,10 +33,13 @@ afterEach(() => {
 function begin(seed: number) {
     const dice = diceFrom(randomFrom(seed));
     window.localStorage.clear();
-    loadPages(page("A"), page("B"));
+    const isTyped = dice.chance(0.3);
+    loadPages(startingPage("A", isTyped), startingPage("B", isTyped));
+    if (isTyped) useFlowStore.setState({ ...TYPED });
     const fake = new FakeCardMirror();
     const chaos = new Chaos(dice, fake);
     chaos.files = dice.chance(0.5);
+    chaos.typed = isTyped;
     fake.trouble = () =>
         dice.chance(0.3) ? dice.pick<Trouble>(["refuse", "timeout", "silent", "busy"]) : null;
     return { dice, fake, chaos, sync: startSync(fake).sync };
@@ -74,6 +69,7 @@ describe("both sides edited at once", () => {
                 if (dice.chance(0.5)) chaos.onFlow();
                 else chaos.inDoc();
                 if (dice.chance(0.7)) await settle(dice.upTo(900));
+                if (dice.chance(0.03)) await settle(dice.pick([70_000, 11 * 60_000]));
                 chaos.answer(sync);
             }
             await finish(sync, { fake, chaos });
@@ -105,7 +101,9 @@ describe("either app quitting in the middle", () => {
             };
             const tokens = () =>
                 new Set(
-                    JSON.stringify([round().sheets, fake.lines]).match(/#\w+/g) as string[] | null,
+                    JSON.stringify([round().sheets, fake.lines]).match(/#[A-Za-z]\w*/g) as
+                        | string[]
+                        | null,
                 );
             for (let step = 0; step < 12; step++) {
                 const saved = structuredClone(round());
@@ -128,7 +126,7 @@ describe("either app quitting in the middle", () => {
                     }
                     forget(since);
                     useFlowStore.getState().loadRound(saved);
-                    chaos.unnamed();
+                    chaos.quit();
                     ({ sync } = startSync(fake));
                 } else {
                     chaos.log.push("CardMirror crashes");

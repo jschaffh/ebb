@@ -86,7 +86,7 @@ function byHand(ops: CollabOp[]): void {
     });
 }
 
-const flowTokens = () => flowCells().flatMap(({ text }) => text.match(/#\w+/g) ?? []);
+const flowTokens = () => flowCells().flatMap(({ text }) => text.match(/#[A-Za-z]\w*/g) ?? []);
 
 const KEYS: CommandId[] = [
     "edit.undo",

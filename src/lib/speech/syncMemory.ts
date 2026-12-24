@@ -25,8 +25,15 @@ export interface Vanished {
     line: SpeechLine;
     /** Its cite, or undefined where that is not known. */
     cite?: string;
+    /** Its stamp then, by which it is the very same line with all that is under it. */
+    stamp?: string;
+    /**
+     * Whether it is not known to have been there, or to have been cut. It can be in
+     * another computer's copy of the doc and not have reached this one, say.
+     */
+    unsure?: boolean;
     /** What else it can have said, where ebb was cut off and does not know. */
-    or?: string;
+    or?: string[];
     /** When it went. */
     at: number;
     /**
@@ -75,11 +82,6 @@ export interface DocMemory {
     taken: Record<string, TakenOff>;
     /** What went from the doc a while ago or less, for a paste to bring back. */
     vanished: Record<string, Vanished>;
-    /**
-     * What each line has said on the flow lately, where others sync the doc too. Each
-     * computer can have put in what it said at the time.
-     */
-    wordings: Record<string, string[]>;
     /** What lines went by before they were pasted, which an undo there brings back. */
     former: Record<string, string>;
 }
@@ -102,7 +104,6 @@ export const blankMemory = (doc: string, speech: string): DocMemory => ({
     lost: [],
     taken: {},
     vanished: {},
-    wordings: {},
     former: {},
 });
 
@@ -185,7 +186,6 @@ function memoryFrom(value: Partial<DocMemory>): DocMemory | null {
         vanished: Object.fromEntries(
             Object.entries({ ...value.vanished }).filter(([, was]) => isLine(was?.line)),
         ),
-        wordings: { ...value.wordings },
         former: { ...value.former },
     };
 }
@@ -208,9 +208,8 @@ export function remember(roundId: string, memory: DocMemory): boolean {
     const taken = latest(memory.taken, MOST_TAKEN);
     const retired = latest(memory.retired, MOST_RETIRED);
     const former = latest(memory.former, MOST_RETIRED);
-    const wordings = latest(memory.wordings, MOST_RETIRED);
     const others = docsOf(roundId).filter(({ doc }) => doc !== memory.doc);
-    const docs = [{ ...memory, taken, retired, former, wordings }, ...others].slice(0, MOST_DOCS);
+    const docs = [{ ...memory, taken, retired, former }, ...others].slice(0, MOST_DOCS);
     const rounds = [roundId, ...strings(read(ROUNDS, [])).filter((id) => id !== roundId)];
     try {
         for (const old of rounds.slice(MOST_ROUNDS)) window.localStorage.removeItem(PREFIX + old);

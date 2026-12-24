@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
@@ -23,6 +24,8 @@ import { cn } from "@/lib/utils";
 import FolderAccessDialog from "./FolderAccessDialog";
 import MigrationDialog from "./MigrationDialog";
 import { useRecentFlows, type RecentEntry } from "./useRecentFlows";
+
+const FlowFinder = dynamic(() => import("@/components/plus/FlowFinder"), { ssr: false });
 
 const LINKS = [
     { label: "Documentation", href: "https://ebb.smodi.net/docs" },
@@ -48,6 +51,7 @@ export default function StartScreen() {
     const setSettingsOpen = useFlowStore((s) => s.setSettingsOpen);
     const { entries, refresh } = useRecentFlows();
     const [cursor, setCursor] = useState(0);
+    const [finding, setFinding] = useState(false);
     const [version, setVersion] = useState(PLUS_VERSION);
     const invites = useCollabStore((s) => s.invites);
     const contacts = useFlowStore((s) => s.contacts);
@@ -77,6 +81,7 @@ export default function StartScreen() {
         ...inviteRows,
         { id: "new", key: "n", label: "New flow", run: () => setNewFlowOpen(true) },
         { id: "open", key: "o", label: "Open", run: () => void openFlowFromPicker() },
+        { id: "find", key: "/", label: "Find a flow", run: () => setFinding(true) },
         // A guest with a code has no flow open, so this screen is the only
         // place they can be standing: the sidebar's sharing controls need a
         // round and the palette only mounts on the flow screen. Desktop only,
@@ -102,7 +107,7 @@ export default function StartScreen() {
 
     useEffect(() => {
         function onKeyDown(e: KeyboardEvent) {
-            if (e.altKey) return;
+            if (finding || e.altKey) return;
             const target = e.target as HTMLElement | null;
             // Ahead of every branch: a dialog or a text field owns the keyboard
             // while it is open, modifier chords included.
@@ -162,7 +167,8 @@ export default function StartScreen() {
             className="flex min-h-screen items-center justify-center px-6 py-16"
             data-testid="start-screen"
         >
-            <div className="w-full max-w-[34rem] font-mono text-sm">
+            {finding && <FlowFinder onOpen={open} onClose={() => setFinding(false)} />}
+            <div className={cn("w-full max-w-[34rem] font-mono text-sm", finding && "hidden")}>
                 <div className="flex flex-col items-center gap-3">
                     <Wordmark animated className="h-10 w-auto" />
                     <div className="text-muted-foreground text-xs tracking-wide">

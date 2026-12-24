@@ -154,8 +154,8 @@ describe("StartScreen", () => {
         render(<StartScreen />);
         await screen.findByTestId("start-recent-1");
 
-        // Three actions, then the single recent.
-        await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
+        // Four actions, then the single recent.
+        await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{Enter}");
 
         expect(replace).toHaveBeenCalledWith(
             `/flow?path=${encodeURIComponent(`${FLOWS_DIR}/a.ebb`)}`,

@@ -175,6 +175,7 @@ pub fn run() {
             library::list_flows,
             menu::rebuild_menu,
             sidecar::read_sidecar,
+            sidecar::read_ebb_sidecar,
             sidecar::write_sidecar,
             swap::clear_swap,
             swap::read_swap,

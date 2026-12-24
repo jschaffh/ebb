@@ -12,6 +12,10 @@
 //! A sidecar holds round content that already sits unprotected in the user's
 //! flows directory, so it gets no permission hardening; it is not a credential
 //! the way the bridge's session token is.
+//!
+//! A round shared from ebb has its sidecar in ebb's folder and not in this
+//! app's. That one is read, by the same rule and for the same round, and never
+//! written.
 
 use std::path::{Path, PathBuf};
 
@@ -68,6 +72,15 @@ pub fn read_sidecar(round_id: String) -> Result<Option<String>, String> {
 #[tauri::command(async)]
 pub fn write_sidecar(round_id: String, contents: String) -> Result<(), String> {
     write_sidecar_in(&base_dir()?, &round_id, &contents)
+}
+
+/// What ebb wrote about the round, for one that was shared from there.
+#[tauri::command(async)]
+pub fn read_ebb_sidecar(round_id: String) -> Result<Option<String>, String> {
+    match crate::brand::ebb_dir(&base_dir()?) {
+        Some(ebb) => read_sidecar_in(&ebb, &round_id),
+        None => Ok(None),
+    }
 }
 
 #[cfg(test)]
@@ -134,6 +147,24 @@ mod tests {
             read_sidecar_in(&base, "round_a").unwrap(),
             Some("short".into())
         );
+    }
+
+    #[test]
+    fn ebbs_copy_is_found_beside_this_apps_and_nothing_is_made_there() {
+        let home = tmpdir("ebbs");
+        let ours = home.join(crate::brand::SLUG);
+        let ebb = crate::brand::ebb_dir(&ours).unwrap();
+        assert_eq!(ebb, home.join("ebb"));
+        assert_eq!(read_sidecar_in(&ebb, "round_a").unwrap(), None);
+        assert!(!ebb.exists(), "a machine without ebb is left as it was");
+
+        write_sidecar_in(&ebb, "round_a", "from ebb").unwrap();
+        assert_eq!(
+            read_sidecar_in(&ebb, "round_a").unwrap(),
+            Some("from ebb".into())
+        );
+        assert_eq!(read_sidecar_in(&ours, "round_a").unwrap(), None);
+        assert!(read_sidecar_in(&ebb, "../config").is_err());
     }
 
     #[test]

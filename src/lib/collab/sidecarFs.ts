@@ -18,6 +18,8 @@ export interface SidecarFs {
     /** Null when this round has no sidecar, which callers treat as ordinary. */
     read(roundId: string): Promise<string | null>;
     write(roundId: string, text: string): Promise<void>;
+    /** What ebb wrote about the round, on a machine that has ebb too. */
+    readEbb?(roundId: string): Promise<string | null>;
 }
 
 let cached: SidecarFs | null = null;

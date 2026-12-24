@@ -6,7 +6,7 @@
 //! salt and the ticket prefix say `ebb` in both apps, because that is what lets
 //! a round be shared between them.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The name a debater reads.
 pub const NAME: &str = "ebb+";
@@ -38,6 +38,12 @@ pub fn built_as_ebb_plus<R: tauri::Runtime>(context: tauri::Context<R>) -> tauri
 /// The folder ebb keeps its settings in, beside this app's own.
 const EBB_SLUG: &str = "ebb";
 
+/// Where ebb keeps its settings, given where this app does. Read and never
+/// written: what is in there is ebb's.
+pub fn ebb_dir(dir: &Path) -> Option<PathBuf> {
+    dir.parent().map(|p| p.join(EBB_SLUG))
+}
+
 /// Switches that put an app on the network. Being asked again is the point:
 /// consent given to ebb was not given to this app, and the firewall prompt has
 /// to arrive when a debater turns sharing on here.
@@ -53,7 +59,7 @@ pub fn adopt_ebb_settings(dir: &Path) {
     if dir.exists() {
         return;
     }
-    let Some(ebb) = dir.parent().map(|p| p.join(EBB_SLUG)) else {
+    let Some(ebb) = ebb_dir(dir) else {
         return;
     };
     if let Ok(config) = std::fs::read_to_string(ebb.join("config.toml")) {
@@ -85,7 +91,6 @@ fn without_network_switches(config: &str) -> Option<String> {
 mod tests {
     use super::*;
     use std::fs;
-    use std::path::PathBuf;
 
     fn home(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("ebb-brand-{tag}-{}", std::process::id()));

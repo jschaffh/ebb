@@ -97,7 +97,9 @@ fn in_order(list: &mut Table, sent: &Map<String, Json>) {
             (key.to_string(), after)
         })
         .collect();
-    list.sort_values_by(|a, _, b, _| at[a.get()].cmp(&at[b.get()]));
+    // The sort goes into a trigger written with a dot and no quotes, which TOML
+    // reads as a table, and asks about the keys in there too. They have no place.
+    list.sort_values_by(|a, _, b, _| at.get(a.get()).cmp(&at.get(b.get())));
 }
 
 #[cfg(test)]
@@ -243,6 +245,26 @@ name = \"Sand\"
             order(toml, sent(plus, unread)),
             ["b", "c", "a", "two words"]
         );
+    }
+
+    /// Without the quotes TOML reads `u.s` and `u.n` as a table `u` of two, which
+    /// the app can only say it left alone.
+    #[test]
+    fn triggers_with_a_dot_and_no_quotes_are_left_as_they_were() {
+        let toml = "\
+[plus.abbreviations]
+b = \"2\"
+u.s = \"United States\" # mine
+u.n = \"United Nations\"
+w.r.t = \"with respect to\"
+w.o = \"without\"
+a = \"1\"
+";
+        let unread = json!({ "abbreviations": ["u", "w"] });
+        let plus = json!({ "abbreviations": { "b": "2", "a": "1" } });
+        assert_eq!(merged(toml, sent(plus, unread.clone())), toml);
+        let plus = json!({ "abbreviations": { "a": "1", "b": "2" } });
+        assert_eq!(order(toml, sent(plus, unread)), ["a", "b", "u", "w"]);
     }
 
     #[test]

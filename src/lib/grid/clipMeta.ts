@@ -102,7 +102,7 @@ function withOwnBlocks(cells: readonly CellMeta[][], taken: Set<string>): CellMe
     const flat = cells.flat();
     const named = rekeyBlocks(flat).map((marks, i) => {
         const { block } = flat[i];
-        return block && !taken.has(block) ? { ...marks, block } : marks;
+        return block && !taken.has(block) ? { ...flat[i] } : marks;
     });
     for (const { block } of named) if (block) taken.add(block);
     let next = 0;

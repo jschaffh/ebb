@@ -3,7 +3,7 @@
  * writes and shows, and that one press is one undo step on both screens.
  */
 
-import { act } from "@testing-library/react";
+import { act, cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("sonner", () => ({
@@ -11,6 +11,7 @@ vi.mock("sonner", () => ({
 }));
 
 import { NUMBER_COMMANDS, type CommandId } from "@/lib/commands/registry";
+import { putAtCursor } from "@/lib/files/atCursor";
 import { parseFlowFile, serializeFlow } from "@/lib/persistence/flowFile";
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { useFlowStore } from "@/lib/store/useFlowStore";
@@ -330,6 +331,36 @@ describe("the argument number key with numbers drawn", () => {
 
         grid.run("edit.undo");
         expect(grid.labels(BLOCK, 4)).toEqual(["1", null, "3", "4"]);
+        expect(grid.saved().meta).toEqual({});
+    });
+
+    it("has a card from a file, or a paste, be more of the answer too", async () => {
+        const mounted = () =>
+            mountPage("offcase", {
+                [AC2]: ["w", "x", "y", "z"],
+                [BLOCK]: ["a", null, "c", "d"],
+            });
+        const pasted = await mounted();
+        pasted.hot.selectCell(0, BLOCK);
+        pasted.run("cell.numberArg");
+        act(() => {
+            pasted.hot.getPlugin("copyPaste").paste("pasted line");
+        });
+        expect(pasted.hot.getDataAtCell(1, BLOCK)).toBe("pasted line");
+        expect(pasted.labels(BLOCK, 4)).toEqual(["1", null, "3", "4"]);
+        expect(pasted.partner().meta).toEqual(pasted.saved().meta);
+        pasted.run("edit.undo");
+        expect(pasted.saved().meta).toEqual({});
+        cleanup();
+
+        const grid = await mounted();
+        grid.hot.selectCell(0, BLOCK);
+        grid.run("cell.numberArg");
+        act(() => void putAtCursor([{ text: "Arms sales", meta: { card: true } }]));
+        expect(grid.hot.getDataAtCell(1, BLOCK)).toBe("Arms sales");
+        expect(grid.labels(BLOCK, 4)).toEqual(["1", null, "3", "4"]);
+        expect(grid.partner().meta).toEqual(grid.saved().meta);
+        grid.run("edit.undo");
         expect(grid.saved().meta).toEqual({});
     });
 

@@ -59,7 +59,7 @@ export const JUMP_TO_SOURCE_ITEM = {
     },
 };
 
-/** Offered on a cell of a numbered answer, which has a number line in the speech doc. */
+/** Offered on a cell of a numbered answer, whose number the speech doc has as well. */
 export const NUMBER_MARK_ITEM = {
     key: "number_mark",
     name: "Change the text after this number",

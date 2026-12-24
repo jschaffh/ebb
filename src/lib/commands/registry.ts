@@ -190,7 +190,7 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
     "cell.numberArg": {
         id: "cell.numberArg",
         label: "Insert argument number",
-        keywords: "marker count numbering line up add cell same answer",
+        keywords: "marker count numbering line up add cell to same number answer",
     },
     "cell.numberPrevArg": {
         id: "cell.numberPrevArg",
@@ -339,11 +339,11 @@ export const NUMBER_COMMANDS: readonly CommandId[] = Object.values(COMMANDS)
 
 /**
  * What a command is called right now. With numbers drawn there is none to
- * insert, and that command adds to an answer instead.
+ * insert, and that command goes on to another line of the answer instead.
  */
 export function commandLabel(id: CommandId, numbering: "typed" | "automatic"): string {
     return id === "cell.numberArg" && numbering === "automatic"
-        ? "Add cell to this answer"
+        ? "Next line of this answer"
         : COMMANDS[id].label;
 }
 

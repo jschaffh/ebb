@@ -155,7 +155,7 @@ describe("dragging a numbered block", () => {
 
         grid.run("edit.undo");
         expect(grid.labels(BLOCK, 4)).toEqual(["2AC #1.", null, null, "2AC #4."]);
-        expect(grid.marks(1, BLOCK)).toEqual({ num: "=" });
+        expect(grid.marks(1, BLOCK)).toEqual({ num: "~" });
     });
 
     it("takes a number set by hand along", async () => {

@@ -19,7 +19,7 @@ describe("KeybindingsCheatsheet", () => {
         const row = screen.getByText("Set argument number 1-9").parentElement!;
         expect(row).toHaveTextContent("Alt-1-9");
         expect(screen.getByText("Raise argument number").parentElement).toHaveTextContent("Alt-.");
-        expect(screen.getByText("Add cell to this answer")).toBeInTheDocument();
+        expect(screen.getByText("Next line of this answer")).toBeInTheDocument();
     });
 
     it("lists the file panel and its keys only in the desktop app", () => {

@@ -9,6 +9,7 @@
 
 import type { CellMeta } from "@/lib/model/flow";
 
+import { isJoined } from "./autoNumber";
 import type { CarriedRow } from "./carry";
 import { differingKeys, readMarks, writeMarks } from "./cellMarks";
 import type { CellGrid } from "./cellShift";
@@ -81,6 +82,39 @@ export function blockAcross(grid: CellGrid, row: number, col: GridCol): string |
     return nextInBlock(grid, row, col, 1)?.block === above.block ? above.block : null;
 }
 
+/** What the name of a block starts with whose header was made on the flow. */
+const OWN_BLOCK = "own-";
+
+/** The name of a new block that is made on the flow. */
+export const newBlock = (): string => `${OWN_BLOCK}${crypto.randomUUID()}`;
+
+/**
+ * Whether a block was made on the flow. The lines under such a header were put under it
+ * one by one, so in a column of arguments each is one, and it can be taken apart again.
+ */
+export const isOwnBlock = (block: string | null | undefined): boolean =>
+    Boolean(block?.startsWith(OWN_BLOCK));
+
+/** A new name for a copy of a block, which is made the way the first was. */
+const copyOf = (block: string): string => (isOwnBlock(block) ? newBlock() : crypto.randomUUID());
+
+/**
+ * The block that what is put on a blank `row` is under: the one the row was gone down to
+ * for, or the one whose header is right above it. `isBeside` says whether the row is
+ * beside an argument of its own, which what is put there answers instead.
+ */
+function headerOver(
+    grid: CellGrid,
+    row: number,
+    col: GridCol,
+    isBeside: boolean,
+): string | undefined {
+    const { block } = readMarks(grid, row, col);
+    if (block || isBeside || row === 0 || isBlank(grid, row - 1, col)) return block;
+    const above = readMarks(grid, row - 1, col);
+    return isHeading(above) ? above.block : undefined;
+}
+
 /** The first and last rows of the block that has a cell on `row`. */
 export function blockSpan(
     grid: CellGrid,
@@ -106,12 +140,14 @@ export function blockSpan(
 export function rekeyBlocks(marks: readonly CellMeta[]): CellMeta[] {
     const names = new Map<string, string | undefined>();
     for (const { block } of marks) {
-        if (block) names.set(block, names.has(block) ? crypto.randomUUID() : undefined);
+        if (block) names.set(block, names.has(block) ? copyOf(block) : undefined);
     }
     return marks.map((cell) => {
-        const { block, ...rest } = cell;
+        const { block, num, ...rest } = cell;
         const name = block && names.get(block);
-        return name ? { ...rest, block: name } : rest;
+        // Out of its block it is no more of that answer either.
+        const isOut = block !== undefined && !name && isJoined(num);
+        return { ...rest, ...(num && !isOut && { num }), ...(name && { block: name }) };
     });
 }
 
@@ -254,12 +290,16 @@ function spotOn(
 
 /**
  * Whether a new argument starts on this row. The rest of a block does not start
- * one, and neither does the rest of a group, or a cell that is part of the one above.
+ * one, and neither does the rest of a group, or a cell that is part of the one above or
+ * is no argument.
  */
 export function startsArgument(grid: CellGrid, row: number, col: GridCol): boolean {
     if (isBlank(grid, row, col)) return false;
-    if (blockAcross(grid, row, col) !== null) return false;
-    if (readMarks(grid, row, col).num === "=") {
+    const block = blockAcross(grid, row, col);
+    if (block !== null && !isOwnBlock(block)) return false;
+    const { num } = readMarks(grid, row, col);
+    if (num === "-") return false;
+    if (isJoined(num)) {
         for (let above = row - 1; above >= 0; above--) if (!isBlank(grid, above, col)) return false;
     }
     return !(row > 0 && readMarks(grid, row, col).group && readMarks(grid, row - 1, col).group);
@@ -289,17 +329,24 @@ function roomAt(
     return piece.rows.length;
 }
 
+/** What a drop goes by besides the cells. */
+interface DropRules {
+    isAnswered?: (col: GridCol) => boolean;
+    still?: boolean;
+}
+
 /**
  * The rows to move to put the piece down at `spot`. `asks` is the column of the
  * speech that `spot.col` answers, or null where it answers none. `isAnswered` says
- * whether the answers beside a column are numbered by it.
+ * whether the answers beside a column are numbered by it, and `still` whether there are
+ * answers of their own under the spot, which are to stay with their arguments.
  */
 export function planDrop(
     held: Held,
     to: SheetGrid,
     spot: Spot,
     asks: GridCol | null,
-    isAnswered: (col: GridCol) => boolean = () => false,
+    { isAnswered = () => false, still = false }: DropRules = {},
 ): CarriedRow[] {
     const { from, piece } = held;
     const grid = lifted(held, to);
@@ -318,11 +365,12 @@ export function planDrop(
             );
         // Only part of it is moving.
         if (holds(left, col)) return undefined;
-        const name = holds(grid, landsIn) ? crypto.randomUUID() : block;
+        const name = holds(grid, landsIn) ? copyOf(block) : block;
         blocks.set(block, name);
         return name;
     };
 
+    const isBeside = asks !== null && !spot.under && startsArgument(grid, spot.row, asks);
     return piece.rows.map((fromRow, i) => ({
         from: fromRow,
         closes: true,
@@ -333,13 +381,17 @@ export function planDrop(
             const was = readMarks(from, fromRow, col);
             const { block, ...rest } = was;
             const now: CellMeta = rest;
-            const name =
-                (block && nameOf(block, col, cols[j])) || blockAcross(grid, spot.row, cols[j]);
+            const over = isHeading(was) ? undefined : headerOver(grid, spot.row, cols[j], isBeside);
+            const own = block && nameOf(block, col, cols[j]);
+            const inside = blockAcross(grid, spot.row, cols[j]);
+            const name = own || inside || over;
             if (name) now.block = name;
+            const joins = !own && (inside ? isOwnBlock(inside) : over !== undefined);
+            if (joins && still && i < room) now.num = "~";
             if (i === 0) {
                 // Beside an argument it answers that one, and is no longer more
                 // of the answer that was above it. A subpoint is one wherever it is.
-                if (!spot.under && now.num === "=" && !isAnswered(cols[j])) delete now.num;
+                if (!spot.under && isJoined(now.num) && !isAnswered(cols[j])) delete now.num;
                 // A blank answer already says what it answers. What fills it
                 // does too, and a link decides the number.
                 const waiting = room > 0 ? readMarks(grid, spot.row, cols[j]) : {};

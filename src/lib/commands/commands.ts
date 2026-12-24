@@ -41,7 +41,7 @@ import { beginMove } from "@/lib/grid/moveSession";
 import { numberRule } from "@/lib/grid/numberRules";
 import { pickUp } from "@/lib/grid/pieceInHand";
 import { STRUCTURED_WRITE } from "@/lib/grid/staleSource";
-import { isPlain, joinWhenTyped, waitingMarks } from "@/lib/grid/typedUnder";
+import { isPlain, joinWhenTyped, noteOpened, waitingMarks } from "@/lib/grid/typedUnder";
 import { moveSheetRange, sheetRangeIds, sortedSheets, type CellMeta } from "@/lib/model/flow";
 import { runSpeechSync } from "@/lib/speech/speechSession";
 import { askToShare } from "@/lib/store/useCollabConsent";
@@ -131,6 +131,10 @@ function runInsertCell(where: "at" | "below", marks: CellMeta = {}): void {
     }
 
     const before = snapshotClasses(hot, [col]);
+    if (where === "at") {
+        const over = hot.getDataAtCell(row, col);
+        noteOpened(hot, { sheetId: getActiveSheetId(), row, col, over });
+    }
     const changes = insertCellChanges(hot, row, col);
     writeMarks(hot, row, col, marks);
     hot.setDataAtCell(changes, STRUCTURED_WRITE);

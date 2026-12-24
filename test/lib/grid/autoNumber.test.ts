@@ -35,7 +35,6 @@ describe("autoNumbers", () => {
         [". . . .", "x x x .", "", "1 2 3 ."],
         [". . . .", "x x x x", "r2 =", "1 1 2 3"],
         ["1 3 4", "x x x", "", "1 3 4"],
-        ["1 2 3 4 .", "x x x x x", "r2 = r3 3", "1 1 3 4 4"],
     ])("their %s, mine %s, set by hand '%s', gives %s", (theirs, mine, set, result) => {
         const filled = words(mine).map((w) => w === "x");
         const numbers = autoNumbers({
@@ -44,5 +43,15 @@ describe("autoNumbers", () => {
             set: byHand(set, filled.length),
         });
         expect(numbers.map(show).join(" ")).toBe(result);
+    });
+
+    it("moves nothing for a line that went in where there was room", () => {
+        const numbers = autoNumbers({
+            theirs: starts("1 2 3 4 ."),
+            mine: [true, true, true, true, true],
+            set: byHand("r2 =", 5),
+            still: [false, true, false, false, false],
+        });
+        expect(numbers.map(show).join(" ")).toBe("1 1 3 4 4");
     });
 });

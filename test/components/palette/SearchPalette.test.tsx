@@ -208,7 +208,7 @@ describe("SearchPalette", () => {
         render(<SearchPalette />);
         expect(screen.getByText("Raise argument number")).toBeInTheDocument();
         // With no number to insert, the command says what it does instead.
-        expect(screen.getByText("Add cell to this answer")).toBeInTheDocument();
+        expect(screen.getByText("Next line of this answer")).toBeInTheDocument();
         expect(screen.queryByText("Insert argument number")).not.toBeInTheDocument();
         useFlowStore.setState({ argNumbering: "typed" });
     });

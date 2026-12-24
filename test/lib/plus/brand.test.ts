@@ -73,6 +73,16 @@ describe("the desktop build", () => {
         expect(overlay.productName).toBeUndefined();
     });
 
+    it("names who makes ebb+, and where, in every installer", () => {
+        const { publisher, homepage, shortDescription } = overlay.bundle;
+        // Without one the Windows installers take a word of the identifier.
+        expect(publisher).toBe("jschaffh");
+        expect(homepage).toBe("https://github.com/jschaffh/ebb");
+        expect(shortDescription).toMatch(/^ebb\+ /);
+        // The .deb takes its maintainer from here and has no setting for one.
+        expect(read("src-tauri/Cargo.toml")).toMatch(/^authors = \["jschaffh", "Shreeram Modi /m);
+    });
+
     it("opens the files ebb opens, under a registration of its own", () => {
         // Windows files an association under its name, so sharing ebb's would
         // let uninstalling one app take the other's with it.

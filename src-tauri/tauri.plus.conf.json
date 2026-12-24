@@ -4,6 +4,10 @@
     "version": "1.0.0",
     "identifier": "io.github.jschaffh.ebb-plus",
     "bundle": {
+        "publisher": "jschaffh",
+        "homepage": "https://github.com/jschaffh/ebb",
+        "shortDescription": "ebb+ - keyboard-first debate flow",
+        "longDescription": "ebb+ is ebb by Shreeram Modi with more features. It shares rounds and files with ebb, and installs beside it.",
         "createUpdaterArtifacts": false,
         "icon": [
             "icons/plus/32x32.png",

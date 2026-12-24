@@ -2,7 +2,7 @@
 name = "ebb"
 version = "1.9.2"
 description = "ebb - keyboard-first debate flow"
-authors = ["Shreeram Modi <smodi@smodi.net>"]
+authors = ["jschaffh", "Shreeram Modi <smodi@smodi.net>"]
 license = "MPL-2.0"
 edition = "2021"
 # The Anthropic SDK sets this floor. iroh asks for 1.91, and nothing else in the

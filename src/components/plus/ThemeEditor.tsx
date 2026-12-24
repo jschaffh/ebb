@@ -50,6 +50,8 @@ export default function ThemeEditor({
 }) {
     const [name, setName] = useState(start.name);
     const [colors, setColors] = useState(start.colors);
+    /** Enter was pressed in a color that was still being typed. */
+    const [unfinished, setUnfinished] = useState(false);
     const taken = useFlowStore((s) => isNameTaken(name, s.plus.themes, id));
     const nameField = useRef<HTMLInputElement>(null);
 
@@ -84,8 +86,13 @@ export default function ThemeEditor({
             onKeyDown={onKeyDown}
             onSubmit={(e) => {
                 e.preventDefault();
-                if (!problem) onSave({ name, colors });
+                if (problem) return;
+                // The color saved would be the one from before, not the one in the field.
+                if (e.currentTarget.querySelector("[aria-invalid='true']")) setUnfinished(true);
+                else onSave({ name, colors });
             }}
+            onChange={() => setUnfinished(false)}
+            onBlur={() => setUnfinished(false)}
         >
             <label className="flex items-center gap-3 text-[13px]">
                 <span className="text-muted-foreground w-20 shrink-0">Name</span>
@@ -116,6 +123,11 @@ export default function ThemeEditor({
                     />
                 ))}
             </div>
+            {unfinished && (
+                <p className="text-destructive text-[12px]" role="alert">
+                    That is not a color yet. It takes 3 or 6 digits, like #1d4ed8.
+                </p>
+            )}
             <SheetSample />
             {/* Mounted while empty, since a reader only announces what changes
                 inside a region it already knows about. */}
@@ -177,7 +189,11 @@ export default function ThemeEditor({
     );
 }
 
-/** A color, picked or typed. A value that is not a color yet is held but not used. */
+/**
+ * A color, picked or typed. A value that is not a color yet is held but not
+ * used, and the color from before the typing stands: on the way to six digits it
+ * passes through three, which are a color of their own that nobody chose.
+ */
 function ColorField({
     id,
     label,
@@ -189,7 +205,8 @@ function ColorField({
     value: string;
     onChange: (value: string) => void;
 }) {
-    const [typed, setTyped] = useState<string | null>(null);
+    const [typed, setTyped] = useState<{ text: string; before: string } | null>(null);
+    const problem = typed !== null && parseHexColor(typed.text) === null;
     return (
         <div className="flex items-center gap-3 text-[13px]">
             <span className="text-muted-foreground w-20 shrink-0">{label}</span>
@@ -205,17 +222,18 @@ function ColorField({
                 className="border-border h-6 w-9 shrink-0 cursor-pointer rounded border bg-transparent p-0"
             />
             <Input
-                value={typed ?? value}
+                value={typed?.text ?? value}
                 onChange={(e) => {
-                    setTyped(e.target.value);
-                    const color = parseHexColor(e.target.value);
-                    if (color) onChange(color);
+                    const text = e.target.value;
+                    const before = typed?.before ?? value;
+                    setTyped({ text, before });
+                    onChange(parseHexColor(text) ?? before);
                 }}
                 onBlur={() => setTyped(null)}
                 spellCheck={false}
                 autoComplete="off"
                 aria-label={`${label} hex`}
-                aria-invalid={typed !== null && parseHexColor(typed) === null}
+                aria-invalid={problem}
                 data-testid={`theme-hex-${id}`}
                 className="h-7 w-24 font-mono text-[12px] md:text-[12px]"
             />

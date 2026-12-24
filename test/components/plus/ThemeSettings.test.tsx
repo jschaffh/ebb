@@ -127,6 +127,41 @@ describe("theme editor", () => {
         expect(field("hex-aff")).toHaveAttribute("aria-invalid", "false");
     });
 
+    it("never takes three digits on the way to six for a color", async () => {
+        const user = open();
+        await user.click(field("new"));
+        await user.clear(field("hex-aff"));
+        await user.type(field("hex-aff"), "1d4");
+        expect(preview()?.colors.aff).toBe("#11dd44");
+        await user.type(field("hex-aff"), "ed");
+        expect(preview()?.colors.aff).toBe("#1d4ed8");
+
+        await user.keyboard("{Enter}");
+        expect(store().plus.themes).toEqual({});
+        expect(screen.getByRole("alert")).toHaveTextContent("That is not a color yet.");
+        await user.keyboard("f");
+        expect(screen.queryByRole("alert")).toBeNull();
+        await user.keyboard("{Enter}");
+        expect(store().plus.themes["my-theme"].colors.aff).toBe("#1d4edf");
+    });
+
+    it("saves the last real color when Save is clicked on a half-typed one", async () => {
+        const user = open();
+        await user.click(field("new"));
+        await user.clear(field("hex-aff"));
+        await user.type(field("hex-aff"), "0fa1b");
+        await user.click(field("save"));
+        expect(store().plus.themes["my-theme"].colors.aff).toBe("#1d4ed8");
+    });
+
+    it("still takes the short form when that is all there is", async () => {
+        const user = open();
+        await user.click(field("new"));
+        await user.clear(field("hex-aff"));
+        await user.type(field("hex-aff"), "#0fa{Enter}");
+        expect(store().plus.themes["my-theme"].colors.aff).toBe("#00ffaa");
+    });
+
     it("saves on Enter, turns the theme on, and gives the keyboard back", async () => {
         const user = open();
         await user.click(field("new"));

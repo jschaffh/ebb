@@ -290,6 +290,39 @@ describe("the recovery copy", () => {
         expect(fs.swaps.size).toBe(1);
     });
 
+    // Windows' Controlled Folder Access can let ebb into Documents and not ebb+.
+    it("is kept through the next saves until it can be filed", async () => {
+        const round = makeFlowRound({});
+        const file = flowed(round, 9_000, ["1AC line"]);
+        const copy = flowed(round, 2_000, ["a whole 1NC, only here"]);
+        fs.files.set("/a.ebb", serializeFlow(file));
+        fs.swaps.set("/a.ebb", serializeFlow(copy));
+        fs.failFlowWrites = "access denied";
+        const create = fs.createFlow;
+        fs.createFlow = () => Promise.reject(new Error("access denied"));
+
+        expect(await readFlowAt("/a.ebb", fs)).toMatchObject({ round: file, waiting: true });
+        const typed = flowed(round, 9_500, ["1AC line", "typed since"]);
+        await saveFlowNow("/a.ebb", typed);
+        expect(await readFlowAt("/a.ebb", fs)).toMatchObject({ round: typed, recovered: true });
+
+        fs.failFlowWrites = null;
+        await saveFlowNow("/a.ebb", typed);
+        await vi.waitFor(() => expect(fs.swaps.has("/a.ebb")).toBe(false));
+        expect((await readFlowAt("/a.ebb", fs))?.waiting).toBe(true);
+
+        fs.createFlow = create;
+        const opened = await readFlowAt("/a.ebb", fs);
+        expect(opened).toMatchObject({ round: typed, recovered: false });
+        expect(parseFlowFile(fs.files.get(opened!.older!)!).sheets).toEqual(copy.sheets);
+        expect(fs.swaps.size).toBe(0);
+        expect(await readFlowAt("/a.ebb", fs)).toEqual({
+            text: serializeFlow(typed),
+            round: typed,
+            recovered: false,
+        });
+    });
+
     // A scanner holding the copy makes the shell try again for a second.
     it("is not taken from the next save by the last one's delete", async () => {
         const drop = fs.clearSwap;

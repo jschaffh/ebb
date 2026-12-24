@@ -16,7 +16,7 @@ import type { StoreApi } from "zustand";
 
 import { persistReplica } from "@/lib/collab/persist";
 import type { FlowRound } from "@/lib/model/flow";
-import { fileOlderCopy } from "@/lib/plus/olderCopy";
+import { fileOlderCopies, type OlderCopies } from "@/lib/plus/olderCopy";
 
 import { parseFlowFile, parseLegacyExport, serializeFlow } from "./flowFile";
 import { getFlowFs, type FlowFs } from "./flowFs";
@@ -86,7 +86,7 @@ export async function noteOpened(path: string, fs?: FlowFs): Promise<void> {
 
 // --- Reading -------------------------------------------------------------------
 
-export interface OpenedFlow {
+export interface OpenedFlow extends OlderCopies {
     round: FlowRound;
     /** What it was read out of, which is not always what it would be written as. */
     text: string;
@@ -95,8 +95,6 @@ export interface OpenedFlow {
      * it. The caller leaves autosave unprimed so the round is written back.
      */
     recovered: boolean;
-    /** Where a recovery copy older than the file was filed, when it had more to say. */
-    older?: string;
 }
 
 /**
@@ -122,13 +120,12 @@ export async function readFlowAt(path: string, fs?: FlowFs): Promise<OpenedFlow 
     if (abandoned === path) abandoned = null;
     const { text } = snapshot;
     const copy = swap !== null && swap !== text ? parsed(swap) : null;
-    if (!copy) return { round: parseFlowFile(text), text, recovered: false };
-    const file = parsed(text);
-    if (!file || copy.updatedAt >= file.updatedAt) {
+    const file = copy ? parsed(text) : parseFlowFile(text);
+    if (copy && (!file || copy.updatedAt >= file.updatedAt)) {
         return { round: copy, text: swap!, recovered: true };
     }
-    const older = await fileOlderCopy(io, path, copy, file).catch(() => null);
-    return { round: file, text, recovered: false, ...(older ? { older } : {}) };
+    const older = await fileOlderCopies(io, path, copy && swap, file!).catch(() => ({}));
+    return { round: file!, text, recovered: false, ...older };
 }
 
 function parsed(text: string): FlowRound | null {

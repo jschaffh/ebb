@@ -673,8 +673,15 @@ const initialDisplaySettings = loadDisplaySettings();
 // --- Store ---------------------------------------------------------------------
 
 /** A round copy with updatedAt bumped; every content edit routes through this. */
+/**
+ * Later than the round was last changed, whatever clock that was read off. A
+ * flow may come from a machine whose clock is ahead of this one, and a recovery
+ * copy that said it was older than its file would be passed over for it.
+ */
 function touch(round: FlowRound): FlowRound {
-    return { ...round, updatedAt: Date.now() };
+    const now = Date.now();
+    const next = round.updatedAt + 1;
+    return { ...round, updatedAt: next > round.updatedAt ? Math.max(now, next) : now };
 }
 
 /** The sheet id shown in the focused pane. */

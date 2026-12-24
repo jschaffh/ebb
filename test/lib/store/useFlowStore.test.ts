@@ -388,6 +388,34 @@ describe("updateSheetData", () => {
     });
 });
 
+// A recovery copy older than its file is not what opens, and autosave writes a
+// round whose time has moved.
+describe("when a round says it was last changed", () => {
+    const HOUR = 3_600_000;
+    const type = (text: string) => {
+        const { round, updateSheetData } = useFlowStore.getState();
+        updateSheetData(round!.sheets[1].id, [[text]], {});
+        return useFlowStore.getState().round!.updatedAt;
+    };
+
+    it("is after the file it came in, from a machine whose clock is ahead", () => {
+        const ahead = Date.now() + HOUR;
+        useFlowStore.getState().loadRound({ ...makeFlowRound({}), updatedAt: ahead });
+        const first = type("one");
+        expect(first).toBeGreaterThan(ahead);
+        expect(type("two")).toBeGreaterThan(first);
+    });
+
+    it("is now for any other, and always moves", () => {
+        const before = Date.now();
+        useFlowStore.getState().loadRound({ ...makeFlowRound({}), updatedAt: before - HOUR });
+        expect(type("one")).toBeGreaterThanOrEqual(before);
+        // Past what a number counts by ones.
+        useFlowStore.getState().loadRound({ ...makeFlowRound({}), updatedAt: 1e300 });
+        expect(type("one")).toBeLessThan(1e300);
+    });
+});
+
 describe("setRfdOpen", () => {
     it("toggles the RFD drawer and persists the open state", () => {
         useFlowStore.getState().setRfdOpen(true);

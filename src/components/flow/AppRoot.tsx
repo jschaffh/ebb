@@ -121,9 +121,8 @@ export default function AppRoot() {
                 } else {
                     autosave.prime();
                 }
-                if (opened.older) {
-                    toast.warning(olderCopyMessage(path, opened.older), { duration: 20_000 });
-                }
+                const older = olderCopyMessage(path, opened);
+                if (older) toast.warning(older, { duration: 20_000 });
                 void noteOpened(path);
                 void reportOpenPath(path);
                 // Drop the one-shot marker so a later refresh loads this flow

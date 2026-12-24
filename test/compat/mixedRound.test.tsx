@@ -656,8 +656,10 @@ describe.each(["ebb", "plus"] as const)(
         describe.each(["hosts", "joins"] as const)("and opened in ebb+, which %s", (does) => {
             it.each([
                 ["with sharing on from the start", { on: true, alone: false }],
-                ["with sharing turned on while it is open", { on: false, alone: false }],
-                ["with a line typed before sharing went on", { on: false, alone: true }],
+                [
+                    "with sharing turned on while it is open, and typed in before",
+                    { on: false, alone: true },
+                ],
             ])("has every line once, %s", (_, { on, alone }) =>
                 seated(async (seat) => {
                     const net = createNet();

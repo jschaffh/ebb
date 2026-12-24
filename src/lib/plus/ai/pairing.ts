@@ -366,16 +366,11 @@ function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
 }
 
 /** The fuller of two names for one person, or the new person. */
-function merged(old: Debater, { guess, ...next }: Slot): Slot {
-    const same = !isEmpty(old) && isSame(old, next);
+function merged(old: Debater, next: Debater): Debater {
     const fuller = (a: string, b: string) => (b.trim().length > a.trim().length ? b : a);
-    const name = same
+    return !isEmpty(old) && isSame(old, next)
         ? { first: fuller(old.first, next.first), last: fuller(old.last, next.last) }
-        : next;
-    // The guess is about which first name an initial goes with. Without a first
-    // name there is none, and Round Info may have had the two together already.
-    const joined = isWhole(name) && !(same && isWhole(old));
-    return guess && joined ? { ...name, guess } : name;
+        : { first: next.first, last: next.last };
 }
 
 /** How sure it is that two names are one person: more for each half that both have. */
@@ -393,6 +388,22 @@ function likeness(old: Debater, next: Slot | undefined): number {
 function inOrder(old: Pair, next: Slot[]): (Slot | undefined)[] {
     const fit = (a: number, b: number) => likeness(old[0], next[a]) + likeness(old[1], next[b]);
     return fit(1, 0) > fit(0, 1) ? [next[1], next[0]] : next;
+}
+
+/**
+ * Whether a merged name put a first name to a last name that nothing says go
+ * together: the paste may have had only initials, or only last names.
+ */
+function isGuess(old: Pair, next: (Slot | undefined)[], seat: 0 | 1, size: 1 | 2): boolean {
+    const [mine, theirs] = [next[seat], next[1 - seat]];
+    if (!mine || !isWhole(merged(old[seat], mine))) return false;
+    if (isWhole(old[seat]) && isSame(old[seat], mine)) return false;
+    if (isWhole(mine)) return mine.guess === true;
+    // Settled when the partner is known by a name of their own, and no question
+    // when both have the same one.
+    const partnerKnown = likeness(old[1 - seat], theirs) > 1;
+    const alike = Boolean(mine.last && theirs) && plain(mine.last) === plain(theirs!.last);
+    return size === 2 && !partnerKnown && !alike;
 }
 
 // --- Teams ---------------------------------------------------------------------
@@ -447,7 +458,7 @@ function namesFor(side: Side, read: PairingRead, scouting: Scouting, said: boole
 export type Doubt =
     /** The paste does not say it, so the model may have made it up. */
     | "unseen"
-    /** The paste does not say which partner has which initial. */
+    /** The paste does not say which partner has which last name or initial. */
     | "guess";
 
 type TextField = "tournament" | "round" | "flight" | "date" | "judge" | "affSchool" | "negSchool";
@@ -518,13 +529,15 @@ export function pairingChanges(
         const next = inOrder(old, debatersOf(team, size, old));
         const code = seen.words(team.code) ? plain(team.code) : "";
         const known = (part: string) => seen.words(part) || code.includes(plain(part));
-        (["first", "second"] as const).forEach((seat, i) => {
+        ([0, 1] as const).forEach((i) => {
+            const seat = i === 0 ? "first" : "second";
             const before = scouting[side][seat];
             const found = next[i];
-            const { guess, ...value }: Slot = found ? merged(old[i], found) : old[i];
+            const value = found ? merged(old[i], found) : old[i];
             if (fullName(value) === fullName(before)) return;
             const written = !found || (known(found.first) && known(found.last));
-            const doubt = written ? (guess ? "guess" : undefined) : "unseen";
+            const guessed = isGuess(old, next, i, size);
+            const doubt = !written ? "unseen" : guessed ? "guess" : undefined;
             changes.push({
                 field: `${side}.${seat}`,
                 label: speakers[i],

@@ -284,6 +284,32 @@ describe("what Round Info already says", () => {
         }
     });
 
+    it("marks a last name that could be either partner's", () => {
+        const lasts = (...names: string[]) => ({
+            debaters: names.map((last) => ({ first: null, last })),
+        });
+        const pasted = "Stuyvesant Ng & Wang, Bo";
+        const read = (names: Scouting["aff"], aff: object, event: "pf" | "ld" = "pf") =>
+            told(changesFor(answered({ aff }), pasted, event, named({ aff: names })));
+        const firsts = team(["Ana", ""], ["Bo", ""]);
+        const guessed = { "aff.first": "Ana Ng (guess)", "aff.second": "Bo Wang (guess)" };
+        expect(read(firsts, lasts("Ng", "Wang"))).toEqual(guessed);
+        expect(read(firsts, { code: "Ng & Wang" })).toEqual(guessed);
+        expect(read(firsts, lasts("Ng"))).toEqual({ "aff.first": "Ana Ng (guess)" });
+        expect(read(team(["", "Ng"], ["", "Wang"]), { debaters: [{ first: "Bo" }] })).toEqual({
+            "aff.first": "Bo Ng (guess)",
+        });
+        // Bo is Ng, two partners of one name are not told apart, and one debater has no partner.
+        expect(read(team(["Ana", ""], ["Bo", "Ng"]), lasts("Ng", "Wang"))).toEqual({
+            "aff.first": "Ana Wang",
+        });
+        expect(read(firsts, lasts("Ng", "Ng"))).toEqual({
+            "aff.first": "Ana Ng",
+            "aff.second": "Bo Ng",
+        });
+        expect(read(team(["Ana", ""]), lasts("Wang"), "ld")).toEqual({ "aff.first": "Ana Wang" });
+    });
+
     it("gives a debater with no last name the initial that is not their partner's", () => {
         for (const code of ["NW", "WN"]) {
             expect(over(team(["Ana", ""], ["Bo", "Ng"]), { code }), code).toEqual({

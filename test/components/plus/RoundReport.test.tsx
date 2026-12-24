@@ -210,13 +210,37 @@ describe("drafting from the flow", () => {
 });
 
 describe("a draft from AI", () => {
-    it("fills an empty box and is offered over a written one", () => {
+    it("waits to be taken, over an empty box as well", async () => {
         open(flowed());
         act(() => ai.onDraft("1AC - Taiwan"));
+        expect(stored()).toBeUndefined();
+        expect(panel()).toHaveTextContent("Use this draft as your report?");
+        expect(panel()).toHaveTextContent("1AC - Taiwan");
+        expect(screen.getByTestId("report-draft-replace")).toHaveTextContent(/^Use$/);
+        await click("report-draft-replace");
         expect(stored()).toBe("1AC - Taiwan");
+        expect(box()).toHaveFocus();
+
         act(() => ai.onDraft("1AC - Semiconductors"));
         expect(stored()).toBe("1AC - Taiwan");
-        expect(panel()).toHaveTextContent("1AC - Semiconductors");
+        expect(panel()).toHaveTextContent("Replace your report with this draft?");
+        expect(screen.getByTestId("report-draft-replace")).toHaveTextContent(/^Replace$/);
+    });
+
+    it("leaves the box empty when it is turned down", async () => {
+        open(flowed());
+        act(() => ai.onDraft("1AC - Taiwan"));
+        await click("report-draft-cancel");
+        expect(panel()).toBeNull();
+        expect(stored()).toBeUndefined();
+    });
+
+    it("asks about replacing once there is a report to replace", async () => {
+        open(flowed());
+        act(() => ai.onDraft("1AC - Taiwan"));
+        await userEvent.type(box(), "mine");
+        expect(panel()).toHaveTextContent("Replace your report with this draft?");
+        expect(stored()).toBe("mine");
     });
 
     it("ignores an empty draft", () => {

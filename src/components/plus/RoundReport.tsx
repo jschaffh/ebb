@@ -21,19 +21,27 @@ export default function RoundReport() {
     return <ReportBox key={round.id} round={round} />;
 }
 
+interface Offer {
+    /** What to say beside the draft. */
+    about?: string | null;
+    byAi?: boolean;
+}
+
 function ReportBox({ round }: { round: FlowRound }) {
     const setScouting = useFlowStore((s) => s.setScouting);
     const box = useRef<HTMLTextAreaElement>(null);
     const panel = useRef<HTMLDivElement>(null);
     /**
-     * A draft waiting on a yes, because the box already holds a report. An
-     * object, so asking for the same draft again brings it back into view.
+     * A draft waiting on a yes, because the box already holds a report or
+     * because AI wrote it. An object, so asking for the same draft again brings
+     * it back into view.
      */
     const [draft, setDraft] = useState<{ text: string } | null>(null);
     const [note, setNote] = useState<string | null>(null);
 
     const roundId = round.id;
     const report = round.scouting.report ?? "";
+    const written = report.trim() !== "";
 
     // Escape and Tab should answer the draft, but one that lands while the
     // debater is typing does not take the caret.
@@ -53,21 +61,25 @@ function ReportBox({ round }: { round: FlowRound }) {
     /**
      * Takes a draft into the box, or holds it when that would replace a report.
      * Reads the store because a draft can come back long after it was asked for.
+     *
+     * What AI wrote is always held. It is a proposal, a partner may have typed
+     * what it was made from, and the box goes to them and into the file.
      */
-    function offer(text: string, about: string | null = null) {
+    function offer(text: string, { about = null, byAi = false }: Offer = {}) {
         const current = useFlowStore.getState().round;
         if (current?.id !== roundId || !text.trim()) return;
-        const written = current.scouting.report?.trim();
-        if (!written) {
-            write(text);
-            setDraft(null);
-            setNote(about);
-        } else if (written === text.trim()) {
+        const already = current.scouting.report?.trim();
+        if (already === text.trim()) {
             setDraft(null);
             setNote("The report already says this.");
-        } else {
+            return;
+        }
+        setNote(about);
+        if (already || byAi) {
             setDraft({ text });
-            setNote(about);
+        } else {
+            write(text);
+            setDraft(null);
         }
     }
 
@@ -75,12 +87,12 @@ function ReportBox({ round }: { round: FlowRound }) {
         const result = draftReport(round);
         if (result.ok) {
             const { unnamed } = result;
-            offer(
-                result.text,
-                unnamed > 0
-                    ? `Left out ${unnamed} ${unnamed === 1 ? "sheet" : "sheets"} with no title.`
-                    : null,
-            );
+            offer(result.text, {
+                about:
+                    unnamed > 0
+                        ? `Left out ${unnamed} ${unnamed === 1 ? "sheet" : "sheets"} with no title.`
+                        : null,
+            });
             return;
         }
         setDraft(null);
@@ -138,12 +150,12 @@ function ReportBox({ round }: { round: FlowRound }) {
                 >
                     Draft from flow
                 </Button>
-                <AiReportDraft onDraft={(text) => offer(text)} />
+                <AiReportDraft onDraft={(text) => offer(text, { byAi: true })} />
                 <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={!report.trim()}
+                    disabled={!written}
                     data-testid="report-copy"
                     onClick={copy}
                 >
@@ -171,7 +183,9 @@ function ReportBox({ round }: { round: FlowRound }) {
                     className="border-border bg-muted/40 flex scroll-my-4 flex-col gap-3 rounded-md border p-3 outline-none"
                 >
                     <p className="text-muted-foreground text-xs">
-                        Replace your report with this draft?
+                        {written
+                            ? "Replace your report with this draft?"
+                            : "Use this draft as your report?"}
                     </p>
                     <p className="text-sm break-words whitespace-pre-wrap">{draft.text}</p>
                     <div className="flex flex-wrap items-center gap-2">
@@ -181,7 +195,7 @@ function ReportBox({ round }: { round: FlowRound }) {
                             data-testid="report-draft-replace"
                             onClick={() => settle(draft.text)}
                         >
-                            Replace
+                            {written ? "Replace" : "Use"}
                         </Button>
                         <Button
                             type="button"

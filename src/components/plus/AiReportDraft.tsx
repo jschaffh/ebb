@@ -14,8 +14,8 @@ import { useFlowStore } from "@/lib/store/useFlowStore";
 import { useAiRequest } from "./useAiRequest";
 
 /**
- * Offers a round report drafted by AI. The box it sits in decides what happens
- * to a draft, so a text the debater already wrote is never replaced from here.
+ * Asks AI for a round report. The box it sits in shows a draft and waits for the
+ * debater to take it, so nothing is written from here.
  */
 export default function AiReportDraft({ onDraft }: { onDraft: (text: string) => void }) {
     // A round of its own each, so one round's draft never lands in another's report.

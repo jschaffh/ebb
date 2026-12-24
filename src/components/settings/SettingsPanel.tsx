@@ -17,6 +17,7 @@ import { toast } from "sonner";
 
 import AbbreviationSettings from "@/components/plus/AbbreviationSettings";
 import AiSettings from "@/components/plus/AiSettings";
+import ThemeSettings from "@/components/plus/ThemeSettings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -58,22 +59,15 @@ import { getFlowFs } from "@/lib/persistence/flowFs";
 import { displayPath } from "@/lib/persistence/flowPaths";
 import { isMacPlatform } from "@/lib/platform";
 import { APP_NAME, updatesLive } from "@/lib/plus/brand";
+import { useDefaultSideColors } from "@/lib/plus/usePlusTheme";
 import { useCollabStore } from "@/lib/store/useCollabStore";
 import { type SidebarPosition, useFlowStore } from "@/lib/store/useFlowStore";
-import { DEFAULT_SIDE_COLORS } from "@/lib/theme/applySideColors";
-import type { ThemeMode } from "@/lib/theme/mode";
 import { getCurrentVersion, getSystemInfo, isDesktop } from "@/lib/update/adapter";
 import type { UpdateUiState } from "@/lib/update/useAutoUpdate";
 import { cn } from "@/lib/utils";
 
 import { useUpdate } from "../update/UpdateProvider";
 import SettingRow from "./SettingRow";
-
-const THEME_OPTIONS: { id: ThemeMode; label: string }[] = [
-    { id: "light", label: "Light" },
-    { id: "dark", label: "Dark" },
-    { id: "system", label: "System" },
-];
 
 const SIDEBAR_POSITION_OPTIONS: { id: SidebarPosition; label: string }[] = [
     { id: "left", label: "Left" },
@@ -151,13 +145,12 @@ export default function SettingsPanel() {
     const setSettingsOpen = useFlowStore((s) => s.setSettingsOpen);
     const flowFont = useFlowStore((s) => s.flowFont);
     const setFlowFont = useFlowStore((s) => s.setFlowFont);
-    const theme = useFlowStore((s) => s.theme);
-    const setTheme = useFlowStore((s) => s.setTheme);
     const sidebarPosition = useFlowStore((s) => s.sidebarPosition);
     const setSidebarPosition = useFlowStore((s) => s.setSidebarPosition);
     const affColor = useFlowStore((s) => s.affColor);
     const negColor = useFlowStore((s) => s.negColor);
     const setSideColor = useFlowStore((s) => s.setSideColor);
+    const defaultSideColors = useDefaultSideColors();
     const rfdVim = useFlowStore((s) => s.rfdVim);
     const setRfdVim = useFlowStore((s) => s.setRfdVim);
     const insertPaste = useFlowStore((s) => s.insertPaste);
@@ -369,42 +362,7 @@ export default function SettingsPanel() {
                         {category === "ai" && <AiSettings />}
                         {category === "display" && (
                             <div className="flex flex-col">
-                                <SettingRow
-                                    title="Theme"
-                                    control={
-                                        <div
-                                            role="radiogroup"
-                                            aria-label="Theme"
-                                            className="flex items-center gap-1"
-                                        >
-                                            {THEME_OPTIONS.map((t) => {
-                                                const checked = t.id === theme;
-                                                return (
-                                                    <label
-                                                        key={t.id}
-                                                        className={cn(
-                                                            "flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-[13px] transition-colors",
-                                                            checked
-                                                                ? "bg-accent text-foreground"
-                                                                : "text-muted-foreground hover:bg-accent/50",
-                                                        )}
-                                                    >
-                                                        <input
-                                                            type="radio"
-                                                            name="theme"
-                                                            value={t.id}
-                                                            checked={checked}
-                                                            onChange={() => setTheme(t.id)}
-                                                            data-testid={`theme-${t.id}`}
-                                                            className="accent-sel"
-                                                        />
-                                                        {t.label}
-                                                    </label>
-                                                );
-                                            })}
-                                        </div>
-                                    }
-                                />
+                                <ThemeSettings />
                                 <SettingRow
                                     title="Sidebar"
                                     control={
@@ -609,7 +567,7 @@ export default function SettingsPanel() {
                                             {SIDE_OPTIONS.map((s) => {
                                                 const value =
                                                     (s.id === "aff" ? affColor : negColor) ??
-                                                    DEFAULT_SIDE_COLORS[s.id];
+                                                    defaultSideColors[s.id];
                                                 return (
                                                     <label
                                                         key={s.id}

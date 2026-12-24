@@ -19,6 +19,12 @@ import {
 
 const { colors } = PRESET_THEMES.cream;
 const mine: CustomThemes = { mine: { name: "Mine", base: "light", colors } };
+/** The settings as `withTheme` takes them, with nothing in the file it could not read. */
+const having = (theme: string | null, themes: CustomThemes) => ({
+    theme,
+    themes,
+    unread: { themes: [] as string[] },
+});
 
 describe("theme presets", () => {
     it("ships seven, each whole and in order", () => {
@@ -45,6 +51,17 @@ describe("theme presets", () => {
         const themes = resolveThemes({ odd: { name: "Odd", base: "dark", colors } });
         expect(themes.odd.base).toBe("light");
         expect(baseOf({ ...colors, background: "#101010" })).toBe("dark");
+    });
+
+    it("takes a color as short as the editor does, and no shorter", () => {
+        const read = (sheet: unknown) =>
+            resolveThemes({ odd: { name: "Odd", colors: { ...colors, sheet } } }).odd?.colors.sheet;
+        expect(["#fff", "FDF7E8", " #Fdf7e8 "].map(read)).toEqual([
+            "#ffffff",
+            "#fdf7e8",
+            "#fdf7e8",
+        ]);
+        expect(["#fdf7e", "white", 0xffffff, null].map(read)).toEqual(Array(4).fill(undefined));
     });
 });
 
@@ -88,7 +105,7 @@ describe("naming a new theme", () => {
     });
 
     it("does not let a number for a name jump the list", () => {
-        const { themes } = withTheme({ theme: null, themes: mine }, null, { name: "2024", colors });
+        const { themes } = withTheme(having(null, mine), null, { name: "2024", colors });
         expect(Object.keys(themes)).toEqual(["mine", "theme-2024"]);
     });
 
@@ -109,20 +126,26 @@ describe("naming a new theme", () => {
 
 describe("changing the list", () => {
     it("stores a new theme under a new id and turns it on", () => {
-        const next = withTheme({ theme: null, themes: mine }, null, { name: " Mine ", colors });
+        const next = withTheme(having(null, mine), null, { name: " Mine ", colors });
         expect(next.theme).toBe("mine-2");
         expect(next.themes["mine-2"]).toEqual({ name: "Mine", base: "light", colors });
         expect(next.themes.mine).toBe(mine.mine);
     });
 
     it("does not hand a new theme the id a setting still points at", () => {
-        const next = withTheme({ theme: "ghost", themes: {} }, null, { name: "Ghost", colors });
+        const next = withTheme(having("ghost", {}), null, { name: "Ghost", colors });
         expect(next.theme).toBe("ghost-2");
     });
 
+    it("does not write over a theme in the file that it could not read", () => {
+        const file = { theme: null, themes: {}, unread: { themes: ["ocean"] } };
+        const next = withTheme(file, null, { name: "Ocean", colors });
+        expect(Object.keys(next.themes)).toEqual(["ocean-2"]);
+    });
+
     it("keeps an edited theme's id and place, and works its base out again", () => {
-        const two = withTheme({ theme: null, themes: mine }, null, { name: "Two", colors }).themes;
-        const next = withTheme({ theme: "two", themes: two }, "mine", {
+        const two = withTheme(having(null, mine), null, { name: "Two", colors }).themes;
+        const next = withTheme(having("two", two), "mine", {
             name: "Renamed",
             colors: { ...colors, background: "#101010" },
         });

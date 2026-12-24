@@ -98,7 +98,7 @@ fn json_scalar_to_toml(v: &Json) -> Option<Toml> {
     }
 }
 
-fn set_scalar(table: &mut Table, key: &str, v: &Json) {
+pub(crate) fn set_scalar(table: &mut Table, key: &str, v: &Json) {
     let Some(mut new_val) = json_scalar_to_toml(v) else {
         return;
     };
@@ -125,6 +125,10 @@ fn merge_into(table: &mut Table, obj: &serde_json::Map<String, Json>, authoritat
         match val {
             Json::Null => {
                 table.remove(key);
+            }
+            // Ours, and pruned with more care: what is in it may be a debater's.
+            Json::Object(inner) if key == "plus" && !authoritative => {
+                crate::plus_table::merge(table, inner);
             }
             Json::Object(inner) => {
                 if !table.get(key).map(Item::is_table).unwrap_or(false) {
@@ -159,7 +163,6 @@ fn render_toml(existing: Option<&str>, config: &Json) -> Result<String, String> 
     if let Json::Object(obj) = config {
         merge_into(doc.as_table_mut(), obj, false);
     }
-    crate::plus_order::keep(&mut doc, config);
     Ok(doc.to_string())
 }
 

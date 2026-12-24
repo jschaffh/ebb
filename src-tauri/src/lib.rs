@@ -16,7 +16,7 @@ mod folder_access;
 mod library;
 mod menu;
 mod pairing;
-mod plus_order;
+mod plus_table;
 mod shutdown;
 mod sidecar;
 mod swap;

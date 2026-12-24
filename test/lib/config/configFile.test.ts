@@ -54,6 +54,7 @@ const sample: AppConfig = {
         abbreviations: { "t/": "Turn:" },
         theme: "cream",
         themes: {},
+        unread: { abbreviations: [], themes: [] },
         aiEnabled: true,
         aiProvider: "openrouter",
         aiModels: { anthropic: "claude-haiku-5-5", openrouter: "anthropic/claude-sonnet-5.6" },

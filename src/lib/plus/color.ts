@@ -14,11 +14,6 @@ const channels = (hex: string): Triple => [
 const toHex = (rgb: Triple): string =>
     `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
 
-/** Whether text is a full hex color, which is all a theme stores. */
-export function isHexColor(value: unknown): value is string {
-    return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
-}
-
 /** The color a debater typed: with or without the hash, and the short form too. */
 export function parseHexColor(text: string): string | null {
     const digits = text.trim().replace(/^#/, "").toLowerCase();

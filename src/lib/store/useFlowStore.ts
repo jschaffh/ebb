@@ -29,7 +29,7 @@ import {
     type FlowSheet,
 } from "@/lib/model/flow";
 import type { Scouting, Side } from "@/lib/model/types";
-import { type PlusSettings, resolvePlus } from "@/lib/plus/settings";
+import { changePlus, type PlusSettings, resolvePlus } from "@/lib/plus/settings";
 import { DECISION_SPEECHES_DEFAULT } from "@/lib/rfd/decisionView";
 import { resolveThemeMode, type ThemeMode } from "@/lib/theme/mode";
 import { loadUpdateConfig, saveUpdateConfig } from "@/lib/update/settings";
@@ -1164,7 +1164,7 @@ export const useFlowStore = create<FlowStore>()((set, get) => ({
         set({ flowsDir });
     },
 
-    setPlus: (patch) => persistDisplay(set, get, { plus: { ...get().plus, ...patch } }),
+    setPlus: (patch) => persistDisplay(set, get, { plus: changePlus(get().plus, patch) }),
 
     setUpdateConfig(patch) {
         const updateConfig = { ...get().updateConfig, ...patch };

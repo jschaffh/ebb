@@ -5,7 +5,7 @@
  * nothing below applies and the app looks exactly as ebb does.
  */
 
-import { isDark, isHexColor } from "./color";
+import { isDark, parseHexColor } from "./color";
 
 export type ThemeBase = "light" | "dark";
 
@@ -125,8 +125,9 @@ function resolveTheme(raw: unknown): CustomTheme | null {
     const colors = {} as ThemeColors;
     for (const key of THEME_COLOR_KEYS) {
         const value = (from as Record<string, unknown>)[key];
-        if (!isHexColor(value)) return null;
-        colors[key] = value.toLowerCase();
+        const color = typeof value === "string" ? parseHexColor(value) : null;
+        if (color === null) return null;
+        colors[key] = color;
     }
     return { name, base: baseOf(colors), colors };
 }
@@ -134,7 +135,8 @@ function resolveTheme(raw: unknown): CustomTheme | null {
 /**
  * The themes in a hand-editable file that hold together. One with a color
  * missing or misspelled is left out whole, because the values are written into
- * a stylesheet and a guess would be a theme nobody made.
+ * a stylesheet and a guess would be a theme nobody made. It stays in the file
+ * (`unread` in `settings.ts`).
  */
 export function resolveThemes(raw: unknown): CustomThemes {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
@@ -196,13 +198,16 @@ export interface ThemeChoice {
     themes: CustomThemes;
 }
 
-/** Stores a theme and turns it on. `id` is null for one that is new. */
+/**
+ * Stores a theme and turns it on. `id` is null for one that is new, which is
+ * also kept off the ids in the file whose themes could not be read.
+ */
 export function withTheme(
-    { theme, themes }: ThemeChoice,
+    { theme, themes, unread }: ThemeChoice & { unread: { themes: readonly string[] } },
     id: string | null,
     { name, colors }: Pick<CustomTheme, "name" | "colors">,
 ): ThemeChoice {
-    const under = id ?? newThemeId(name, [theme, ...Object.keys(themes)]);
+    const under = id ?? newThemeId(name, [theme, ...Object.keys(themes), ...unread.themes]);
     const entry = { name: name.trim(), base: baseOf(colors), colors };
     return { theme: under, themes: { ...themes, [under]: entry } };
 }

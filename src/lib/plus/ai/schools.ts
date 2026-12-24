@@ -76,7 +76,9 @@ function isLettersOf(a: string[], b: string[]): boolean {
  * be the other written shorter, 0 for two schools, and null where one is blank,
  * which says nothing.
  */
-export function schoolMatch(a: string, b: string): 0 | 1 | 2 | null {
+export type SchoolMatch = 0 | 1 | 2 | null;
+
+export function schoolMatch(a: string, b: string): SchoolMatch {
     const [x, y] = [schoolWords(a), schoolWords(b)];
     if (x.length === 0 || y.length === 0) return null;
     if (withoutHighSchool(x).join("") === withoutHighSchool(y).join("")) return 2;

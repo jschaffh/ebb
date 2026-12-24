@@ -148,6 +148,25 @@ describe("filling in", () => {
         expect(scouting().tournament).toBe("Glenbrooks");
     });
 
+    it("leaves a nickname as it was typed until the debater takes the other name", async () => {
+        const code = { school: "Lynbrook", code: "MN" };
+        onDesktop(answered({ aff: { ...code, debaters: [{ first: "Michael", last: null }] } }));
+        const mike = { ...scouting().aff, first: { first: "Mike", last: "Ng" } };
+        useFlowStore.getState().setScouting({ aff: mike });
+        open();
+        await fillFrom("AFF Lynbrook MN\nMichael : he/him/his");
+        const row = await screen.findByTestId("pairing-aff.first");
+        expect(row).toHaveTextContent("Mike NgMichael NgCheck the name");
+        await waitFor(() => expect(screen.getByTestId("pairing-apply")).toHaveFocus());
+        await userEvent.keyboard("{Enter}");
+        expect(scouting()).toMatchObject({ affSchool: "Lynbrook", aff: mike });
+
+        await fillFrom("AFF Lynbrook MN\nMichael : he/him/his");
+        await userEvent.click(await screen.findByTestId("pairing-aff.first"));
+        await userEvent.click(screen.getByTestId("pairing-apply"));
+        expect(scouting().aff.first).toEqual({ first: "Michael", last: "Ng" });
+    });
+
     it("swaps the teams, under what the event calls the sides", async () => {
         useFlowStore.getState().loadRound(makeFlowRound({ event: "parli" }));
         onDesktop(

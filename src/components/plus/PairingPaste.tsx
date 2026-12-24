@@ -29,6 +29,8 @@ import { useAiRequest } from "./useAiRequest";
 const DOUBTS: Record<Doubt, string> = {
     unseen: "Not in your paste",
     guess: "Could be either partner",
+    name: "Check the name",
+    kept: "Check the name",
     team: "Check the team",
 };
 

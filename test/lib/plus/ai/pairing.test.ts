@@ -352,6 +352,58 @@ describe("what Round Info already says", () => {
         }
     });
 
+    it("does not cut a typed last name to an initial for another first name", () => {
+        const firsts = (...names: string[]) => names.map((first) => ({ first, last: null }));
+        const read = (names: Scouting["aff"], aff: object, event: "pf" | "ld" = "pf") => {
+            const scouting = named({ affSchool: "Lynbrook", aff: names });
+            const pasted = "AFF Lynbrook MN WN NK Michael Elizabeth Bo Cy Ng Wang";
+            const changes = changesFor(
+                answered({ aff: { school: "Lynbrook", ...aff } }),
+                pasted,
+                event,
+                scouting,
+            );
+            const kept = applyPairing(scouting, changes.filter(isTrusted)).aff ?? names;
+            return { told: told(changes), kept };
+        };
+        const mike = team(["Mike", "Ng"]);
+        const card = { code: "MN", debaters: firsts("Michael") };
+        expect(read(mike, card, "ld")).toEqual({
+            told: { "aff.first": "Michael Ng (name)" },
+            kept: mike,
+        });
+
+        const two = team(["Mike", "Ng"], ["Liz", "Wang"]);
+        for (const names of [
+            ["Elizabeth", "Michael"],
+            ["Michael", "Elizabeth"],
+        ]) {
+            const { told: changed, kept } = read(two, { code: "WN", debaters: firsts(...names) });
+            expect(Object.values(changed), names[0]).toEqual([
+                `${names[1]} Ng (name)`,
+                `${names[0]} Wang (name)`,
+            ]);
+            expect(kept, names[0]).toEqual(two);
+        }
+        // One who is there by the same name says that the other is there too.
+        const bo = team(["Mike", "Ng"], ["Bo", "Wang"]);
+        const one = read(bo, { code: "WN", debaters: firsts("Bo", "Michael") });
+        expect(one).toEqual({ told: { "aff.first": "Michael Ng (name)" }, kept: bo });
+
+        // Another partner makes it another team, and the initial chance.
+        const others = read(two, { code: "NK", debaters: firsts("Cy", "Bo") });
+        expect(others.kept).toEqual(team(["Cy", "N"], ["Bo", "K"]));
+        // A last name in full is no loss, and the partners keep their order.
+        const debaters = [
+            { first: "Elizabeth", last: "Wang" },
+            { first: "Michael", last: "Ng" },
+        ];
+        expect(read(two, { debaters }).told).toEqual({
+            "aff.first": "Michael Ng",
+            "aff.second": "Elizabeth Wang",
+        });
+    });
+
     it("replaces another team's name whole", () => {
         const scouting = named({ aff: team(["Al", "Zed"]) });
         const debaters = [{ first: null, last: "Rosen" }];
@@ -617,6 +669,35 @@ describe("teams that trade sides", () => {
             negSchool: "Stuyvesant",
             neg: round.aff,
         });
+    });
+
+    it("bring a nickname along as it was typed", () => {
+        const mike = named({
+            affSchool: "Stuyvesant",
+            aff: team(["Mike", "Ng"], ["Liz", "Wang"]),
+            negSchool: "Bronx Science",
+            neg: round.neg,
+        });
+        const debaters = [
+            { first: "Elizabeth", last: null },
+            { first: "Michael", last: null },
+        ];
+        const found = { ...flip, neg: { ...flip.neg, debaters } };
+        const pasted = "AFF Bronx Science WT / NEG Stuyvesant WN Elizabeth Michael";
+        const { changes, now } = entered(mike, found, pasted);
+        expect(now).toEqual(turned(mike));
+        expect(told(changes)).toMatchObject({
+            "neg.first": "Mike Ng (kept)",
+            "neg.second": "Liz Wang (kept)",
+        });
+
+        // Without a school it takes a person to say that this is the same team.
+        const alone = named({ aff: mike.aff });
+        const unsure = entered(alone, found, pasted);
+        expect(unsure.changes.some(isTrusted)).toBe(false);
+        // And a paste that names no sides leaves it on its own.
+        const read = readPairing(answered({ ...found, sides_known: false }))!;
+        expect(seated(read, alone, "pf")).toEqual(swapSides(read));
     });
 
     it("stay where Round Info has them when the paste names no sides", () => {

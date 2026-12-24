@@ -13,7 +13,7 @@ import type { Debater, Scouting, Side } from "@/lib/model/types";
 
 import type { AiObject, AiQuestion } from "./port";
 import { quoted } from "./quoted";
-import { schoolMatch } from "./schools";
+import { type SchoolMatch, schoolMatch } from "./schools";
 import { lettersOf, plain, wordsOf } from "./words";
 
 /** One round's worth of any paste, with room for the greetings around it. */
@@ -370,20 +370,28 @@ function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
     return slots;
 }
 
+/** The likeness of "Mike Ng" and "Michael N", who may be one person or two. */
+const NICKNAME = 0.5;
+
+/** How sure it is that two names are one person: more for each half that both have. */
+function likeness(old: Debater, next: Slot | undefined): number {
+    if (!next || isEmpty(old) || !agrees(old.last, next.last)) return 0;
+    const both = (half: "first" | "last") =>
+        lettersOf(old[half]) && lettersOf(next[half]) ? 2 : 0;
+    if (!agrees(old.first, next.first)) return both("last") && NICKNAME;
+    return 1 + both("first") + both("last");
+}
+
+/** Whether a paste has another first name, and only the initial of the last name typed. */
+const isCut = (old: Debater, next: Debater) =>
+    likeness(old, next) === NICKNAME && lettersOf(next.last).length < lettersOf(old.last).length;
+
 /** The fuller of two names for one person, or the new person. */
 function merged(old: Debater, next: Debater): Debater {
     const fuller = (a: string, b: string) => (lettersOf(b).length > lettersOf(a).length ? b : a);
     return !isEmpty(old) && isSame(old, next)
         ? { first: fuller(old.first, next.first), last: fuller(old.last, next.last) }
-        : { first: next.first, last: next.last };
-}
-
-/** How sure it is that two names are one person: more for each half that both have. */
-function likeness(old: Debater, next: Slot | undefined): number {
-    if (!next || isEmpty(old) || !isSame(old, next)) return 0;
-    const both = (half: "first" | "last") =>
-        lettersOf(old[half]) && lettersOf(next[half]) ? 2 : 0;
-    return 1 + both("first") + both("last");
+        : { first: next.first, last: isCut(old, next) ? old.last : next.last };
 }
 
 /**
@@ -435,15 +443,25 @@ const lineUp = (team: TeamRead, pair: Pair, size: 1 | 2) =>
 interface Fit {
     /** One of them is, by a last name or an initial. */
     some: boolean;
-    /** One of them cannot be. A first name beside a last name says nothing either way. */
+    /**
+     * One of them cannot be. A first name beside a last name says nothing either
+     * way, and nor does a nickname, unless the schools are two as well.
+     */
     other: boolean;
+    /** One of them may be, by a nickname. */
+    maybe: boolean;
 }
 
-function fitOf(pair: Pair, next: (Slot | undefined)[]): Fit {
+function fitOf(pair: Pair, next: (Slot | undefined)[], school: SchoolMatch): Fit {
     const each = pair.flatMap((old, i) =>
         next[i] && !isEmpty(old) ? [likeness(old, next[i])] : [],
     );
-    return { some: each.some((fit) => fit > 1), other: each.includes(0) };
+    const maybe = each.includes(NICKNAME);
+    return {
+        some: each.some((fit) => fit > 1),
+        other: each.includes(0) || (maybe && school === 0),
+        maybe,
+    };
 }
 
 /** How sure it is that two teams with the same debaters are one, at two schools. */
@@ -457,11 +475,12 @@ const ONLY_NAMES = 1;
  */
 function sameness(team: TeamRead, had: Team, size: 1 | 2): number {
     const school = schoolMatch(team.school, had.school);
-    const { some, other } = fitOf(had.pair, lineUp(team, had.pair, size));
+    const { some, other, maybe } = fitOf(had.pair, lineUp(team, had.pair, size), school);
     if (other && !some) return 0;
     const names = some && !other ? 1 : 0;
     if (school === 0) return names * ONLY_NAMES;
-    return (school ? 3 + school : 0) + 2 * names;
+    const sure = (school ? 3 + school : 0) + 2 * names;
+    return sure || (maybe && !other ? ONLY_NAMES : 0);
 }
 
 const across = (side: Side): Side => (side === "aff" ? "neg" : "aff");
@@ -516,9 +535,9 @@ function placed(
     said: (value: string) => boolean,
 ): Placed {
     const there = lineUp(team, old.pair, size);
-    const { some, other } = fitOf(old.pair, there);
-    const strangers = other && !some;
     const match = schoolMatch(team.school, old.school);
+    const { some, other } = fitOf(old.pair, there, match);
+    const strangers = other && !some;
     // A school the model spells out is not made up when Round Info has it too.
     const typed = said(team.school)
         ? undefined
@@ -539,7 +558,10 @@ function placed(
     // A school the paste does not say may be the model's mistake, and a mistake
     // is no reason to give up a name either.
     const replaced = another && (crossed ? other : known);
-    const pair: Pair = replaced ? [NOBODY, NOBODY] : old.pair;
+    // One initial in common is chance when the other debater is somebody else.
+    const isGone = (i: 0 | 1) =>
+        replaced || (other && likeness(old.pair[i], there[i]) === NICKNAME);
+    const pair: Pair = [isGone(0) ? NOBODY : old.pair[0], isGone(1) ? NOBODY : old.pair[1]];
     return {
         school: (typed ?? team.school) || brought,
         known,
@@ -558,11 +580,16 @@ export type Doubt =
     | "unseen"
     /** The paste does not say which partner has which last name or initial. */
     | "guess"
+    /** The paste has another first name for who may be the same debater. The typed one stays. */
+    | "name"
+    /** The same, of a typed name that goes along with a team that moves. */
+    | "kept"
     /** It is not sure which team this is, so all of the team starts left out together. */
     | "team";
 
 /** Whether a change starts ticked. */
-export const isTrusted = ({ doubt }: PairingChange): boolean => !doubt || doubt === "guess";
+export const isTrusted = ({ doubt }: PairingChange): boolean =>
+    !doubt || doubt === "guess" || doubt === "kept";
 
 type TextField = "tournament" | "round" | "flight" | "date" | "judge" | "affSchool" | "negSchool";
 type DebaterField = `${Side}.${"first" | "second"}`;
@@ -661,14 +688,16 @@ function teamChanges(
         ([0, 1] as const).forEach((i) => {
             const seat = i === 0 ? "first" : "second";
             const [had, found] = [now.pair[i], now.next[i]];
-            const value = found ? merged(had, found) : had;
+            const cut = found !== undefined && isCut(had, found);
+            const value = found && !(cut && crossed) ? merged(had, found) : had;
             const [was, after] = [fullName(scouting[side][seat]), fullName(value)];
             if (after === was) return;
             // What Round Info has already is nothing the model made up.
             const own = !found || after === fullName(had);
             const written = own || (isSaid(found.first) && isSaid(found.last));
             const guessed = isGuess(now.pair, now.next, i, size);
-            const doubt = !written ? "unseen" : guessed ? "guess" : undefined;
+            const named = cut ? (crossed ? "kept" : "name") : undefined;
+            const doubt = !written ? "unseen" : (named ?? (guessed ? "guess" : undefined));
             rows.push({
                 field: `${side}.${seat}`,
                 label: speakers[i],

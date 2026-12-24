@@ -3,10 +3,22 @@
 ; needs. `Software\Classes\ebb flow` is what ebb's installer makes and its
 ; uninstaller removes, so it says whether ebb is here.
 
-; The same as ebb's. See hooks.nsh for what the two values do.
+; The two values are the same as ebb's. See hooks.nsh for what they do.
+;
+; `ebb flow_backup` is what ebb's uninstaller will put back as the app for .ebb
+; files. With ebb installed first that is nothing, or ebb itself after an update
+; of it, and a flow would open in neither app. Any other app is left as it is.
 !macro NSIS_HOOK_POSTINSTALL
   WriteRegStr SHCTX "Software\Classes\.ebb" "PerceivedType" "text"
   WriteRegStr SHCTX "Software\Classes\.ebb" "Content Type" "application/json"
+  ReadRegStr $R1 SHCTX "Software\Classes\ebb flow" ""
+  ReadRegStr $R2 SHCTX "Software\Classes\.ebb" "ebb flow_backup"
+  ${If} $R1 != ""
+    ${If} $R2 == ""
+    ${OrIf} $R2 == "ebb flow"
+      WriteRegStr SHCTX "Software\Classes\.ebb" "ebb flow_backup" "ebb+ flow"
+    ${EndIf}
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -19,7 +31,8 @@
 
 ; The uninstaller has just put back whatever opened .ebb files when ebb+ was last
 ; installed. After an update of ebb+ that is ebb+ itself, now gone, and if ebb was
-; installed second it is nothing at all. Any other app is left as it is.
+; installed second it is nothing at all. Any other app is left as it is. Nor may
+; ebb's own uninstaller hand the files to ebb+ from here on.
 !macro NSIS_HOOK_POSTUNINSTALL
   ReadRegStr $R1 SHCTX "Software\Classes\ebb flow" ""
   ReadRegStr $R2 SHCTX "Software\Classes\.ebb" ""
@@ -28,5 +41,9 @@
     ${OrIf} $R2 == "ebb+ flow"
       WriteRegStr SHCTX "Software\Classes\.ebb" "" "ebb flow"
     ${EndIf}
+  ${EndIf}
+  ReadRegStr $R1 SHCTX "Software\Classes\.ebb" "ebb flow_backup"
+  ${If} $R1 == "ebb+ flow"
+    WriteRegStr SHCTX "Software\Classes\.ebb" "ebb flow_backup" ""
   ${EndIf}
 !macroend

@@ -1,5 +1,5 @@
 /**
- * What the Windows installer leaves of `.ebb` when ebb+ is uninstalled. The
+ * What the Windows installers leave of `.ebb` when ebb or ebb+ is uninstalled. The
  * hooks are run from the file itself, over a registry of plain objects, between
  * the bundler's own two steps as its `FileAssociation.nsh` has them.
  */
@@ -104,6 +104,36 @@ describe("uninstalling ebb+ on Windows", () => {
     });
 
     it("sets on install what ebb's installer sets", () => {
-        expect(macro(PLUS, "NSIS_HOOK_POSTINSTALL")).toEqual(macro(EBB, "NSIS_HOOK_POSTINSTALL"));
+        const ebbs = macro(EBB, "NSIS_HOOK_POSTINSTALL");
+        expect(macro(PLUS, "NSIS_HOOK_POSTINSTALL").slice(0, ebbs.length)).toEqual(ebbs);
+    });
+});
+
+describe("uninstalling ebb on Windows", () => {
+    it.each<[string, App[]]>([
+        ["ebb+ came after it", [EBB, PLUS]],
+        ["it was updated before ebb+ came", [EBB, EBB, PLUS]],
+        ["ebb+ was updated", [EBB, PLUS, PLUS]],
+        ["it was updated once since", [EBB, PLUS, EBB]],
+        ["ebb+ was there first", [PLUS, EBB]],
+    ])("leaves flows opening in ebb+ when %s", (_name, installs) => {
+        installs.forEach(install);
+        uninstall(EBB);
+        expect(ebbFiles()[0]).toBe("ebb+ flow");
+    });
+
+    it("is not sent to an ebb+ that has gone", () => {
+        [EBB, PLUS].forEach(install);
+        uninstall(PLUS);
+        uninstall(EBB);
+        expect(ebbFiles()).toEqual(["", "", ""]);
+    });
+
+    it("gives back another app that had them before ebb", () => {
+        set(`${CLASSES}.ebb`, "", "Editor.File");
+        [EBB, PLUS].forEach(install);
+        uninstall(PLUS);
+        uninstall(EBB);
+        expect(ebbFiles()[0]).toBe("Editor.File");
     });
 });

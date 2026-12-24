@@ -69,7 +69,8 @@ export interface CellMeta {
     extendOf?: string;
     /**
      * An argument number set by hand: "3", "2-3", "=" for part of the answer
-     * above, or "-" for none.
+     * above, or "-" for none. "~" is part of the answer above as well, on a row that
+     * was blank, so that the answers below it are where they were.
      */
     num?: string;
     /**

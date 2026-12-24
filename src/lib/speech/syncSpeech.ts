@@ -50,6 +50,7 @@ import {
 
 import { citeIn, oneLine } from "./cellLine";
 import { bringsCard, docAfter, docChanges, idsIn } from "./docEdits";
+import { cutLabels, rawText } from "./docLabels";
 import { editFlow, type Cell } from "./flowEdits";
 import { flowAuthor, writeFromDoc, type OpenCell } from "./flowPort";
 import { cellId, headingKey, isUuid, madeFor, newCellId, uuidFrom } from "./lineIds";
@@ -67,6 +68,7 @@ import {
     sayingOf,
     strayHeadings,
 } from "./naming";
+import { MOST_HEADING, NumberWords } from "./numberWords";
 import { readDoc, type DocLine, type DocReading } from "./readDoc";
 import { headingCopies, pastedAs, putInTwice } from "./sameLine";
 import { sharing, type Turn } from "./sharing";
@@ -77,12 +79,13 @@ import {
     type SpeechLine,
     type SpeechSettings,
 } from "./speechLines";
-import { columnOf } from "./speechNumbers";
+import { columnOf, namesInNumbers } from "./speechNumbers";
 import {
     agreeOn,
     blankMemory,
     holdsDoc,
     letGoOfDoc,
+    noteLabel,
     noteSent,
     recall,
     remember,
@@ -199,9 +202,25 @@ const cellsOf = (lines: readonly SpeechLine[]) => lines.filter(({ role }) => !ro
 
 const some = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
+/** Whether `said` is these words with something typed around them, or with a few others. */
+function isMostly(said: string, words: string): boolean {
+    if (said === "" || words === "") return false;
+    if (said.startsWith(words) || said.endsWith(words)) return true;
+    const [now, was] = [said.split(" "), words.split(" ")];
+    const kept = was.filter((word) => now.includes(word)).length;
+    return kept >= 2 && kept * 2 >= Math.max(now.length, was.length);
+}
+
 /** The settings a sync reads, for hearing when one of them changes. */
 const settingsKey = (s: FlowState) =>
-    JSON.stringify([numberSettingsOf(s), s.speechHeadings, s.speechAfterNumber, s.speechBlockName]);
+    JSON.stringify([
+        numberSettingsOf(s),
+        s.speechHeadings,
+        s.speechHeadingText,
+        s.speechAfterNumber,
+        s.speechNumberLine,
+        s.speechBlockName,
+    ]);
 
 export class SpeechSync {
     private stopped = false;
@@ -219,6 +238,7 @@ export class SpeechSync {
     private run: number | null = null;
 
     // --- What is known of it -----------------------------------------------------
+    private readonly startedAt = Date.now();
     private memory: DocMemory | null = null;
     /** Whether the doc and the flow have not been put side by side since a start. */
     private first = true;
@@ -249,6 +269,8 @@ export class SpeechSync {
     private fetched: ReadonlySet<string> = new Set();
     /** Lines the debater asked to have deleted in the doc as well. */
     private doomed = new Set<string>();
+    /** Lines ebb left in the doc whose answer goes on, and which have its number yet. */
+    private stillNumbered = new Set<string>();
     /** What they have said to go ahead with, until a pass has. */
     private readonly allowed = new Set<"lines" | "remove" | "restore">();
     private title = "";
@@ -476,6 +498,7 @@ export class SpeechSync {
             this.first = true;
             this.touched.clear();
             this.doomed.clear();
+            this.stillNumbered.clear();
             this.isAfterOther = false;
             this.isGoingOn = false;
             this.allowed.clear();
@@ -641,12 +664,22 @@ export class SpeechSync {
     }
 
     private styleFor(round: FlowRound, memory: DocMemory): SpeechStyle {
-        if (this.style) return this.style;
+        const style = this.style ?? this.ownStyle(round, memory);
+        const isOlder = style.numberLine === "own" && sharing.hasOlder();
+        return isOlder ? { ...style, numberLine: "argument" } : style;
+    }
+
+    /** How this computer is set to write a speech out. */
+    private ownStyle(round: FlowRound, memory: DocMemory): SpeechStyle {
         const state = useFlowStore.getState();
         return {
             numbers: numberSettingsOf(state),
-            headings: state.speechHeadings,
+            headings: state.speechHeadings === "custom" ? "number" : state.speechHeadings,
+            ...(state.speechHeadings === "custom" && {
+                headingText: state.speechHeadingText.slice(0, MOST_HEADING),
+            }),
             afterNumber: state.speechAfterNumber,
+            numberLine: state.speechNumberLine,
             speechName: headingName(round, memory.speech, this.title, state.speechBlockName),
         };
     }
@@ -657,6 +690,13 @@ export class SpeechSync {
             pages: new Set(memory.pages),
             namedOnly: true,
             gone: new Set(memory.gone),
+            worked: new Set([...memory.worked, ...this.unsure]),
+            fixed: new Set(
+                memory.lines.flatMap(({ id }) => {
+                    const isPlain = id in memory.bare && memory.bare[id] === memory.stamps[id];
+                    return isPlain && !memory.worked.includes(id) ? [] : [id];
+                }),
+            ),
             names: new Map(Object.entries(memory.names)),
         };
     }
@@ -747,6 +787,7 @@ export class SpeechSync {
             this.soon(RETRY_MS);
             return this.pause("behind");
         }
+        this.cut(round, memory, heard);
         const copies = this.recognise(round, memory, heard.lines, turn.shared);
         if ((await this.dropCopies(heard, copies)) || isOver()) return;
 
@@ -916,6 +957,7 @@ export class SpeechSync {
     }
 
     private turnSaid = "";
+    private wasOlder = false;
 
     /** Hears that whose turn it is may have changed. */
     private turned(): void {
@@ -929,6 +971,10 @@ export class SpeechSync {
             }
         }
         if (!this.heard) return;
+        // The doc is written another way for as long as an older ebb has it as well.
+        const isOlder = sharing.hasOlder();
+        if (isOlder !== this.wasOlder) this.soon();
+        this.wasOlder = isOlder;
         const turn = this.turnNow();
         const said = JSON.stringify(turn);
         if (said === this.turnSaid) {
@@ -947,6 +993,62 @@ export class SpeechSync {
             return;
         }
         void this.pass();
+    }
+
+    /**
+     * Tells what ebb puts in front of each line's words from the words, going by what is
+     * known of the lines by now. It can be done again once more is.
+     */
+    private cut(round: FlowRound, memory: DocMemory, heard: Heard): void {
+        const settings = this.settingsFor(round, memory);
+        const flow = speechLines(round, memory.speech, settings, memory.lines);
+        heard.lines = this.cutBeside(memory, heard.lines, flow);
+        // One that is known for a label now can be there again after it was taken off, as
+        // when CardMirror opens the doc as it was saved.
+        for (const { id, label, made } of heard.lines) {
+            if (label !== undefined && made !== undefined) noteLabel(memory, id, { label, made });
+        }
+    }
+
+    /** Lines of the doc with what ebb puts in front cut off, beside what the flow has. */
+    private cutBeside(
+        memory: DocMemory,
+        doc: readonly DocLine[],
+        flow: readonly SpeechLine[],
+    ): DocLine[] {
+        const { vanished, retired, lines, labels } = memory;
+        const known = [
+            ...Object.values(vanished).map(({ line }) => line),
+            ...Object.values(retired),
+            ...lines,
+        ];
+        return cutLabels(doc, {
+            written: labels,
+            was: new Map(known.map((line) => [line.id, line])),
+            ever: known,
+            flow: new Map(flow.map((line) => [line.id, line])),
+            reader: this.reader(memory),
+            isOld: this.first,
+            isShared: this.coEditing,
+        });
+    }
+
+    /** Reads the numbers ebb writes in the doc, in the format and the words set for it. */
+    private reader(memory: DocMemory): NumberWords {
+        const round = this.round();
+        const style = round && this.styleFor(round, memory);
+        const [speech, own] = round ? namesInNumbers(round, memory.speech) : [];
+        const marks = (round?.sheets ?? []).flatMap(({ meta }) =>
+            Object.values(meta).flatMap(({ mark }) => (mark ? [oneLine(mark)] : [])),
+        );
+        return new NumberWords({
+            format: style?.numbers.argMarker ?? "",
+            speech: speech ?? null,
+            ...(own && { own }),
+            marks,
+            after: style?.afterNumber ?? "",
+            heading: style?.headingText ?? null,
+        });
     }
 
     /** Has the whole doc read again, whatever is known of it. */
@@ -972,6 +1074,8 @@ export class SpeechSync {
             [...Object.values(memory.retired), ...memory.lines].map((line) => [line.id, line]),
         );
         const { vanished, former } = memory;
+        this.noteJoined(memory, doc, known);
+        this.noteSplit(memory, doc, known);
         const had = JSON.stringify(vanished);
         this.noteVanished(memory, here);
         const onFlow = new Set(namesOn(round));
@@ -1063,13 +1167,113 @@ export class SpeechSync {
         if (pasted.size > 0) rememberVanished(this.roundId, memory);
 
         const rest = unknown.filter(isUnknown);
-        const headings = headingCopies(rest, [...known.values(), ...flow], memory.said);
+        const headings = headingCopies(
+            rest,
+            [...known.values(), ...flow],
+            memory.said,
+            this.reader(memory),
+        );
         // Copied along with an answer. It says nothing that has to be on the flow.
         memory.left = [...memory.left, ...headings.map(({ id }) => id)];
+        for (const line of headings) this.copies.set(line.id, rawText(line));
         // CardMirror opened the doc as it was before ebb took out what it had put back.
         return rest.flatMap((copy): Copy[] => {
             const of = here.get(former[copy.id]);
             return of && !headings.includes(copy) && of.stamp === copy.stamp ? [{ copy, of }] : [];
+        });
+    }
+
+    /**
+     * Has a cell go by its answer's number line, where its words were put behind the number
+     * there and their own line is gone. That takes back what `noteSplit` is for.
+     */
+    private noteJoined(
+        memory: DocMemory,
+        doc: readonly DocLine[],
+        known: Map<string, SpeechLine>,
+    ): void {
+        const here = new Set(doc.map(({ id }) => id));
+        for (const line of doc) {
+            const number = known.get(line.id);
+            const all = oneLine(rawText(line));
+            if (number?.role !== "num" || all === number.text) continue;
+            if (!all.startsWith(number.text)) continue;
+            const said = all.slice(number.text.length).trim();
+            const cell = memory.lines.find((l) => !l.role && l.parent === number.parent);
+            if (!cell || here.has(cell.id) || !isMostly(said, cell.text)) continue;
+            const { text: label, made = label } = number;
+            memory.lines = memory.lines.filter(({ id }) => id !== line.id);
+            memory.worked = memory.worked.filter((id) => id !== line.id);
+            delete memory.names[headingKey("num", number.parent)];
+            const now = { ...cell, id: line.id, label, made };
+            renameLine(memory, cell, line.id);
+            memory.lines = memory.lines.map((l) => (l.id === line.id ? now : l));
+            noteLabel(memory, line.id, { label, made });
+            this.named.add(line.id);
+            writeFromDoc(renameCell(this.round()!, cell.id, line.id));
+            known.delete(cell.id);
+            known.set(line.id, now);
+            const added = label === made ? "" : this.reader(memory).added(label);
+            const front = { label, made, ...(added && { added }) };
+            Object.assign(line, { raw: rawText(line), text: said, ...front });
+        }
+    }
+
+    /**
+     * Has a cell go by the line its words are on, where they were put on one of their own
+     * right under its number in the doc. The number is a line by itself from then on.
+     */
+    private noteSplit(
+        memory: DocMemory,
+        doc: readonly DocLine[],
+        known: Map<string, SpeechLine>,
+    ): void {
+        const here = new Set(doc.map(({ id }) => id));
+        doc.forEach((line, at) => {
+            const cell = memory.lines.find(({ id }) => id === line.id);
+            const next = doc[at + 1];
+            if (!cell || cell.role || line.text !== "" || !line.label || !next) return;
+            const isNew = !known.has(next.id) && madeFor(next.id) === null;
+            if (!isNew || cell.parent === cell.page) return;
+            // What ebb had after the number can be on the new line as well.
+            const front = cell.label ?? "";
+            const after = front.startsWith(line.label) ? front.slice(line.label.length).trim() : "";
+            const isEbbs = after !== "" && !this.reader(memory).added(front);
+            const all = oneLine(next.text);
+            const said = isEbbs && all.startsWith(`${after} `) ? all.slice(after.length + 1) : all;
+            if (!isMostly(said, cell.text)) return;
+            if (said !== all) {
+                Object.assign(next, { raw: rawText(next), label: after, made: after, text: said });
+            }
+            const { made: _made, label: _label, ...bare } = cell;
+            const key = headingKey("num", cell.parent);
+            if (here.has(memory.names[key] ?? uuidFrom(key))) return;
+            renameLine(memory, bare, next.id);
+            this.named.add(next.id);
+            writeFromDoc(renameCell(this.round()!, cell.id, next.id));
+            const { parent, page, num } = cell;
+            const number: SpeechLine = {
+                id: line.id,
+                parent,
+                page,
+                kind: "analytic",
+                role: "num",
+                text: line.label,
+                made: line.label,
+                ...(num && { num }),
+            };
+            memory.names[key] = line.id;
+            memory.gone = memory.gone.filter((id) => id !== line.id);
+            delete memory.former[line.id];
+            memory.lines = memory.lines.flatMap((one) =>
+                one.id === next.id ? [number, { ...bare, id: next.id }] : [one],
+            );
+            memory.worked.push(line.id);
+            known.set(line.id, number);
+            known.set(next.id, { ...bare, id: next.id });
+            // It is all of what it says from here on.
+            delete line.label;
+            line.text = rawText(line);
         });
     }
 
@@ -1114,12 +1318,17 @@ export class SpeechSync {
         }
     }
 
+    /** What was taken for a copy of a heading, and what it said then. */
+    private readonly copies = new Map<string, string>();
+
     /** Takes copies of lines out of the doc. Answers whether there were any. */
     private async dropCopies({ doc }: Heard, copies: readonly Copy[]): Promise<boolean> {
         if (copies.length === 0) return false;
         const changes = copies.flatMap(({ copy: { id, stamp }, of }): DocChange[] => [
             // Refused where the other has gone meanwhile, as when a paste was undone.
-            ...(of?.text ? [{ do: "text", id: of.id, was: of.text, text: of.text } as const] : []),
+            ...(of && rawText(of)
+                ? [{ do: "text", id: of.id, was: rawText(of), text: rawText(of) } as const]
+                : []),
             { do: "remove", id, stamp },
         ]);
         await this.send(doc.id, changes, false);
@@ -1153,6 +1362,7 @@ export class SpeechSync {
     private keepUp(round: FlowRound, heard: Heard, decided?: Decided): DocMemory | null {
         const memory = this.memoryBeside(round, heard, decided);
         if (!memory) return null;
+        this.cut(round, memory, heard);
         const { first } = this;
         const seen = new Set<string>();
         const lines = heard.lines.filter(({ id }) => !seen.has(id) && seen.add(id));
@@ -1446,6 +1656,14 @@ export class SpeechSync {
         memory.pages = memory.pages.filter((id) => pages.includes(id));
         memory.gone = memory.gone.filter((id) => !here.has(id));
         memory.left = memory.left.filter((id) => here.has(id));
+        // What was taken for a copy of a heading can have been a line somebody had only
+        // begun to write.
+        const saysNow = new Map(heard.lines.map((line) => [line.id, rawText(line)]));
+        for (const [id, text] of this.copies) {
+            if (saysNow.get(id) === text) continue;
+            this.copies.delete(id);
+            if (here.has(id)) memory.left = memory.left.filter((one) => one !== id);
+        }
 
         // What a partner's ebb put in is as much ebb's to take out as what this one did.
         for (const { id, stamp } of this.coEditing ? heard.lines : []) {
@@ -1513,6 +1731,8 @@ export class SpeechSync {
         writeFromDoc(names);
         if (skipped) this.soon(TYPING_MS);
         round = this.round()!;
+        // A cell that has just been found to be a line of the doc can say what is its own.
+        if (names.length > 0) this.cut(round, memory, heard);
         if (first) this.findHeadings(round, memory, heard.lines, false);
 
         this.holdBack(this.notHere(round, memory, heard, true), held);
@@ -1581,8 +1801,11 @@ export class SpeechSync {
             this.coEditing &&
             (tookOut.has(id) || sharing.wasTakenOut(id) || this.wasOut.has(id));
         base = base.filter(({ id }) => !(wanted.has(id) && isTaken(id)));
-        // One who has only just come has yet to say what their ebb took out.
-        const heardIn = this.coEditing ? sharing.lastHere() + HEARD_MS - Date.now() : 0;
+        // One who has only just come has yet to say what their ebb took out, and this
+        // computer has yet to hear it when it has only just come itself.
+        const isMet = heard.doc.shared && sharing.isFlowShared() && !sharing.isAlone();
+        const since = Math.max(this.coEditing ? sharing.lastHere() : 0, isMet ? this.startedAt : 0);
+        const heardIn = since + HEARD_MS - Date.now();
         if (heardIn > 0 && cellsOf(base).some(({ id }) => wanted.has(id) && !here.has(id))) {
             this.soon(heardIn);
             return null;
@@ -1598,7 +1821,8 @@ export class SpeechSync {
         // went with all of its page is not missed until something is under it again.
         const left = new Set(reading.lines.map(({ page }) => page));
         const gone = agreed
-            .filter(({ id, role, page }) => role && !here.has(id))
+            // One that ebb took out itself was not deleted there.
+            .filter(({ id, role }) => role && !here.has(id) && !memory.tookOut.includes(id))
             .filter(({ role, page }) => role !== "hat" || left.has(page))
             .map(({ id }) => id);
         if (gone.length > 0) {
@@ -1675,10 +1899,18 @@ export class SpeechSync {
             memory.lines.map((line) => ({ ...line, text: alike.get(line.id) ?? line.text })),
         );
         const agreed = new Map(memory.lines.map(({ id, text }) => [id, text]));
-        for (const { id, role, text } of flow) {
+        const reader = this.reader(memory);
+        for (const { id, role, text, made } of flow) {
             const there = inDoc.get(id);
             if (!there || there === text) continue;
             const was = agreed.get(id);
+            // Only a partner's ebb gives a heading another number and nothing else.
+            const isRenumbered =
+                role && made && reader.unnumbered(there) === reader.unnumbered(made);
+            if (this.coEditing && was !== undefined && isRenumbered) {
+                said.set(id, there);
+                continue;
+            }
             const all = memory.said[id] ?? [];
             const from = was ?? memory.retired[id]?.text ?? this.saidAs.get(id);
             const at = from === undefined ? 0 : all.lastIndexOf(from);
@@ -1798,6 +2030,7 @@ export class SpeechSync {
     /** What naming the cells of the speech goes by. */
     private namingFor(round: FlowRound, memory: DocMemory, doc: readonly DocLine[]) {
         return {
+            reader: this.reader(memory),
             round,
             speechId: memory.speech,
             settings: this.settingsFor(round, memory),
@@ -1859,6 +2092,9 @@ export class SpeechSync {
         Object.assign(memory.names, headingsFor(lines, doc, places));
     }
 
+    /** Number lines that are ebb's by their ids, and that this computer knows nothing of. */
+    private readonly unsure = new Set<string>();
+
     /** Has every heading of ebb's in the doc known for one, so that none is taken for a line. */
     private knowHeadings(
         round: FlowRound,
@@ -1877,8 +2113,13 @@ export class SpeechSync {
             ]),
             pagesIn(round, memory.speech, new Map(Object.entries(memory.names)), doc),
             this.pageInView(round, memory),
+            this.reader(memory),
         );
-        for (const line of strays) memory.retired[line.id] = line;
+        for (const line of strays) {
+            memory.retired[line.id] = line;
+            // Whether anybody has worked on it cannot be told, so it stays as it is.
+            if (line.role === "num") this.unsure.add(line.id);
+        }
     }
 
     /**
@@ -2013,6 +2254,10 @@ export class SpeechSync {
         const lines = [...headings, ...over, ...cells];
         const ids = lines.map(({ id }) => id);
         if (ids.length === 0) return new Set();
+        // The answer goes on without it, and has its number on another line then.
+        for (const { id, parent, label } of cells) {
+            if (label !== undefined && answers.has(parent)) this.stillNumbered.add(id);
+        }
         // What it said when the two last had it alike is wanted once it is back, and that
         // can be before this pass is through.
         for (const line of lines) memory.retired[line.id] = was.get(line.id) ?? line;
@@ -2085,7 +2330,16 @@ export class SpeechSync {
             const words = changes.flatMap((change): { id: string; text: string }[] =>
                 change.do === "text" ? [change] : "lines" in change ? change.lines : [],
             );
-            for (const { id, text } of words) noteSent(memory, id, text);
+            for (const { id, text } of words) {
+                const line = said.get(id);
+                // Words that are only sent back as they are were not said by ebb.
+                const there = heard.lines.find((l) => l.id === id);
+                if (!line || !there || line.text !== oneLine(there.text)) {
+                    noteSent(memory, id, line?.text ?? text);
+                }
+                if (line?.label === undefined || line.made === undefined) continue;
+                noteLabel(memory, id, { label: line.label, made: line.made });
+            }
             if (again.length > 0 || words.length > 0) rememberVanished(this.roundId, memory);
             this.met = true;
             const { run } = this;
@@ -2104,7 +2358,7 @@ export class SpeechSync {
                 return false;
             }
             this.refusals = 0;
-            doc = docAfter(doc, changes, answer.made);
+            doc = this.cutBeside(memory, docAfter(doc, changes, answer.made), merged);
             this.noteMade(memory, plan.flow, changes, answer.made);
             this.sayWhose(changes, said);
             this.heard = { ...heard, lines: doc, listed: false };
@@ -2130,8 +2384,33 @@ export class SpeechSync {
                 changes.push({ do: "remove", id, ...(line.stamp && { stamp: line.stamp }) });
             }
         }
+        for (const id of this.stillNumbered) {
+            const line = inDoc.get(id);
+            if (!line?.label) this.stillNumbered.delete(id);
+            else {
+                const text = [line.added, line.text].filter(Boolean).join(" ");
+                changes.push({ do: "text", id, was: rawText(line), text });
+            }
+        }
         for (const line of merged) if (remade.has(line.id)) line.kind = remade.get(line.id)!;
-        if (changes.length > 0 && !(await make(changes, true))) return null;
+        // Undo there is for what somebody wrote. A number that only follows would come back
+        // wrong with it, and be put right again, so that no undo ever got past that.
+        const was = new Map(doc.map((line) => [line.id, line.text]));
+        const isNumbering = (change: DocChange): boolean => {
+            if (change.do !== "text" || "runs" in change) return false;
+            if (this.stillNumbered.has(change.id)) return true;
+            const line = said.get(change.id);
+            return line?.role !== undefined || line?.text === oneLine(was.get(change.id) ?? "");
+        };
+        const [follows, written] = [
+            changes.filter(isNumbering),
+            changes.filter((change) => !isNumbering(change)),
+        ];
+        if (written.length > 0 && !(await make(written, true))) return null;
+        if (follows.length > 0) {
+            if (written.length > 0 && this.turnNow().is !== "mine") return null;
+            if (!(await make(follows, false))) return null;
+        }
         this.doomed.clear();
         return doc;
     }
@@ -2368,7 +2647,7 @@ export class SpeechSync {
         // nothing about it would only do nothing again.
         if (!edit.blocked && (edit.ops.length > 0 || doc !== plan.heard.lines)) {
             const left = speechLines(this.round() ?? round, memory.speech, settings, memory.lines);
-            if (changesTo(memory.lines, left).length > 0) this.soon();
+            if (changedBetween(memory.lines, left).length > 0) this.soon();
         }
     }
 

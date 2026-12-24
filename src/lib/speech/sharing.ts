@@ -213,6 +213,16 @@ export class Sharing {
         return [...this.peers.values()].some(({ word }) => word?.plain?.[id] === stamp);
     }
 
+    /**
+     * Whether a partner on the doc has an ebb that takes a number in front of a cell's
+     * words for words. It can come to sync the doc, and would put them on the flow.
+     */
+    hasOlder(): boolean {
+        return [...this.peers.values()].some(
+            ({ word }) => word !== null && word.doc !== null && !word.labels,
+        );
+    }
+
     /** Whether it was another computer's ebb that took a line out of the doc. */
     wasTakenOut(id: string): boolean {
         return [...this.peers.values()].some(({ word }) => word?.tookOut?.includes(id));
@@ -317,6 +327,7 @@ export class Sharing {
             ...(this.doc && this.missing.length > 0 && { missing: [...this.missing] }),
             ...(this.doc && this.tookOut.length > 0 && { tookOut: [...this.tookOut] }),
             ...(turn?.is === "theirs" && isAny && { plain: { ...this.plain } }),
+            ...(this.doc && { labels: true as const }),
             ...(this.doc && word?.doc === this.doc && word.missing && { lacks: this.lacks(word) }),
         };
     }

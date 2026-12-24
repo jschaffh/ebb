@@ -112,12 +112,12 @@ export function namedOnGrid(
 
 /** One piece of text drawn in front of the cell's own. */
 export interface CellLabel {
-    mark: "extension" | "number" | "starred" | "impact" | "dropped" | "reply";
+    mark: "extension" | "number" | "joined" | "starred" | "impact" | "dropped" | "reply";
     text: string;
 }
 
-/** What an argument number draws: an answer's number, or an extension's. */
-export type NumberLabel = CellLabel & { mark: "extension" | "number" };
+/** What argument numbers draw: an answer's, an extension's, or that a cell is a subpoint. */
+export type NumberLabel = CellLabel & { mark: "extension" | "number" | "joined" };
 
 /** The most of an argument its answer repeats. Past this it crowds the answer. */
 const REPLY_CHARS = 28;

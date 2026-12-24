@@ -20,10 +20,18 @@ import { NUMBERED_BY, numberRule, type NumberSettings } from "@/lib/grid/numberR
 import type { CellMeta, FlowRound, FlowSheet } from "@/lib/model/flow";
 
 import { oneLine } from "./cellLine";
+import { numberMark, numberTitle } from "./numberWords";
 
 export interface SpeechNumbers {
     /** What the speech being answered is called. */
     speech: string;
+    /**
+     * An answer's number as it looks on the flow, "2AC #1:". One that is typed there can
+     * name the speech it is in, as the `cell` that says it does.
+     */
+    mark(num: string, cell?: string): string;
+    /** The same in a heading, with nothing setting it off from what comes after. */
+    title(num: string): string;
     /** The column its arguments are in. */
     from: number;
     /** Per row, the number of the argument that starts there. */
@@ -46,6 +54,19 @@ export function columnOf(round: FlowRound, sheet: FlowSheet, speechId: string): 
     if (sheet.kind === "cx") return null;
     const at = columnsForFlowSheet(round, sheet).findIndex(({ id }) => id === speechId);
     return at === -1 ? null : at;
+}
+
+/**
+ * What the speeches an answer's number can name are called in this round: the one that is
+ * answered, and the one it is in. None where a speech answers none by number.
+ */
+export function namesInNumbers(round: FlowRound, speechId: string): string[] {
+    const from = NUMBERED_BY.answers[speechId];
+    const columns = round.sheets.flatMap((sheet) => columnsForFlowSheet(round, sheet));
+    const names = [from, speechId].flatMap(
+        (speech) => columns.find(({ id }) => id === speech)?.short ?? [],
+    );
+    return from ? names : [];
 }
 
 /** Whether a speech's answers are numbered on a sheet. */
@@ -96,8 +117,12 @@ export function numbersIn(
         of = Array.from({ length: cells.rows }, (_, row) => {
             const text = cells.text(row, col);
             if (!text.trim()) return "";
-            // A cell with no number of its own joins the answer above it.
-            const marker = markerIn(text);
+            // A cell with no number of its own joins the answer above it. But a header is
+            // over what is under it.
+            const { kind, block } = cells.marks(row, col);
+            const under = row + 1 < cells.rows ? cells.marks(row + 1, col).block : undefined;
+            const isOver = kind === "block" && block !== undefined && block === under;
+            const marker = markerIn(text) ?? (isOver ? markerIn(cells.text(row + 1, col)) : null);
             if (marker) current = `${marker.number}`;
             return current;
         });
@@ -116,6 +141,11 @@ export function numbersIn(
     };
     return {
         speech,
+        mark(num, cell = "") {
+            const isOwn = typed && !theirMarker(cell) && ownMarker(cell) !== null;
+            return numberMark(argMarker, isOwn ? columns[col].short : speech, num);
+        },
+        title: (num) => numberTitle(argMarker, speech, num),
         from,
         theirs,
         of,

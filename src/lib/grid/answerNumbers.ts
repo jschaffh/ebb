@@ -16,14 +16,14 @@ import {
     markerReader,
     type TypedMarker,
 } from "./argNumber";
-import { autoNumbers, type AnswerNumber } from "./autoNumber";
+import { autoNumbers, isJoined, type AnswerNumber } from "./autoNumber";
 import { readMarks } from "./cellMarks";
 import type { CellGrid } from "./cellShift";
 import { gridCol } from "./colSpace";
 import { columnsForFlowSheet } from "./flowColumns";
 import type { NumberLabel } from "./labels";
 import { NUMBERED_BY, numberRule, type NumberRule, type NumberSettings } from "./numberRules";
-import { isHeading } from "./pieces";
+import { isHeading, isOwnBlock } from "./pieces";
 
 // --- Reading -------------------------------------------------------------------
 
@@ -75,8 +75,9 @@ const rowsOf = <T>(cells: SheetCells, read: (row: number) => T): T[] =>
 
 /**
  * Per row, the number of the argument that starts there. Markers they typed
- * are their numbers. Without any, each filled cell is the next argument, and
- * the cells under one bar are one.
+ * are their numbers. Without any, each filled cell is the next argument, but
+ * for a subpoint and one that was given no number, and the cells under one bar
+ * are one.
  */
 export function argumentStarts(
     cells: SheetCells,
@@ -88,12 +89,51 @@ export function argumentStarts(
     let count = 0;
     let barred = false; // the bar over this row already has its number
     return rowsOf(cells, (row) => {
-        const { group } = cells.marks(row, col);
+        const { group, num } = cells.marks(row, col);
         if (!group) barred = false;
         if (barred || !cells.text(row, col).trim()) return null;
         barred = group === true;
+        if (num === "-" || (isJoined(num) && count > 0)) return null;
         return ++count;
     });
+}
+
+/** The arguments a column of answers is numbered by. */
+export interface ArgumentColumn {
+    col: number;
+    /** Whether the cell says anything. */
+    filled: boolean[];
+    /** The first cell of the bar this one is under, or the row itself. */
+    heads: number[];
+    /** Whether the cell opens with a number they typed, which is what it goes by. */
+    typed: boolean[];
+    /** Whether the cell is a subpoint, which is part of the argument above it. */
+    joined: boolean[];
+    /** Whether the cell is none of the arguments, such as an overview. */
+    none: boolean[];
+}
+
+function readArguments(
+    cells: SheetCells,
+    col: number,
+    marker: (text: string) => TypedMarker | null,
+): ArgumentColumn {
+    const starts = argumentStarts(cells, col, marker);
+    const filled = rowsOf(cells, (row) => cells.text(row, col).trim() !== "");
+    let head = -1;
+    const heads = filled.map((full, row) => {
+        if (cells.marks(row, col).group !== true) head = -1;
+        else if (head === -1 && full) head = row;
+        return head === -1 ? row : head;
+    });
+    const joined = filled.map((full, row) => {
+        if (!full || heads[row] !== row || starts[row] !== null) return false;
+        const { num } = cells.marks(row, col);
+        return isJoined(num) && starts.slice(0, row).some((n) => n !== null);
+    });
+    const typed = rowsOf(cells, (row) => marker(cells.text(row, col)) !== null);
+    const none = rowsOf(cells, (row) => cells.marks(row, col).num === "-" && !typed[row]);
+    return { col, filled, heads, typed, joined, none };
 }
 
 /** Per row, the number of the argument it falls in, which began there or above. */
@@ -185,6 +225,27 @@ function runHeads(cells: SheetCells, col: number, filled: readonly boolean[]): n
     });
 }
 
+/**
+ * Their arguments as the answers under a header made on the flow are to be counted. One
+ * that was put on a row of its own, over the first line that is beside an argument, is
+ * the header of the answer to that.
+ */
+function besideHeaders(
+    cells: SheetCells,
+    col: number,
+    theirs: readonly (number | null)[],
+    heads: readonly number[],
+): (number | null)[] {
+    const beside = [...theirs];
+    heads.forEach((head, row) => {
+        const isOwn = isOwnBlock(cells.marks(head, col).block);
+        if (head === row || !isOwn || beside[row] === null || beside[head] !== null) return;
+        beside[head] = beside[row];
+        beside[row] = null;
+    });
+    return beside;
+}
+
 /** What each answer in a column is numbered, and what decided it. */
 function readAnswers(
     cells: SheetCells,
@@ -197,15 +258,17 @@ function readAnswers(
     const filled = rowsOf(cells, (row) => cells.text(row, col).trim() !== "");
     const heads = runHeads(cells, col, filled);
     const set = rowsOf(cells, (row) => {
-        if (heads[row] !== row) return "=";
         const { num } = cells.marks(row, col);
+        if (heads[row] !== row || num === "~") return "=";
         if (num && SET_BY_HAND.test(num)) return num;
         return marker(cells.text(row, col))?.number.toString();
     });
 
     // A cell added to an answer counts before anything is typed in it, so the
     // answers it pushed down keep their numbers.
-    const mine = filled.map((full, row) => full || cells.marks(row, col).num === "=");
+    const mine = filled.map((full, row) => full || isJoined(cells.marks(row, col).num));
+    const still = rowsOf(cells, (row) => cells.marks(row, col).num === "~");
+    const beside = besideHeaders(cells, col, theirs, heads);
     // An answer with no number, or one linked to an argument it does not sit
     // beside, is out of the count: it carries what it carries, the cells that
     // belong to it carry the same, and nothing below it moves.
@@ -223,9 +286,10 @@ function readAnswers(
             const { replyTo } = cells.marks(row, col);
             const linked = how === undefined && replyTo ? named.get(replyTo) : undefined;
             if (linked !== undefined) {
-                const inLine = autoNumbers({ theirs, mine: mine.slice(0, row + 1), set })[row];
-                const beside = inLine && inLine !== "none" && spanText(inLine) === `${linked}`;
-                if (!beside) answer = { from: linked, to: linked };
+                const upTo = mine.slice(0, row + 1);
+                const inLine = autoNumbers({ theirs: beside, mine: upTo, set, still })[row];
+                const isBeside = inLine && inLine !== "none" && spanText(inLine) === `${linked}`;
+                if (!isBeside) answer = { from: linked, to: linked };
             }
         }
         started = true;
@@ -236,7 +300,7 @@ function readAnswers(
             mine[row] = false;
         }
     });
-    const counted = autoNumbers({ theirs, mine, set });
+    const counted = autoNumbers({ theirs: beside, mine, set, still });
     const numbers = filled.map((full, row) => (full ? (carried[row] ?? counted[row]) : null));
     const apart = carried.map((n) => n !== null);
     return { col, from, theirs, filled, numbers, opens, heads, set, apart };
@@ -285,6 +349,18 @@ export function answerColumn(
     );
 }
 
+/** The column of the arguments the sheet's answers are to, or null where none are numbered. */
+export function argumentColumn(
+    round: FlowRound,
+    sheet: FlowSheet,
+    cells: SheetCells,
+    settings: NumberSettings,
+): ArgumentColumn | null {
+    const found = numberedColumns(round, sheet, settings).find(({ rule }) => rule === "answers");
+    if (!found) return null;
+    return readArguments(cells, found.from, markerReader(settings.argMarker, found.speech));
+}
+
 /** What each numbered cell draws: the model column, then the row. */
 export type SheetNumbers = ReadonlyMap<number, readonly (NumberLabel | null)[]>;
 
@@ -298,6 +374,13 @@ export function sheetNumbers(
     for (const { rule, col, from, speech } of numberedColumns(round, sheet, settings)) {
         const cells = writtenCells(allCells, [col, from]);
         const marker = markerReader(settings.argMarker, speech);
+        const { joined } = readArguments(cells, from, marker);
+        if (joined.includes(true)) {
+            drawn.set(
+                from,
+                joined.map((is) => (is ? { mark: "joined", text: "-" } : null)),
+            );
+        }
         if (rule === "answers") {
             const { numbers, opens } = readAnswers(cells, col, from, marker);
             drawn.set(

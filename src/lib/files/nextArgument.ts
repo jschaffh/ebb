@@ -9,7 +9,7 @@ import { readMarks } from "@/lib/grid/cellMarks";
 import type { CellGrid } from "@/lib/grid/cellShift";
 import type { GridCol } from "@/lib/grid/colSpace";
 import { isBlank } from "@/lib/grid/makeRoom";
-import { blockAcross } from "@/lib/grid/pieces";
+import { blockAcross, isOwnBlock } from "@/lib/grid/pieces";
 
 /**
  * The row each argument in a column starts on, going by the numbers typed there
@@ -20,9 +20,10 @@ export function argumentRows(
     col: GridCol,
     marker: (text: string) => TypedMarker | null,
 ): number[] {
-    return argumentStarts(gridCells(grid, 0), col, marker).flatMap((number, row) =>
-        number !== null && blockAcross(grid, row, col) === null ? [row] : [],
-    );
+    return argumentStarts(gridCells(grid, 0), col, marker).flatMap((number, row) => {
+        const block = blockAcross(grid, row, col);
+        return number !== null && (block === null || isOwnBlock(block)) ? [row] : [];
+    });
 }
 
 /** The row of the argument that `row` is beside, or null above the first one. */

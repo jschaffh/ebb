@@ -8,9 +8,9 @@
  * flow goes too.
  */
 
-import { labelled, unlabelled } from "./cellLine";
 import { mergeLines, movedIds, type Line } from "./mergeLines";
 import type { SpeechLine } from "./speechLines";
+import { reworded } from "./wording";
 
 const byId = (lines: readonly SpeechLine[]) => new Map(lines.map((line) => [line.id, line]));
 
@@ -56,11 +56,18 @@ export function mergeSpeech(
     }
 
     const over = new Map([...base, ...doc, ...flow].map((line) => [line.parent, line]));
+    const sides = { numbered: numberedIn(doc), carried: flow };
     const lines = order.flatMap((parent) => {
         const { page, num } = over.get(parent)!;
         return merged
             .filter((line) => line.parent === parent)
-            .map((line) => settled(line, onFlow.get(line.id), inDoc.get(line.id), page, num));
+            .map((line) =>
+                settled(line, was.get(line.id), onFlow.get(line.id), inDoc.get(line.id), {
+                    page,
+                    num,
+                    ...sides,
+                }),
+            );
     });
     return oneToANumber(lines, inDoc);
 }
@@ -98,23 +105,82 @@ function oneToANumber(
     });
 }
 
+/** The answers that have their number somewhere, in front of a cell's words or by itself. */
+const numberedIn = (lines: readonly SpeechLine[]): Set<string> =>
+    new Set(
+        lines.flatMap(({ parent, role, label }) =>
+            role === "num" || (!role && label !== undefined) ? [parent] : [],
+        ),
+    );
+
+/** Which answers have their number in the doc, and the lines the flow has them on. */
+interface Sides {
+    numbered: ReadonlySet<string>;
+    carried: readonly SpeechLine[];
+}
+
+/**
+ * What goes in front of a cell's words, from what ebb would put there now and what the
+ * doc has. Rewording it there is kept, and so is taking it out. But one that went along
+ * with all the words of its line, which were typed afresh, is put back, and so is one that
+ * is on another line of the answer, as when an undo there has it back where it was.
+ */
+function frontOf(
+    base: SpeechLine | undefined,
+    flow: SpeechLine | undefined,
+    doc: SpeechLine | undefined,
+    { numbered }: Sides,
+): string | undefined {
+    if (!flow) return doc?.label;
+    if (flow.made === undefined) return undefined;
+    if (!doc) return flow.label;
+    if (doc.label !== undefined) {
+        // As it was when the two last had it alike, so what the flow has of it is newer.
+        if (base?.made !== undefined && doc.label === base.label) return flow.label;
+        return reworded(flow.made, doc.made ?? base?.made, doc.label);
+    }
+    if (base?.made === undefined || base.label === undefined) return flow.label;
+    // What is in no answer has the page there, and is not a line of one with the others.
+    const isElsewhere = doc.parent !== doc.page && numbered.has(doc.parent);
+    return doc.text === base.text && !isElsewhere ? undefined : flow.label;
+}
+
+/**
+ * What somebody wrote after an answer's number, where that goes and nothing else of the
+ * answer has it: the cell is part of another by now, or has no number any more. It is
+ * their words, so it stays in front of the cell's.
+ */
+function leftBehind(
+    base: SpeechLine | undefined,
+    flow: SpeechLine | undefined,
+    doc: SpeechLine | undefined,
+    { carried }: Sides,
+): string {
+    const added = doc?.added;
+    if (!flow || flow.made !== undefined || !added) return "";
+    const answer = (base ?? doc!).parent;
+    const isThere = carried.some(
+        ({ parent, role, label, text }) =>
+            parent === answer && (role ? text : (label ?? "")).endsWith(added),
+    );
+    return isThere ? "" : `${added} `;
+}
+
 /** A merged line with what each side alone knows of it. */
 function settled(
     { id, parent, text: merged }: SpeechLine,
+    base: SpeechLine | undefined,
     flow: SpeechLine | undefined,
     doc: SpeechLine | undefined,
-    page: string,
-    num: string | undefined,
+    { page, num, ...sides }: { page: string; num: string | undefined } & Sides,
 ): SpeechLine {
     // Two edits can leave no words between them, and a line has to have some.
-    const text = merged.trim() || doc?.text || flow!.text;
-    const { num: _num, label, ...rest } = flow ?? doc!;
+    const own = merged.trim() || doc?.text || flow!.text;
+    const text = `${leftBehind(base, flow, doc, sides)}${own}`;
+    const { num: _num, label: _label, added: _added, ...rest } = flow ?? doc!;
     const line = { ...rest, id, parent, page, text, kind: doc?.kind ?? rest.kind };
-    const now =
-        label && !rest.role
-            ? unlabelled(label, rest.text.slice(labelled(label, "").length), text).label
-            : undefined;
-    return { ...line, ...(num && { num }), ...(now && { label: now }) };
+    const label = rest.role ? undefined : frontOf(base, flow, doc, sides);
+    return { ...line, ...(num && { num }), ...(label && { label }) };
 }
 
 /**
@@ -142,10 +208,22 @@ export function agreedOn(
     const agreed: SpeechLine[] = alike
         .filter(({ id }) => !moved.has(id) || !was.has(id))
         .map(({ id, kind }) => {
-            const { runs: _runs, ...line } = onFlow.get(id)!;
+            const { runs: _runs, label, made, ...line } = onFlow.get(id)!;
             // What the doc does for formatting is not in its list of lines.
             const runs = was.get(id)?.runs;
-            return { ...line, kind, ...(runs && { runs }) };
+            // What is in front is as the doc has it, which can be behind what the flow wants.
+            const there = inDoc.get(id)!;
+            const last = there.made ?? was.get(id)?.made;
+            const front = line.role
+                ? { made }
+                : { label: there.label, made: there.label === label ? made : last };
+            return {
+                ...line,
+                kind,
+                ...(runs && { runs }),
+                ...(front.made !== undefined && { made: front.made }),
+                ...("label" in front && front.label !== undefined && { label: front.label }),
+            };
         });
     const settledIds = new Set(agreed.map(({ id }) => id));
     base.forEach((line, i) => {

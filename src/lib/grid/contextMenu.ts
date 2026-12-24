@@ -15,6 +15,7 @@ import type Handsontable from "handsontable";
 import { jumpToSource, jumpToSynced } from "@/lib/bridge/commands";
 import { cardmirrorLive } from "@/lib/bridge/enabled";
 import { executeCommand, runExtend } from "@/lib/commands/commands";
+import { isOnHeader, joinable } from "@/lib/commands/numberCommands";
 import { hasNumber } from "@/lib/commands/speechCommands";
 import { isInDocument, type CellSource } from "@/lib/model/flow";
 import { syncedSource } from "@/lib/speech/speechSession";
@@ -58,12 +59,32 @@ export const JUMP_TO_SOURCE_ITEM = {
     },
 };
 
-/** Offered on a cell of a numbered answer, which has a number line in the speech doc. */
+/** Offered on a cell of a numbered answer, whose number the speech doc has as well. */
 export const NUMBER_MARK_ITEM = {
     key: "number_mark",
     name: "Change the text after this number",
     hidden: (): boolean => !cardmirrorLive() || !hasNumber(),
     callback: (): void => executeCommand("number.mark"),
+};
+
+/** Offered where a cell can share the number above it: on an answer, and on what it answers. */
+export const SAME_NUMBER_ITEM = {
+    key: "same_number",
+    name(): string {
+        const cell = joinable();
+        if (cell?.is === "argument") {
+            return cell.joined ? "Count as its own argument" : "Part of the argument above";
+        }
+        return cell?.joined ? "Give it a number of its own" : "Same number as above";
+    },
+    hidden: (): boolean => joinable() === null,
+    callback: (): void => executeCommand("number.same"),
+};
+
+export const HEADER_ITEM = {
+    key: "block_header",
+    name: (): string => (isOnHeader() ? "Not a block header" : "Make this a block header"),
+    callback: (): void => executeCommand("format.toggleHeader"),
 };
 
 export const EXTEND_ITEM = {
@@ -79,7 +100,9 @@ export const FLOW_CONTEXT_MENU = [
     "row_below",
     "remove_row",
     EXTEND_ITEM,
+    HEADER_ITEM,
     "---------",
+    SAME_NUMBER_ITEM,
     NUMBER_MARK_ITEM,
     JUMP_TO_SOURCE_ITEM,
 ];

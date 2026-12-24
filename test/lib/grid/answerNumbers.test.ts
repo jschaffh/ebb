@@ -61,6 +61,26 @@ describe("their arguments", () => {
         expect(drawn(BLOCK, { [AC2]: theirs, [BLOCK]: answers })).toBe("1 1 2 2 3");
     });
 
+    it("counts a subpoint as part of the argument above it", () => {
+        const sub = (text: string): Cell => [text, { num: "=" }];
+        const theirs: Cell[] = ["x", sub("a"), sub("b"), "y", "z"];
+        expect(drawn(BLOCK, { [AC2]: theirs, [BLOCK]: answers })).toBe("1 1 1 2 3");
+        // It is drawn as one, in front of what they said.
+        expect(drawn(AC2, { [AC2]: theirs, [BLOCK]: answers })).toBe(". - - . .");
+    });
+
+    it("counts a subpoint with nothing above it as an argument", () => {
+        const theirs: Cell[] = [".", ["x", { num: "=" }], "y"];
+        expect(drawn(BLOCK, { [AC2]: theirs, [BLOCK]: answers })).toBe(". 1 2 2 2");
+        expect(drawn(AC2, { [AC2]: theirs, [BLOCK]: answers })).toBe(". . . . .");
+    });
+
+    it("counts a whole bar as a subpoint", () => {
+        const theirs: Cell[] = ["x", ["y", { group: true, num: "=" }], group("z"), "w"];
+        expect(drawn(BLOCK, { [AC2]: theirs, [BLOCK]: answers })).toBe("1 1 1 2 2");
+        expect(drawn(AC2, { [AC2]: theirs, [BLOCK]: answers })).toBe(". - . . .");
+    });
+
     it("goes by the markers they typed, whatever the cells between them say", () => {
         const theirs: Cell[] = ["overview", "2AC #3 no link", "warrant", "2AC#5 perm"];
         expect(drawn(BLOCK, { [AC2]: theirs, [BLOCK]: answers })).toBe(". 3 3 5 5");

@@ -27,6 +27,7 @@ docs/*
 !docs/DESIGN.md
 !docs/PRODUCT.md
 !docs/RELEASE.md
+!docs/KNOWN_ISSUES.md
 !docs/ebb.md
 !docs/EBB-PLUS.md
 

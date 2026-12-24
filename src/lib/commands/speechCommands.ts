@@ -30,7 +30,7 @@ function answerHere(): { number: string; col: GridCol; rows: number[] } | null {
     const num = numbers?.of[Math.max(row, 0)];
     if (!numbers || !num) return null;
     const rows = numbers.of.flatMap((of, r) => (of === num && cells.text(r, col) ? [r] : []));
-    return { number: `${numbers.speech} ${num}`, col: gridCol(gridAt), rows };
+    return { number: numbers.title(num), col: gridCol(gridAt), rows };
 }
 
 /** Whether the cursor is in an answer with a number. */

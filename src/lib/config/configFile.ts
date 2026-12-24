@@ -30,6 +30,7 @@ import {
     resolveSpeakingWpm,
     resolveSpeechBlockName,
     resolveSpeechHeadings,
+    resolveSpeechNumberLine,
     resolveSpeechSync,
     resolveZoom,
     useFlowStore,
@@ -71,6 +72,8 @@ export interface ConfigFileShape {
     extension_marker: string;
     /** A dropped answer takes the number of the argument beside it, not the count's. */
     match_dropped_answers: boolean;
+    /** A line typed after Enter under an answer has its number, not the next one. */
+    enter_keeps_number: boolean;
     /** Enter on the cross-ex sheet alternates between a period's two columns. */
     cx_enter_alternates: boolean;
     scroll_zoom: boolean;
@@ -92,10 +95,16 @@ export interface ConfigFileShape {
     /** When the speech doc is synced with: "key" for Mod+L, or "automatic". */
     speech_sync: string;
     /** What goes over a typed answer in the speech doc: its number ("number"),
-     *  the argument it answers ("argument"), or nothing ("none"). */
+     *  the argument it answers ("argument"), what `speech_heading_text` says
+     *  ("custom"), or nothing ("none"). */
     speech_headings: string;
+    /** A heading of the debater's own, with tokens; empty follows the default. */
+    speech_heading_text: string;
     /** What goes after an answer's number in the speech doc; empty for nothing. */
     speech_after_number: string;
+    /** What the number is in front of: the answer's first line ("own"), the
+     *  argument it answers ("argument"), or nothing ("none"). */
+    speech_number_line: string;
     /** What headings call the block: "doc" for the doc's name, "2nc", "1nr" or "none". */
     speech_block_name: string;
     /** Master switch for shared editing. Off by default. */
@@ -199,6 +208,7 @@ export function configFromState(s: AppConfig): ConfigFileShape {
         label_block_extensions: s.labelBlockExtensions,
         extension_marker: s.extensionMarker,
         match_dropped_answers: s.matchDroppedAnswers,
+        enter_keeps_number: s.enterKeepsNumber,
         cx_enter_alternates: s.cxEnterAlternates,
         scroll_zoom: s.scrollZoom,
         align_speeches: s.alignSpeeches,
@@ -211,7 +221,9 @@ export function configFromState(s: AppConfig): ConfigFileShape {
         cardmirror_push_edits: s.cardmirrorPushEdits,
         speech_sync: s.speechSync,
         speech_headings: s.speechHeadings,
+        speech_heading_text: s.speechHeadingText,
         speech_after_number: s.speechAfterNumber,
+        speech_number_line: s.speechNumberLine,
         speech_block_name: s.speechBlockName,
         collab_enabled: s.collabEnabled,
         collab_relay: s.collabRelayEnabled,
@@ -280,6 +292,7 @@ export function toAppConfig(raw: unknown): AppConfig {
         labelBlockExtensions: bool(o.label_block_extensions, false),
         extensionMarker: typeof o.extension_marker === "string" ? o.extension_marker : "",
         matchDroppedAnswers: bool(o.match_dropped_answers, false),
+        enterKeepsNumber: bool(o.enter_keeps_number, false),
         cxEnterAlternates: bool(o.cx_enter_alternates, false),
         scrollZoom: bool(o.scroll_zoom, true),
         alignSpeeches: bool(o.align_speeches, false),
@@ -292,6 +305,8 @@ export function toAppConfig(raw: unknown): AppConfig {
         cardmirrorPushEdits: bool(o.cardmirror_push_edits, false),
         speechSync: resolveSpeechSync(o.speech_sync),
         speechHeadings: resolveSpeechHeadings(o.speech_headings),
+        speechHeadingText: typeof o.speech_heading_text === "string" ? o.speech_heading_text : "",
+        speechNumberLine: resolveSpeechNumberLine(o.speech_number_line),
         speechAfterNumber:
             typeof o.speech_after_number === "string"
                 ? o.speech_after_number

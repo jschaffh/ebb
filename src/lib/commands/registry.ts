@@ -30,6 +30,7 @@ export type CommandId =
     | "format.toggleImpact"
     | "format.toggleDropped"
     | "format.toggleAnalytic"
+    | "format.toggleHeader"
     | "format.clearLabels"
     | "row.insertAbove"
     | "row.insertBelow"
@@ -164,6 +165,11 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
         label: "Toggle analytic",
         keywords: "label anl",
     },
+    "format.toggleHeader": {
+        id: "format.toggleHeader",
+        label: "Toggle block header",
+        keywords: "heading title block at own blk",
+    },
     "format.clearLabels": {
         id: "format.clearLabels",
         label: "Clear all labels",
@@ -184,7 +190,7 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
     "cell.numberArg": {
         id: "cell.numberArg",
         label: "Insert argument number",
-        keywords: "marker count numbering line up add cell same answer",
+        keywords: "marker count numbering line up add cell to same number answer",
     },
     "cell.numberPrevArg": {
         id: "cell.numberPrevArg",
@@ -222,8 +228,8 @@ export const COMMANDS: Record<CommandId, CommandDef> = {
     },
     "number.same": {
         id: "number.same",
-        label: "Join the answer above",
-        keywords: "same number part group",
+        label: "Same number as above",
+        keywords: "join answer argument part group subpoint count",
     },
     "number.none": {
         id: "number.none",
@@ -333,11 +339,11 @@ export const NUMBER_COMMANDS: readonly CommandId[] = Object.values(COMMANDS)
 
 /**
  * What a command is called right now. With numbers drawn there is none to
- * insert, and that command adds to an answer instead.
+ * insert, and that command goes on to another line of the answer instead.
  */
 export function commandLabel(id: CommandId, numbering: "typed" | "automatic"): string {
     return id === "cell.numberArg" && numbering === "automatic"
-        ? "Add cell to this answer"
+        ? "Next line of this answer"
         : COMMANDS[id].label;
 }
 
@@ -383,6 +389,7 @@ export const EDITS_ROUND: Record<CommandId, boolean> = {
     "format.toggleImpact": true,
     "format.toggleDropped": true,
     "format.toggleAnalytic": true,
+    "format.toggleHeader": true,
     "format.clearLabels": true,
     "row.insertAbove": true,
     "row.insertBelow": true,
@@ -499,6 +506,7 @@ export const GRID_SCOPED: Record<CommandId, boolean> = {
     "format.toggleImpact": true,
     "format.toggleDropped": true,
     "format.toggleAnalytic": true,
+    "format.toggleHeader": true,
     "format.clearLabels": true,
     "row.insertAbove": true,
     "row.insertBelow": true,

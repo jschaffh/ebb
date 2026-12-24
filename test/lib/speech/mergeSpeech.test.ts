@@ -112,9 +112,9 @@ describe("changes to the doc", () => {
 
     it("reword a heading, which nothing on the flow hears of", () => {
         const doc = asDoc(BASE);
-        doc[NUM_A] = { ...doc[NUM_A], text: "2AC 1 [start here] No link" };
+        doc[NUM_A] = { ...doc[NUM_A], text: "2AC #1 [start here] No link" };
         const merged = merge(doc);
-        expect(merged[NUM_A].text).toBe("2AC 1 [start here] No link");
+        expect(merged[NUM_A].text).toBe("2AC #1 [start here] No link");
         expect(onFlow(merged)).toEqual([]);
     });
 

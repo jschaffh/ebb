@@ -28,6 +28,7 @@ import { rowOfIdentity, type CellRef } from "@/lib/collab/selection";
 import { openSpanOps } from "@/lib/collab/spanOps";
 import { executeCommand } from "@/lib/commands/commands";
 import { recordMarks } from "@/lib/commands/markCommands";
+import { stayOnNumber } from "@/lib/commands/numberCommands";
 import { gridCells, sheetNumbers, type SheetNumbers } from "@/lib/grid/answerNumbers";
 import { formatOf, runClassName } from "@/lib/grid/cellFormat";
 import { marksOf, readMarks, writeMarks } from "@/lib/grid/cellMarks";
@@ -121,6 +122,7 @@ import {
 import { onRemoteApply, type RemoteApplyHandler } from "@/lib/grid/remoteBridge";
 import { fitMarks, PIECE_WRITE, REMOTE_WRITE, type GridChange } from "@/lib/grid/staleSource";
 import { textPieces, trimRuns, type TextRun } from "@/lib/grid/textRuns";
+import { joinWhenTyped, leaveWaiting, typedUnder, waitingMarks } from "@/lib/grid/typedUnder";
 import {
     amendSteps,
     atHome,
@@ -671,10 +673,13 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             if (select) {
                 const { row } = select;
                 const col = toGridCol(select.col, lead);
+                const marks = waitingMarks(hot, at!.row, toGridCol(at!.col, lead));
                 // The fifth argument is what keeps the viewport still. Its
                 // default is true, and the difference is invisible until a
                 // partner types on a sheet the debater has scrolled away from.
                 hot.selectCell(row, col, row, col, false, !keyboardIsElsewhere());
+                // The blank cell that was gone down to is on another row now.
+                if (marks) joinWhenTyped(hot, { row, col, marks });
                 if (typed !== null) {
                     // The cell it was holding back lands now, while it is
                     // closed: landed after the reopen, the grid's own write
@@ -951,6 +956,8 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         else registerHot(hot, snapshot, sheet.id, lead);
         const v = viewCache.current.get(sheet.id) ?? { row: 0, col: modelCol(0) };
         const at = toGridCol(v.col, lead);
+        // The blank cell that was gone down to is on the sheet that was here.
+        joinWhenTyped(hot, null);
         if (away) {
             // The viewport goes to the cell; the selection waits for the focus.
             heldCursorRef.current = v;
@@ -1027,7 +1034,9 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         const { splitSheetId, focusedPane, focusPane } = useFlowStore.getState();
         if (splitSheetId != null && focusedPane !== pane) focusPane(pane);
         const sid = currentSheetIdRef.current;
-        const cell = hotRef.current?.hotInstance?.getSelectedRangeLast()?.highlight;
+        const hot = hotRef.current?.hotInstance;
+        const cell = hot?.getSelectedRangeLast()?.highlight;
+        if (hot) leaveWaiting(hot, cell?.row ?? null, cell?.col ?? null);
         if (sid && cell && cell.row != null && cell.col != null) {
             // A cursor inside the pad is on no cell of this sheet, so the
             // partner hears nothing rather than hearing the first column.
@@ -1247,6 +1256,36 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         if (hot && source === "edit" && hot.getActiveEditor()?.isOpened()) saveEdit(hot);
     }, []);
 
+    /** The paste under way, where it lays marks or can. */
+    const pasteAt = useRef<{
+        shift: PasteShift;
+        insert: boolean;
+        clip: boolean;
+        /** The rows it writes on that were blank, from one the cursor is on. */
+        blank: number[];
+        /** What joins those to the answer above, where a key said so. */
+        joins: CellMeta | null;
+    } | null>(null);
+    /** What a line put on a blank cell is part of. */
+    const joinTyped = useCallback(
+        (
+            hot: Handsontable,
+            { row, col }: { row: number; col: number },
+            joins = waitingMarks(hot, row, col),
+            isPushed = false,
+        ): CellMeta | null => {
+            const state = useFlowStore.getState();
+            const sheet = state.round?.sheets.find((s) => s.id === currentSheetIdRef.current);
+            const lead = loadedSpacersRef.current;
+            const at = toModelCol(gridCol(col), lead);
+            if (!state.round || !sheet || at === null) return null;
+            const cells = gridCells(hot, lead);
+            const typed = { row, col: at, joins, isPushed };
+            return typedUnder(state.round, sheet, cells, state, typed);
+        },
+        [],
+    );
+
     // changes is null on loadData/updateSettings passes; snapshotting those
     // loops setState -> render -> afterChange forever.
     //
@@ -1272,6 +1311,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                     ? fitMarks(hot, changes as GridChange[], {
                           cut,
                           edited: (cell, text) => editedFormat(hot, cell, text),
+                          joining: (cell) => (cut ? null : joinTyped(hot, cell)),
                       })
                     : [];
             if (refitted.length > 0) hot!.render();
@@ -1307,7 +1347,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             snapshot();
             publishWordCount();
         },
-        [snapshot, publishWordCount],
+        [snapshot, publishWordCount, joinTyped],
     );
 
     // A deleted row put back by undo. Handsontable opens the row, lays its marks
@@ -1411,7 +1451,6 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     // argument describes the COPY range, not the paste target, so the target
     // comes from the selection - the same place Handsontable reads it.
     const insertPaste = useFlowStore((s) => s.insertPaste);
-    const pasteAt = useRef<{ shift: PasteShift; insert: boolean; clip: boolean } | null>(null);
     const pasteMarks = useRef<MarkEntry[]>([]);
 
     const beforeCopy = useCallback((data: unknown[][], coords: CopyRange[]) => {
@@ -1426,7 +1465,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
             const sel = hot?.getSelectedRangeLast();
             const clip = clipMatches(data);
             if (clip) restoreClipText(data);
-            if ((!insertPaste && !clip) || !hot || !sel || data.length === 0) return;
+            if (!hot || !sel || data.length === 0) return;
             const tl = sel.getTopLeftCorner();
             const br = sel.getBottomRightCorner();
             if (tl.row == null || tl.col == null || br.row == null || br.col == null) return;
@@ -1437,7 +1476,13 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
                 width: Math.max(data[0].length, br.col - tl.col + 1),
                 height: Math.max(data.length, br.row - tl.row + 1),
             };
-            pasteAt.current = { shift, insert: insertPaste, clip };
+            const isBlank = (row: number) =>
+                row >= hot.countRows() || !hot.getDataAtCell(row, shift.col);
+            const rows = Array.from({ length: shift.height }, (_, i) => shift.row + i);
+            const blank = isBlank(shift.row) ? rows.filter((r) => insertPaste || isBlank(r)) : [];
+            if (!insertPaste && !clip && blank.length === 0) return;
+            const joins = waitingMarks(hot, shift.row, shift.col);
+            pasteAt.current = { shift, insert: insertPaste, clip, blank, joins };
             pasteMarks.current = snapshotClasses(hot, pasteCols(hot, shift));
             if (!insertPaste) return;
             // Said before Handsontable moves anything, so the text writes that
@@ -1471,6 +1516,22 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         const others = useFlowStore.getState().round?.sheets.filter((s) => s.id !== sid) ?? [];
         const elsewhere = namedCells(others);
         const laid = paste.clip ? applyClip(hot, shift, (id) => elsewhere.has(id)) : [];
+        // What went on a blank cell is part of what that was to be part of, and so are the
+        // lines after it. The last one is first, so each finds those below it in place.
+        const { col } = shift;
+        const isFilled = (row: number) => Boolean(hot.getDataAtCell(row, col));
+        const [top] = paste.blank;
+        const first =
+            top !== undefined && isFilled(top)
+                ? (paste.joins ?? joinTyped(hot, shift, null, true))
+                : null;
+        for (const row of first ? paste.blank.toReversed() : []) {
+            const joined = isFilled(row) ? joinTyped(hot, { row, col }, first, paste.insert) : null;
+            if (!joined) continue;
+            writeMarks(hot, row, col, { ...readMarks(hot, row, col), ...joined });
+            laid.push([row, col]);
+        }
+        if (!paste.insert && !paste.clip && laid.length === 0) return;
         const cols = pasteCols(hot, shift);
         attachMetaUndo({
             cols,
@@ -1497,7 +1558,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
         // afterChange snapshotted the pasted text while the meta was still
         // the old layout, so the store needs the settled state.
         snapshot();
-    }, [snapshot]);
+    }, [snapshot, joinTyped]);
 
     // Returning false is Handsontable's documented way to cancel an undo push.
     // A partner's patch already lives in the replica and store, so it never
@@ -1826,6 +1887,7 @@ export default memo(function HotGrid({ sheetId, pane }: { sheetId: string; pane:
     const enterMoves = useCallback((e: KeyboardEvent) => {
         const hot = hotRef.current?.hotInstance;
         const down = { row: 1, col: 0 };
+        if (hot && !hot.selection.isMultiple() && !e.shiftKey) stayOnNumber(hot);
         if (!hasGroupTierRef.current || !useFlowStore.getState().cxEnterAlternates) return down;
         const cell = hot?.getSelectedRangeLast()?.highlight;
         if (!hot || hot.selection.isMultiple() || cell?.row == null || cell.col == null) {

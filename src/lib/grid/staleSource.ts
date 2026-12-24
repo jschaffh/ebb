@@ -98,7 +98,9 @@ function withFittedRuns(
 ): CellMeta {
     if (!edited && !marks.runs) return marks;
     const was = formatOf(marks, before);
-    const format = edited ?? { ...was, runs: rebaseRuns(before, after, was.runs) };
+    // A header is bold for being one, which an editor that was open then has not heard of.
+    const inEditor = edited && marks.kind === "block" ? { ...edited, bold: was.bold } : edited;
+    const format = inEditor ?? { ...was, runs: rebaseRuns(before, after, was.runs) };
     const next = withFormat(marks, after, format);
     return sameFormat(marks, next) ? marks : next;
 }
@@ -108,7 +110,8 @@ function withFittedRuns(
  * with the undo action the write just pushed. Returns the cells it changed.
  *
  * `edited` answers for the cell an editor is closing onto: the formatting made
- * in the editor, which the cell's own marks have not heard of.
+ * in the editor, which the cell's own marks have not heard of. `joining` answers
+ * for one that was blank, with the marks that say what it is part of now it is not.
  *
  * An emptied cell loses what described its text. A direct edit keeps the
  * decorations that style a cell; a cut moves only text, so its source
@@ -135,9 +138,11 @@ export function fitMarks(
     {
         cut = false,
         edited = () => null,
+        joining = () => null,
     }: {
         cut?: boolean;
         edited?: (cell: { row: number; col: number }, text: string) => Format | null;
+        joining?: (cell: { row: number; col: number }) => CellMeta | null;
     } = {},
 ): [row: number, col: number][] {
     const hits: (MarkChange & { col: GridCol })[] = [];
@@ -151,6 +156,17 @@ export function fitMarks(
         const fitted = withFittedRuns(left, asText(oldValue), text, edited({ row, col }, text));
         if (sameMarks(marks, fitted)) continue;
         hits.push({ row, col: gridCol(col), before: marks, after: fitted });
+    }
+    for (const [row, prop, oldValue, newValue] of changes) {
+        const col = Number(prop);
+        if (!Number.isInteger(col) || !isEmpty(oldValue) || isEmpty(newValue)) continue;
+        const marks = joining({ row, col });
+        if (!marks) continue;
+        const hit = hits.find((one) => one.row === row && one.col === col);
+        const before = hit?.before ?? readMarks(grid, row, gridCol(col));
+        const after = { ...(hit?.after ?? before), ...marks };
+        if (hit) hit.after = after;
+        else hits.push({ row, col: gridCol(col), before, after });
     }
     if (hits.length === 0) return [];
 

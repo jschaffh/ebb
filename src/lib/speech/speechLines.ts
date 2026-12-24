@@ -1,7 +1,8 @@
 /**
  * A speech on the flow as the list of lines its speech doc should have, top to
- * bottom: a hat for each page, a heading and a number line for each numbered
- * answer, and one line for each cell.
+ * bottom: a hat for each page, a heading for each numbered answer, and one line
+ * for each cell. An answer's number is in front of the words of its first cell,
+ * or on a line of its own over a card.
  *
  * Nothing here is asked of CardMirror and nothing is written. What both apps had
  * after the last sync goes in as `agreed`, because three things about the list
@@ -14,9 +15,10 @@ import type { NumberSettings } from "@/lib/grid/numberRules";
 import type { TextRun } from "@/lib/grid/textRuns";
 import { sortedSheets, type CellMeta, type FlowRound, type FlowSheet } from "@/lib/model/flow";
 
-import { labelled, kindOf, oneLine, runsInDoc, textInDoc, type LineKind } from "./cellLine";
+import { kindOf, oneLine, runsInDoc, textInDoc, type LineKind } from "./cellLine";
 import { cellId, headingKey, uuidFrom, type HeadingRole } from "./lineIds";
 import { movedIds } from "./mergeLines";
+import { headingOver } from "./numberWords";
 import { columnOf, numbersIn, type SpeechNumbers } from "./speechNumbers";
 import { reworded } from "./wording";
 
@@ -32,6 +34,7 @@ export interface SpeechLine {
      */
     parent: string;
     kind: LineKind;
+    /** What it says. For a cell that is its own words, without what is put in front. */
     text: string;
     runs?: TextRun[];
     /** Set when the full block or card has to come from a file. */
@@ -42,31 +45,46 @@ export interface SpeechLine {
     role?: HeadingRole;
     /** The number its answer has, "3" or "2-3". */
     num?: string;
-    /** The wording in front of the cell's own text, for an extended argument. */
+    /** What the doc has in front of a cell's own words, however that was reworded there. */
     label?: string;
     /**
-     * What ebb wrote here last by itself: all of a heading or number line, or
-     * the label of an extended argument. The text can be reworded from it.
+     * What ebb wrote here last by itself: all of a heading or number line, or what goes in
+     * front of a cell's words. The one the doc has can be reworded from it.
      */
     made?: string;
+    /** What somebody else has written in the label the doc has. */
+    added?: string;
 }
 
 /** What goes over an answer that was typed. */
 export type HeadingStyle = "number" | "argument" | "none";
+
+/**
+ * What an answer's number is in front of: the answer's own first line, the argument it
+ * answers, or nothing.
+ */
+export type NumberLineStyle = "own" | "argument" | "none";
 
 export interface SpeechSettings {
     /** The sheets that are in the speech. */
     pages: ReadonlySet<string>;
     numbers: NumberSettings;
     headings: HeadingStyle;
+    /** The template of a heading, in place of `headings`, where it is the debater's own. */
+    headingText?: string;
     /** What goes after an answer's number, or nothing for "". */
     afterNumber: string;
+    numberLine: NumberLineStyle;
     /** What a heading calls the speech, or nothing for "". */
     speechName: string;
     /** Leaves out a cell that has not been given an id yet. */
     namedOnly?: boolean;
     /** Headings and number lines that were deleted in the doc, and stay deleted. */
     gone?: ReadonlySet<string>;
+    /** Lines somebody has worked on in the doc, which stay in it. */
+    worked?: ReadonlySet<string>;
+    /** Lines that stay of the kind they are, since ebb cannot put them in as another. */
+    fixed?: ReadonlySet<string>;
     /** Lines the doc already had that stand for one of ebb's, by its key. */
     names?: ReadonlyMap<string, string>;
 }
@@ -286,60 +304,110 @@ function outOfTurn(before: readonly Slot[], known: ReadonlyMap<string, Known>): 
 
 // --- Lines ----------------------------------------------------------------------
 
+/** Stands for a line that nothing is known of. */
+const NOTHING: Pick<SpeechLine, "made" | "text"> = { text: "" };
+
 /** A line of ebb's own as it is now, with whatever wording it was given in the doc. */
 function heading(
     made: string,
-    was: SpeechLine | undefined,
+    was: Pick<SpeechLine, "made" | "text"> | undefined,
     line: Omit<SpeechLine, "text" | "made">,
 ): SpeechLine {
     return { ...line, text: reworded(made, was?.made, was?.text) ?? made, made };
 }
 
-/** An answer's number line: what is answered, by its number and its words. */
+/** What goes after the number of this answer alone. */
+const markOf = ({ cells }: Group): string | undefined =>
+    // It was set on the first cell there was, which another can have gone over since.
+    cells.find(({ marks }) => marks.mark !== undefined)?.marks.mark;
+
+/** An answer's number, with what goes after it. */
+function numberOf(group: Group, numbers: SpeechNumbers, settings: SpeechSettings): string {
+    const after = oneLine(markOf(group) ?? settings.afterNumber);
+    const mark = numbers.mark(group.num, group.cells.find(({ head }) => head > 0)?.text);
+    return [mark, after].filter((part) => part !== "").join(" ");
+}
+
+/**
+ * Whether what goes after this answer's number was set for it since ebb last wrote that.
+ * What the doc says there is from before then, however it was reworded.
+ */
+function isMarkedNow(group: Group, made: string | undefined): boolean {
+    const mark = oneLine(markOf(group) ?? "");
+    return mark !== "" && made !== undefined && !made.includes(mark);
+}
+
+/** An answer's number on a line of its own, in front of what is answered or of nothing. */
 function numberLine(group: Group, numbers: SpeechNumbers, settings: SpeechSettings): string {
     const [head] = group.cells;
-    // It was set on the first cell there was, which another can have gone over since.
-    const own = group.cells.find(({ marks }) => marks.mark !== undefined)?.marks.mark;
-    const after = oneLine(own ?? settings.afterNumber);
-    return [numbers.speech, group.num, after, numbers.argument(group.num, head.marks.replyTo)]
-        .filter((part) => part !== "")
-        .join(" ");
+    const argument =
+        settings.numberLine === "argument" ? numbers.argument(group.num, head.marks.replyTo) : "";
+    return [numberOf(group, numbers, settings), argument].filter((part) => part !== "").join(" ");
 }
 
 /** The heading over an answer that was typed, or null for none. */
 function headingText(
     group: Group,
     numbers: SpeechNumbers,
-    { headings, speechName }: SpeechSettings,
+    settings: SpeechSettings,
 ): string | null {
-    if (headings === "none") return null;
     const [head] = group.cells;
-    const argument = headings === "argument" ? numbers.argument(group.num, head.marks.replyTo) : "";
-    return `AT: ${argument || `${numbers.speech} ${group.num}`}${speechName && `---${speechName}`}`;
+    return headingOver(settings, numbers.title(group.num), {
+        speech: numbers.speech,
+        number: group.num,
+        argument: numbers.argument(group.num, head.marks.replyTo),
+        block: settings.speechName,
+    });
 }
 
-function cellLine(cell: CellLine, parent: string, was: SpeechLine | undefined): SpeechLine {
+/** What goes in front of a cell's words, and what was known of it before. */
+interface Front {
+    made: string;
+    was?: Pick<SpeechLine, "made" | "label">;
+}
+
+/**
+ * The cell of an answer whose words its number is in front of, or null where the number
+ * has a line of its own. That is the first under any headers. A card keeps its tag as its
+ * file has it, and a number line somebody has written on or worked on is left to say it.
+ */
+function numberedCell(
+    group: Group,
+    settings: SpeechSettings,
+    id: string,
+    line: SpeechLine | undefined,
+): CellLine | null {
+    const isKept = settings.worked?.has(id) || (line && line.text !== line.made);
+    if (settings.numberLine !== "own" || isKept) return null;
+    const first = group.cells.find(({ marks }) => kindOf(marks) !== "block");
+    return first && kindOf(first.marks) === "analytic" ? first : null;
+}
+
+function cellLine(
+    cell: CellLine,
+    parent: string,
+    was: SpeechLine | undefined,
+    number?: Front,
+): SpeechLine {
     const { marks, text, head, sheetId: page, num } = cell;
     const kind = kindOf(marks);
     // An extended argument is only named in the doc, so its card stays out.
     const ref = marks.extended ? undefined : marks.source?.ref;
-    const label = cell.label && reworded(cell.label, was?.made, was?.made && was.label);
-    const own = textInDoc(text, marks, head);
-    const runs = runsInDoc(text, marks, head)?.map(([from, to, mark]): TextRun => {
-        const by = label ? label.length + 1 : 0;
-        return [from + by, to + by, mark];
-    });
+    const front: Front | undefined = cell.label ? { made: cell.label, was } : number;
+    const label =
+        front && reworded(front.made, front.was?.made, front.was?.made && front.was.label);
+    const runs = runsInDoc(text, marks, head);
     return {
         id: cell.id,
         parent,
         page,
         kind,
-        text: labelled(label, own),
+        text: textInDoc(text, marks, head),
         ...(num && { num }),
         ...(runs && { runs }),
         ...(ref && { ref }),
         ...(label && { label }),
-        ...(cell.label && { made: cell.label }),
+        ...(front && { made: front.made }),
     };
 }
 
@@ -450,22 +518,50 @@ export function speechLines(
         const { id: parent, page, num } = slot;
         const group = groupBy.get(parent);
         const own: SpeechLine[] = [];
-        const add = (role: HeadingRole, kind: LineKind, text: string | null) => {
+        let number: (Front & { id: string }) | undefined;
+        const add = (
+            role: HeadingRole,
+            kind: LineKind,
+            text: string | null,
+            before: Pick<SpeechLine, "made" | "text"> | undefined = was.get(idOf(role, parent)),
+        ) => {
             const id = idOf(role, parent);
             if (text === null || settings.gone?.has(id)) return;
-            own.push(
-                heading(text, was.get(id), { id, parent, page, kind, role, ...(num && { num }) }),
-            );
+            const line = { id, parent, page, kind, role, ...(num && { num }) };
+            own.push(heading(text, before, line));
         };
         if (isPage(slot)) add("hat", "hat", titles.get(page) || "Untitled");
         else {
             const numbers = numbersOn.get(page);
             if (!group || !numbers) return kept.get(parent) ?? [];
-            if (kindOf(group.cells[0].marks) !== "block")
+            const [{ id: top, marks }] = group.cells;
+            const isFixed = settings.fixed?.has(top) && was.get(top)?.kind !== "block";
+            if (kindOf(marks) !== "block" || isFixed)
                 add("head", "block", headingText(group, numbers, settings));
-            add("num", "analytic", numberLine(group, numbers, settings));
+            const line = was.get(idOf("num", parent));
+            const first = numberedCell(group, settings, idOf("num", parent), line);
+            // Its wording is the answer's, and goes along when another cell comes first.
+            const last = agreed.find((l) => l.parent === parent && !l.role && l.made !== undefined);
+            const known = line ?? last;
+            const isNew = isMarkedNow(group, known?.made);
+            if (!first) {
+                // One that was taken out of the front of a cell's words stays out.
+                const isOut = !line && last && last.label === undefined;
+                const before = line ?? (last && { made: last.made, text: last.label ?? "" });
+                const text = numberLine(group, numbers, settings);
+                if (!isOut) add("num", "analytic", text, isNew ? NOTHING : (before ?? NOTHING));
+            } else if (!settings.gone?.has(idOf("num", parent))) {
+                const made = numberOf(group, numbers, settings);
+                number = {
+                    id: first.id,
+                    made,
+                    was: isNew ? undefined : was.get(first.id)?.made ? was.get(first.id) : last,
+                };
+            }
         }
-        const cells = (group?.cells ?? []).map((cell) => cellLine(cell, parent, was.get(cell.id)));
+        const cells = (group?.cells ?? []).map((cell) =>
+            cellLine(cell, parent, was.get(cell.id), cell.id === number?.id ? number : undefined),
+        );
         // A hat goes over everything on its page, block or not.
         return isPage(slot) ? [...own, ...cells] : withHeadings(cells, own, agreed);
     });

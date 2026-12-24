@@ -68,10 +68,12 @@ Based on ebb 1.9.2, with the changes ebb made after it.
   automatic numbers and tags do not show there.
 - **Sync your speech with the speech doc.** Meta+L (Ctrl+L off Mac) keeps a speech
   on your flow and the doc CardMirror marks as the speech doc the same, both ways.
-  Each page is a hat, each answer gets a heading and a number line, and your cells
-  go under them, with the whole card for a line from a file. Reword, move or delete
-  a line on either side and the other follows. This needs a CardMirror that can
-  sync, and nothing is sent until you press the key.
+  Each page is a hat, each answer gets a heading, and your cells go under it, with
+  the whole card for a line from a file. The first line of an answer opens with its
+  number, in the format your flow has it: "2AC #1 [xxx] Signal, not intent". Over a
+  card the number has a line of its own. Reword, move or delete a line on either side
+  and the other follows. This needs a CardMirror that can sync, and nothing is sent
+  until you press the key.
     - The top bar says "Synced with Speech 2NC". Press it, or the key again, to
       stop, change the speech, or bring the doc to the front. If CardMirror closes
       it says "Sync paused" and goes on when CardMirror is back.
@@ -94,9 +96,13 @@ Based on ebb 1.9.2, with the changes ebb made after it.
       copy of the doc is missing lines your partner's computer put in it. "Sync from
       here" goes on without waiting, for when that computer is gone for good.
     - Under Settings > Editor > CardMirror, choose whether it starts by itself, what
-      headings say, what goes after a number, and what the neg block is called.
+      headings say, what goes after a number, whether that is what you wrote, the
+      argument you answer or nothing, and what the neg block is called.
       "Change the text after this number", in the command palette and the right-click
       menu, sets that for one answer.
+    - Headings can be your own words. Choose "My own words" and write them with
+      %Speech%, %Number%, %Argument% and %Block% where those go, or make a block
+      header on the flow, which goes in the doc in place of the "AT:" heading.
 - **Your files beside the flow.** Meta+F (Ctrl+F off Mac) or Files in the top bar
   opens your CardMirror files in a panel next to the flow: pinned ones first, then
   the one that goes with the sheet you are on, then recent ones. Open one for its
@@ -126,14 +132,26 @@ Based on ebb 1.9.2, with the changes ebb made after it.
   default and works as it always has.
     - Alt+1 to Alt+9 set the number, and make several selected cells one
       answer. Alt+. and Alt+, move it and every answer after it up or down.
-      Alt+> and Alt+< cover one more argument or one fewer. Alt+/ joins the
-      answer above, and Alt+0 takes the number off, for an overview. Pressing
-      Alt+/ or Alt+0 again undoes it.
-    - Insert argument number (Meta+Enter, Ctrl+Enter off Mac) adds a cell to
-      the same answer instead, since there is no number to type.
+      Alt+> and Alt+< cover one more argument or one fewer. Alt+/ gives a cell
+      the same number as the one above, and Alt+0 takes the number off, for an
+      overview. Pressing Alt+/ or Alt+0 again undoes it. Both are in the
+      right-click menu or the command palette too.
+    - Alt+/ on one of their arguments makes it a subpoint of the one above it. It
+      gets a small "-", and your answers beside it keep the number of the argument
+      it is part of. Alt+0 leaves one of their cells out of the count.
+    - Insert argument number (Meta+Enter, Ctrl+Enter off Mac) goes down to another
+      line of the same answer instead, whatever it is beside. It uses the blank cell
+      there if there is one, so your answers further down stay where they are.
+    - "Enter stays on the same number", under Settings > Editor > Argument numbers,
+      has Enter do that as well. The down arrow goes on to the next number.
     - A block sent from CardMirror is one answer, however many cells it takes,
       and so are cells under one group bar. An answer says its number once, on
       its first cell.
+- **Your own block headers.** Alt+B makes a cell a block header, and pressing it
+  again makes it a plain one. What you type under it with Enter, line after line, is
+  part of the same answer, and so is a card you put there. They are all dragged
+  together. The down arrow goes on to the next answer, and Alt+/ takes a line out from
+  under the header. It is in the right-click menu too.
 - **Labels for extensions.** With automatic numbers on, an argument extended
   into the 1AR on offcase or the block on case can say which one it is, as
   "Extend 2AC #3:" in place of the arrow. Both are off until you turn them on,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { cellId, headingKey, uuidFrom } from "@/lib/speech/lineIds";
+import { NumberWords } from "@/lib/speech/numberWords";
 import type { DocLine } from "@/lib/speech/readDoc";
 import { headingCopies, pastedAs, putInTwice } from "@/lib/speech/sameLine";
 import type { SpeechLine } from "@/lib/speech/speechLines";
@@ -82,35 +83,37 @@ describe("a line that was cut and pasted", () => {
     });
 });
 
+const READER = new NumberWords({ format: "", speech: "2AC", after: "[xxx]", heading: null });
+
 describe("a copy of a heading of ebb's", () => {
     const known = [
-        number("2AC 1 [xxx] No link"),
-        line("head", "AT: 2AC 1---2NC", { role: "head", kind: "block" }),
+        number("2AC #1 [xxx] No link"),
+        line("head", "AT: 2AC #1---2NC", { role: "head", kind: "block" }),
         line("cell", "Signal, not intent"),
     ];
     const isCopy = (text: string, kind: DocLine["kind"] = "analytic") =>
-        headingCopies([doc(text, { kind })], known).length === 1;
+        headingCopies([doc(text, { kind })], known, {}, READER).length === 1;
 
     it("says what one does, whatever number it has", () => {
-        expect(isCopy("2AC 1 [xxx] No link")).toBe(true);
-        expect(isCopy("2AC 3 [xxx] No link")).toBe(true);
-        expect(isCopy("AT: 2AC 1---2NC", "block")).toBe(true);
-        expect(isCopy("AT: 2AC 12---2NC", "block")).toBe(true);
+        expect(isCopy("2AC #1 [xxx] No link")).toBe(true);
+        expect(isCopy("2AC #3 [xxx] No link")).toBe(true);
+        expect(isCopy("AT: 2AC #1---2NC", "block")).toBe(true);
+        expect(isCopy("AT: 2AC #12---2NC", "block")).toBe(true);
     });
 
     it("can say what one did before its number changed", () => {
-        const copy = doc("2AC 4 [xxx] Condo", { kind: "analytic" });
+        const copy = doc("2AC #4 [xxx] Condo", { kind: "analytic" });
         const [first] = known;
-        expect(headingCopies([copy], known)).toEqual([]);
-        const said = { [first.id]: ["2AC 4 [xxx] Condo", "2AC 1 [xxx] No link"] };
-        expect(headingCopies([copy], known, said)).toEqual([copy]);
+        expect(headingCopies([copy], known, {}, READER)).toEqual([]);
+        const said = { [first.id]: ["2AC #4 [xxx] Condo", "2AC #1 [xxx] No link"] };
+        expect(headingCopies([copy], known, said, READER)).toEqual([copy]);
     });
 
     it("is nothing a debater wrote", () => {
-        expect(isCopy("2AC 1 no link is wrong")).toBe(false);
-        expect(isCopy("2AC 1 dropped No link")).toBe(false);
-        expect(isCopy("2AC 3 is wrong about this")).toBe(false);
-        expect(isCopy("2AC 3 [xxx] No offense means you vote neg")).toBe(false);
+        expect(isCopy("2AC #1 no link is wrong")).toBe(false);
+        expect(isCopy("2AC #1 dropped No link")).toBe(false);
+        expect(isCopy("2AC #3 is wrong about this")).toBe(false);
+        expect(isCopy("2AC #3 [xxx] No offense means you vote neg")).toBe(false);
         expect(isCopy("1AR 3 [xxx] Turn")).toBe(false);
         expect(isCopy("Signal, not intent")).toBe(false);
         expect(isCopy("AT: Link---2NC", "block")).toBe(false);
@@ -135,7 +138,7 @@ describe("one line put in by two computers", () => {
     });
 
     it("is one of a whole run that is there twice, whatever each says", () => {
-        const texts = ["AT: 2AC 2---2NC", "2AC 2 [xxx] Turn", "Conceded", "Turn"];
+        const texts = ["AT: 2AC #2---2NC", "2AC #2 [xxx] Turn", "Conceded", "Turn"];
         const copies = texts.map((text) => doc(text));
         const lines = [...texts.map((text, i) => own(text, `a${i}`)), ...copies];
         expect(twins(lines, ["a0", "a1", "a2", "a3"])).toEqual(

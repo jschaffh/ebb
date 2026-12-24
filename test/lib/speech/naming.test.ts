@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { cellId } from "@/lib/speech/lineIds";
 import { nameCells, type Naming } from "@/lib/speech/naming";
+import { NumberWords } from "@/lib/speech/numberWords";
 import type { DocLine } from "@/lib/speech/readDoc";
 
 import { DRAWN, roundOf } from "../../support/speechRound";
@@ -26,11 +27,13 @@ const doc = (text: string, rest: Partial<DocLine> = {}): DocLine => ({
 function names(lines: DocLine[], rest: Partial<Naming> = {}) {
     const round = roundOf(PAGE);
     const ops = nameCells({
+        reader: new NumberWords({ format: "", speech: "2AC", after: "[xxx]", heading: null }),
         round,
         speechId: "block",
         settings: {
             numbers: DRAWN,
             headings: "number",
+            numberLine: "argument",
             afterNumber: "",
             speechName: "2NC",
             pages: new Set(["DA"]),
@@ -62,7 +65,7 @@ describe("a cell and a line of the doc that say the same", () => {
     });
 
     it("are two under different arguments, unless they are long and have never met", () => {
-        const under = () => [doc("2AC 7 Condo"), doc("Conceded"), doc(LONG)];
+        const under = () => [doc("2AC #7 Condo"), doc("Conceded"), doc(LONG)];
         expect(names(under())).toEqual([null, LONG]);
         expect(names(under(), { met: true })).toEqual([null, null]);
     });

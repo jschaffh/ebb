@@ -46,7 +46,12 @@ afterEach(() => {
     for (const sync of running) sync.stop();
     running = [];
     vi.useRealTimers();
-    useFlowStore.setState({ round: null, speechHeadings: "number", speechAfterNumber: "[xxx]" });
+    useFlowStore.setState({
+        round: null,
+        speechHeadings: "number",
+        speechAfterNumber: "[xxx]",
+        speechNumberLine: "argument",
+    });
 });
 
 const PAGE = off(`| No link   | Signal, not intent
@@ -73,11 +78,11 @@ describe("connecting", () => {
         const { fake } = await synced();
         expect(fake.texts()).toEqual([
             "hat: DA",
-            "block: AT: 2AC 1---2NC",
-            "analytic: 2AC 1 [xxx] No link",
+            "block: AT: 2AC #1---2NC",
+            "analytic: 2AC #1 [xxx] No link",
             "analytic: Signal, not intent",
             "block: Link---Signaling",
-            "analytic: 2AC 2 [xxx] No impact",
+            "analytic: 2AC #2 [xxx] No impact",
             "tag: Arms sales",
         ]);
         expect(fake.lines.at(-1)!.body).toBe("evidence");
@@ -116,7 +121,7 @@ describe("connecting", () => {
         fake.mark({ id: "d2", title: "Speech 1NR 12-23 2-05PM.cmir" });
         await settle();
         expect(status()).toEqual({ state: "synced", title: "Speech 1NR" });
-        expect(fake.texts()).toContain("block: AT: 2AC 1---1NR");
+        expect(fake.texts()).toContain("block: AT: 2AC #1---1NR");
         expect(fake.lines.map(({ id }) => id)).toEqual(first.map(({ id }) => id));
     });
 
@@ -240,8 +245,8 @@ describe("a change to the flow", () => {
         expect(fake.texts()).not.toContain("analytic: And no solvency");
         await vi.advanceTimersByTimeAsync(150);
         expect(fake.texts().slice(-3)).toEqual([
-            "block: AT: 2AC 3---2NC",
-            "analytic: 2AC 3 [xxx]",
+            "block: AT: 2AC #3---2NC",
+            "analytic: 2AC #3 [xxx]",
             "analytic: And no solvency",
         ]);
     });
@@ -311,10 +316,10 @@ describe("a change to the flow", () => {
         expect(fake.texts()).toEqual([
             "hat: DA",
             "block: Link---Signaling",
-            "analytic: 2AC 2 [xxx] No impact",
+            "analytic: 2AC #2 [xxx] No impact",
             "tag: Arms sales",
-            "block: AT: 2AC 4---2NC",
-            "analytic: 2AC 4 [xxx]",
+            "block: AT: 2AC #4---2NC",
+            "analytic: 2AC #4 [xxx]",
             "analytic: Signal, not intent",
         ]);
     });
@@ -425,23 +430,23 @@ describe("a change to the doc", () => {
     it("of highlighting or a heading's words changes nothing on the flow", async () => {
         const { fake, idOf } = await synced();
         const before = structuredClone(round().sheets);
-        const [num, card] = [idOf("2AC 1 [xxx] No link"), idOf("Arms sales")];
+        const [num, card] = [idOf("2AC #1 [xxx] No link"), idOf("Arms sales")];
         fake.edit((lines) => {
-            lines.find(({ id }) => id === num)!.text = "2AC 1 [start here] No link";
+            lines.find(({ id }) => id === num)!.text = "2AC #1 [start here] No link";
             lines.find(({ id }) => id === card)!.highlighted = true;
         });
         await settle();
         expect(round().sheets).toEqual(before);
-        expect(fake.texts()).toContain("analytic: 2AC 1 [start here] No link");
+        expect(fake.texts()).toContain("analytic: 2AC #1 [start here] No link");
         // And the words stay when the number changes.
         write("DA", 0, "Signal, not intent", { ...marksAt("DA", 0), num: "3" });
         await settle();
-        expect(fake.texts()).toContain("analytic: 2AC 3 [start here]");
+        expect(fake.texts()).toContain("analytic: 2AC #3 [start here]");
     });
 
     it("that deletes a heading is not undone, and its lines stay in their answer", async () => {
         const { fake, idOf } = await synced();
-        const gone = [idOf("AT: 2AC 1---2NC"), idOf("2AC 1 [xxx] No link")];
+        const gone = [idOf("AT: 2AC #1---2NC"), idOf("2AC #1 [xxx] No link")];
         fake.edit((lines) => lines.filter(({ id }) => !gone.includes(id)));
         await settle();
         write("DA", 0, "Signal, reworded", marksAt("DA", 0));
@@ -643,7 +648,7 @@ describe("a cut and a paste in the doc, which gives every line another id", () =
         const row = rowOf("DA", "Link---Signaling");
         write("DA", row, "Link---Signaling", { ...marksAt("DA", row), num: "1" });
         await settle();
-        expect(fake.texts().filter((text) => text.includes("2AC 2"))).toEqual([]);
+        expect(fake.texts().filter((text) => text.includes("2AC #2"))).toEqual([]);
     });
 
     it("keeps the marks of the cell a line comes back to", async () => {
@@ -744,7 +749,7 @@ describe("a cut and a paste in the doc, which gives every line another id", () =
         const copy = { ...fake.lines[2], key: undefined, id: crypto.randomUUID() };
         fake.edit((lines) => [...lines, copy]);
         await settle();
-        expect(fake.at(copy.id).text).toBe("2AC 1 [xxx] No link");
+        expect(fake.at(copy.id).text).toBe("2AC #1 [xxx] No link");
         expect(column("DA")).toHaveLength(3);
     });
 });
@@ -805,8 +810,8 @@ describe("which pages go in", () => {
         await settle();
         expect(fake.texts().slice(-4)).toEqual([
             "hat: Politics",
-            "block: AT: 2AC 1---2NC",
-            "analytic: 2AC 1 [xxx] Will pass",
+            "block: AT: 2AC #1---2NC",
+            "analytic: 2AC #1 [xxx] Will pass",
             "analytic: It passes",
         ]);
     });
@@ -1169,7 +1174,7 @@ describe("the same few words, written again", () => {
 
     it("are a line of the flow though they open as a number line does", async () => {
         const { fake } = await synced(off("| Condo | Counterinterp"));
-        for (const text of ["2AC 1 dropped Condo", "2AC 1 is conceded"]) {
+        for (const text of ["2AC #1 dropped Condo", "2AC #1 is conceded"]) {
             typeIn(fake, "Counterinterp", text);
             await settle();
             expect(column("DA")).toContain(text);
@@ -1306,13 +1311,13 @@ describe("a line that goes out of the speech and comes back", () => {
         it(`has the text under it still, ${how}`, async () => {
             const { fake, sync } = await synced(DA_PAGE, K_PAGE);
             change(fake, "Counterinterp solves", { body: "prose of the debater's" });
-            change(fake, "2AC 1 [xxx] Condo", { text: "2AC 1 they dropped it Condo" });
+            change(fake, "2AC #1 [xxx] Condo", { text: "2AC #1 they dropped it Condo" });
             await settle();
             for (const isOut of [true, false]) {
                 turn(sync, isOut);
                 await settle();
                 expect(bodies(fake)).toEqual(["prose of the debater's"]);
-                expect(fake.texts()).toContain("analytic: 2AC 1 they dropped it Condo");
+                expect(fake.texts()).toContain("analytic: 2AC #1 they dropped it Condo");
             }
             expect(fake.texts()).toHaveLength(14);
             expect(column("K")).toEqual(["Counterinterp solves", "Our interp first"]);
@@ -1350,12 +1355,12 @@ describe("a line that goes out of the speech and comes back", () => {
 
     it("keeps prose that is under a heading ebb would take out", async () => {
         const { fake } = await synced(DA_PAGE);
-        change(fake, "AT: 2AC 1---2NC", { body: "prose of the debater's" });
+        change(fake, "AT: 2AC #1---2NC", { body: "prose of the debater's" });
         await settle();
         useFlowStore.setState({ speechHeadings: "none" });
         await settle();
         expect(bodies(fake)).toEqual(["prose of the debater's"]);
-        expect(fake.texts()).not.toContain("block: AT: 2AC 2---2NC");
+        expect(fake.texts()).not.toContain("block: AT: 2AC #2---2NC");
     });
 
     it("stays in the doc when it was written there, and goes when that is asked for", async () => {

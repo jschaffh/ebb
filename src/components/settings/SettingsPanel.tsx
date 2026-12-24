@@ -1117,6 +1117,8 @@ function NumberSwitches() {
     const setLabel1arExtensions = useFlowStore((s) => s.setLabel1arExtensions);
     const labelBlockExtensions = useFlowStore((s) => s.labelBlockExtensions);
     const setLabelBlockExtensions = useFlowStore((s) => s.setLabelBlockExtensions);
+    const enterKeepsNumber = useFlowStore((s) => s.enterKeepsNumber);
+    const setEnterKeepsNumber = useFlowStore((s) => s.setEnterKeepsNumber);
     const matchDroppedAnswers = useFlowStore((s) => s.matchDroppedAnswers);
     const setMatchDroppedAnswers = useFlowStore((s) => s.setMatchDroppedAnswers);
     const rows: {
@@ -1149,6 +1151,14 @@ function NumberSwitches() {
             title: "Label the block's extensions on case",
             on: labelBlockExtensions,
             set: setLabelBlockExtensions,
+        },
+        {
+            id: "enter-keeps-number",
+            title: "Enter stays on the same number",
+            description:
+                "After you press Enter under an answer, what you type there is more of that answer, even beside their next argument. The down arrow goes on to the next number. Under a block header, Enter always stays.",
+            on: enterKeepsNumber,
+            set: setEnterKeepsNumber,
         },
         {
             id: "match-dropped-answers",

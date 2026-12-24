@@ -16,11 +16,28 @@ import type { PlannedCell } from "@/lib/bridge/flowPlan";
 import { findRow, nameRow, type RowRef } from "@/lib/collab/rowRef";
 import { focusedSheetId, useFlowStore } from "@/lib/store/useFlowStore";
 
+import { hasAnswersBelow } from "./answerEdits";
+import {
+    answerColumn,
+    argumentColumn,
+    storedCells,
+    type AnswerColumn,
+    type SheetCells,
+} from "./answerNumbers";
 import type { Carry } from "./carry";
-import { fromMemoryCol, gridCol, toMemoryCol, type GridCol, type ModelCol } from "./colSpace";
+import { readMarks, writeMarks } from "./cellMarks";
+import {
+    fromMemoryCol,
+    gridCol,
+    toGridCol,
+    toMemoryCol,
+    type GridCol,
+    type ModelCol,
+} from "./colSpace";
 import { dropPiece, OFF_FLOW, settle, sheetInMemory, type Shelf } from "./dropPiece";
 import { answeredColumn } from "./extendCells";
 import { columnsForFlowSheet } from "./flowColumns";
+import { gridShowing } from "./hotInstance";
 import type { MoveRange } from "./moveSession";
 import {
     inPiece,
@@ -33,7 +50,11 @@ import {
     type Piece,
     type Spot,
 } from "./pieces";
-import { sheetGrid } from "./sheetGrid";
+import { sheetGrid, type SheetGrid } from "./sheetGrid";
+import { inPlace, isPlain, waitingMarks } from "./typedUnder";
+
+/** A sheet's columns are what is asked about, and not what is in them. */
+const NO_CELLS: SheetCells = { rows: 0, text: () => "", marks: () => ({}) };
 
 interface InHand {
     /** The sheet it came from, or `OFF_FLOW` with the lines themselves in `shelf`. */
@@ -180,6 +201,39 @@ export function asksOf(sheetId: string, col: GridCol): GridCol | null {
     return asks === null ? null : gridCol(asks);
 }
 
+/** Whether a column on this sheet is what the answers beside it are numbered by. */
+function isAnswered(sheetId: string, col: GridCol): boolean {
+    const state = useFlowStore.getState();
+    const sheet = state.round?.sheets.find((s) => s.id === sheetId);
+    const found = state.round && sheet && argumentColumn(state.round, sheet, NO_CELLS, state);
+    return found?.col === col;
+}
+
+/** The numbered answers of a column on this sheet, or null where it has none. */
+function answersIn(sheetId: string, col: GridCol): AnswerColumn | null {
+    const state = useFlowStore.getState();
+    const sheet = state.round?.sheets.find((s) => s.id === sheetId);
+    if (!state.round || !sheet) return null;
+    const found = answerColumn(state.round, sheet, storedCells(sheet), state);
+    return found?.col === col ? found : null;
+}
+
+/**
+ * The sheet a piece lands on, with what the blank cell the cursor was sent down to is to
+ * be part of on it. That is only remembered until the cell says something.
+ */
+function withWaiting(pane: Handsontable, onto: string, to: SheetGrid, spot: Spot): SheetGrid {
+    const shown = gridShowing(onto);
+    if (shown?.hot !== pane) return to;
+    const col = toGridCol(fromMemoryCol(spot.col), shown.context.spacers);
+    const marks = waitingMarks(pane, spot.row, col);
+    if (!marks || !isPlain(readMarks(to, spot.row, spot.col))) return to;
+    const own = to.copy();
+    const joined = inPlace(answersIn(onto, spot.col), spot.row, marks);
+    writeMarks(own, spot.row, spot.col, { ...readMarks(own, spot.row, spot.col), ...joined });
+    return own;
+}
+
 /** The same speech on another sheet, which can start later in the round. */
 function sameSpeech(from: string, col: GridCol, to: string): GridCol {
     const id = speechesOn(from)[col]?.id;
@@ -288,7 +342,19 @@ export function putDown(pane: Handsontable, stay = false): Carry | null {
         return null;
     }
     const { sheetId: from, shelf } = hand;
-    const rows = planDrop(held, to, aim.spot, asksOf(aim.sheetId, aim.spot.col));
+    const { sheetId: onto } = aim;
+    const { spot } = aim;
+    const answers = answersIn(onto, spot.col);
+    const rows = planDrop(
+        held,
+        held.from === to ? to : withWaiting(pane, onto, to, spot),
+        spot,
+        asksOf(onto, spot.col),
+        {
+            isAnswered: (col) => isAnswered(onto, col),
+            still: answers !== null && hasAnswersBelow(answers, spot.row),
+        },
+    );
     hand = null;
     const { under } = aim.spot;
     return dropPiece(pane, { from, to: aim.sheetId, rows }, { under, shelf, stay });

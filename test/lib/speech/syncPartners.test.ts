@@ -64,8 +64,8 @@ function put(
 
 const SPEECH = [
     "hat: DA",
-    "block: AT: 2AC 1---2NC",
-    "analytic: 2AC 1 [xxx] No link",
+    "block: AT: 2AC #1---2NC",
+    "analytic: 2AC #1 [xxx] No link",
     "analytic: Signal, not intent",
 ];
 const column = (who: Computer) => flowCells(who.desk).map(({ text }) => text);
@@ -185,8 +185,8 @@ describe("a page", () => {
         await pass();
         expect(a.fake.texts().slice(4)).toEqual([
             "hat: K",
-            "block: AT: 2AC 1---2NC",
-            "analytic: 2AC 1 [xxx] Perm",
+            "block: AT: 2AC #1---2NC",
+            "analytic: 2AC #1 [xxx] Perm",
             "analytic: Severance",
         ]);
     });
@@ -220,8 +220,8 @@ describe("a card from a file", () => {
         await pass();
         for (const { fake } of [a, b]) {
             expect(fake.texts().slice(4)).toEqual([
-                "block: AT: 2AC 2---2NC",
-                "analytic: 2AC 2 [xxx] Turn",
+                "block: AT: 2AC #2---2NC",
+                "analytic: 2AC #2 [xxx] Turn",
                 "tag: Arms sales signal",
             ]);
             expect(fake.lines.at(-1)!.body).toBe("evidence");
@@ -491,7 +491,7 @@ describe("the same words twice in a doc they share", () => {
 
     it("are two lines when one opens as a number line of ebb's does", async () => {
         await both(off("DA", "| Condo | Counterinterp"));
-        for (const text of ["2AC 1 dropped Condo", "2AC 1 is conceded"]) {
+        for (const text of ["2AC #1 dropped Condo", "2AC #1 is conceded"]) {
             type(a, "Counterinterp", text);
             await pass();
             expect(column(b)).toContain(text);
@@ -510,7 +510,7 @@ describe("with numbers typed", () => {
         );
         a.start();
         await pass();
-        const at = a.fake.lines.findIndex(({ text }) => text.startsWith("2AC 1 [xxx]")) + 1;
+        const at = a.fake.lines.findIndex(({ text }) => text.startsWith("2AC #1 [xxx]")) + 1;
         pair.dropEbb();
         put(b, "DA", 0, "2AC #1 Signal, reworded", flowCells(b.desk)[0].marks);
         const over = { id: crypto.randomUUID(), kind: "analytic", text: "Put in over it" } as const;
@@ -549,7 +549,7 @@ describe("a cell a partner is typing in", () => {
         await open();
         a.start();
         await pass();
-        const above = a.fake.lines.findIndex(({ text }) => text === "2AC 1 [xxx] No link");
+        const above = a.fake.lines.findIndex(({ text }) => text === "2AC #1 [xxx] No link");
         pair.dropEbb();
         put(b, "DA", 0, "Signal, reworded by a partner", flowCells(b.desk)[0].marks);
         put(b, "DA", 1, "typed in a blank cell");
@@ -684,6 +684,33 @@ describe("a line that goes out of a speech two share and comes back", () => {
         }
     });
 
+    it("was not deleted when both start at once and only one knows it took the line out", async () => {
+        await both();
+        const text = "Counterinterp solves";
+        const marks = marksOf(b, text);
+        a.stop();
+        await pass(10_000);
+        pair.dropDoc();
+        put(b, "K", 0, text, { ...marks, kicked: true });
+        await pass();
+        expect(linesOf(b, text)).toEqual([]);
+        expect(linesOf(a, text)).toHaveLength(1);
+        b.stop();
+        put(b, "K", 0, text, marks);
+        await pass(20_000);
+        a.start();
+        // The first has gone over the two, and the other has not said anything yet.
+        while (a.status() !== "synced") await pass(10);
+        pair.mendDoc();
+        await pass(600);
+        b.start();
+        await pass(20_000);
+        for (const who of [a, b]) {
+            expect(column(who)).toContain(text);
+            expect(linesOf(who, text)).toHaveLength(1);
+        }
+    });
+
     it("comes on the flow by a paste though its emptied cell was crossed out", async () => {
         await both();
         const text = "Counterinterp solves";
@@ -797,5 +824,41 @@ describe("a cell reworded before its name got to the other computer", () => {
             expect(column(who)).toContain("Perm do the counterplan");
             expect(who.fake.texts()).toContain("analytic: Perm do the counterplan");
         }
+    });
+});
+
+describe("a number that a partner's ebb changed", () => {
+    it("goes on being changed by the next one to sync", async () => {
+        const page = off(
+            "DA",
+            `| No link | Signal, not intent
+             | Turn    | Empirics prove`,
+        );
+        const settings = { speechNumberLine: "own" as const, argMarker: "" };
+        pair = await pairOf(roundOf(page), diceFrom(randomFrom(1)), false, settings);
+        ({ a, b } = pair);
+        const setNumber = (who: Computer, num: string) => {
+            const cell = flowCells(who.desk).find(({ text }) => text === "Empirics prove")!;
+            put(who, "DA", 1, "Empirics prove", { ...cell.marks, num });
+        };
+        a.start();
+        await pass();
+        b.start();
+        await pass();
+        expect(b.fake.texts()).toContain("analytic: 2AC #2 [xxx] Empirics prove");
+        // Its doc has the new one before its flow does.
+        pair.dropEbb();
+        setNumber(a, "5");
+        await pass(20_000);
+        expect(b.fake.texts()).toContain("analytic: 2AC #5 [xxx] Empirics prove");
+        pair.mendEbb();
+        await pass(20_000);
+        a.stop();
+        await pass();
+        expect(b.status()).toBe("synced");
+        setNumber(b, "7");
+        await pass();
+        expect(b.fake.texts()).toContain("analytic: 2AC #7 [xxx] Empirics prove");
+        expect(b.fake.texts()).toContain("block: AT: 2AC #7---2NC");
     });
 });

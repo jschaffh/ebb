@@ -14,6 +14,7 @@ import { CARDMIRROR_APP, marksForKind } from "@/lib/bridge/flowPlan";
 import type { CollabOp } from "@/lib/collab/ops";
 import { gridCells } from "@/lib/grid/answerNumbers";
 import { DEFAULT_ARG_MARKER, formatArgMarker } from "@/lib/grid/argNumber";
+import { isJoined } from "@/lib/grid/autoNumber";
 import { formatOf, withFormat } from "@/lib/grid/cellFormat";
 import { readMarks, writeMarks } from "@/lib/grid/cellMarks";
 import { gridWidth } from "@/lib/grid/codec";
@@ -27,16 +28,7 @@ import { sheetGrid, type SheetGrid } from "@/lib/grid/sheetGrid";
 import { rebaseRuns } from "@/lib/grid/textRuns";
 import type { CellMeta, FlowRound } from "@/lib/model/flow";
 
-import {
-    citeIn,
-    kindOf,
-    labelled,
-    oneLine,
-    textInDoc,
-    unlabelled,
-    withCite,
-    withTextFromDoc,
-} from "./cellLine";
+import { citeIn, kindOf, oneLine, textInDoc, withCite, withTextFromDoc } from "./cellLine";
 import { uuidFrom } from "./lineIds";
 import { changesTo } from "./mergeLines";
 import type { DocLine } from "./readDoc";
@@ -377,12 +369,12 @@ export function editFlow(edit: FlowEdit): FlowEdited {
         for (const key of BY_ANSWER) {
             const value = first.marks[key] ?? marks[key];
             // One that only went along with the cell above has no number to say.
-            if (value !== undefined && !(key === "num" && value === "=")) {
+            if (value !== undefined && !(key === "num" && isJoined(value))) {
                 Object.assign(next, { [key]: value });
             }
         }
         const own = marks.num;
-        if (own && own !== "=") next.num = own;
+        if (own && !isJoined(own)) next.num = own;
         const said = head && bare(page, { text, marks }).head === "" ? head + text : text;
         page.write(row, { text: said, marks: refitted(next, text, said) });
     };
@@ -504,8 +496,7 @@ export function editFlow(edit: FlowEdit): FlowEdited {
         const before = edit.taken[id];
         if (before) {
             const marks = withoutAnswer(before.marks);
-            const own = textInDoc(before.text, marks);
-            const next = unlabelled(before.label, own, text).text || own;
+            const next = text || textInDoc(before.text, marks);
             const said = withTextFromDoc(before.text, marks, next);
             return { text: said, marks: refitted(marks, before.text, said) };
         }
@@ -532,22 +523,24 @@ export function editFlow(edit: FlowEdit): FlowEdited {
             const off = lift(change.id);
             if (!off) continue;
             const { text, marks } = bare(off.page, off);
-            const label = was.get(change.id)?.label;
-            taken[change.id] = { text, marks, ...(label && { label }) };
+            taken[change.id] = { text, marks };
             off.page.close(off.from.row);
         } else if (change.do === "text") {
-            const line = was.get(change.id)!;
             const page = pageOf(now.get(change.id)?.page ?? "");
             const row = page?.find(change.id) ?? -1;
             if (!page || row < 0) continue;
             const { text, marks } = page.at(row);
-            const own = line.text.slice(labelled(line.label, "").length);
-            const next = unlabelled(line.label, own, change.text).text;
-            if (!next) continue;
+            if (!change.text) continue;
             const head = page.numbers()?.headOf(text, marks) ?? 0;
-            const typed = withTextFromDoc(text, marks, next, head);
+            const typed = withTextFromDoc(text, marks, change.text, head);
             const said = head ? typed : unnumbered(page, typed);
-            page.write(row, { text: said, marks: refitted(marks, text, said) });
+            const after = refitted(marks, text, said);
+            // It opens with its answer's number since, which is words there. Set by hand,
+            // the cell has that number, and does not go by what it opens with.
+            const { headOf, of } = page.numbers() ?? {};
+            const isRead = !head && !after.num && (headOf?.(said, after) ?? 0) > 0;
+            const num = isRead ? of?.[row] : undefined;
+            page.write(row, { text: said, marks: num ? { ...after, num } : after });
         } else if (change.do === "move") {
             const off = lift(change.line.id);
             if (!off) continue;

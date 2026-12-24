@@ -42,16 +42,16 @@ describe("the lines of a speech", () => {
         expect(say(round)).toEqual([
             "hat: Deterrence DA",
             "analytic: Overview",
-            "block: AT: 2AC 1---2NC",
-            "analytic: 2AC 1 [xxx] No link, plan is defensive",
+            "block: AT: 2AC #1---2NC",
+            "analytic: 2AC #1 [xxx] No link, plan is defensive",
             "analytic: Link is about signal, not intent",
             // A block keeps its own name, and its number goes under that.
             "block: Link---Signaling",
-            "analytic: 2AC 2 [xxx] No impact",
+            "analytic: 2AC #2 [xxx] No impact",
             "tag: Arms sales signal resolve <r1>",
             "hat: Politics DA",
-            "block: AT: 2AC 1---2NC",
-            "analytic: 2AC 1 [xxx] Bill will not pass",
+            "block: AT: 2AC #1---2NC",
+            "analytic: 2AC #1 [xxx] Bill will not pass",
             "tag: It passes now",
         ]);
     });
@@ -135,12 +135,12 @@ describe("cells that share a number", () => {
                       |   | more of one {id=z} {num=1}`;
         expect(say(roundOf(off("DA", rows)))).toEqual([
             "hat: DA",
-            "block: AT: 2AC 1---2NC",
-            "analytic: 2AC 1 [xxx] a",
+            "block: AT: 2AC #1---2NC",
+            "analytic: 2AC #1 [xxx] a",
             "analytic: first",
             "analytic: more of one",
-            "block: AT: 2AC 2---2NC",
-            "analytic: 2AC 2 [xxx] b",
+            "block: AT: 2AC #2---2NC",
+            "analytic: 2AC #2 [xxx] b",
             "analytic: second",
         ]);
     });
@@ -148,8 +148,8 @@ describe("cells that share a number", () => {
     it("say both numbers and both arguments when they answer two", () => {
         const rows = "| a | both {num=1-2}\n| b |";
         expect(say(roundOf(off("DA", rows))).slice(1, 3)).toEqual([
-            "block: AT: 2AC 1-2---2NC",
-            "analytic: 2AC 1-2 [xxx] a / b",
+            "block: AT: 2AC #1-2---2NC",
+            "analytic: 2AC #1-2 [xxx] a / b",
         ]);
     });
 });
@@ -161,22 +161,22 @@ describe("the settings", () => {
         expect(say(round, { headings: "argument" })[1]).toBe("block: AT: No link---2NC");
         expect(say(round, { headings: "none" })).toEqual([
             "hat: DA",
-            "analytic: 2AC 1 [xxx] No link",
+            "analytic: 2AC #1 [xxx] No link",
             "analytic: Signal",
         ]);
     });
 
     it("change what goes after the number, for all of them or for one", () => {
-        expect(say(round, { afterNumber: "" })[2]).toBe("analytic: 2AC 1 No link");
+        expect(say(round, { afterNumber: "" })[2]).toBe("analytic: 2AC #1 No link");
         const marked = structuredClone(round);
         marked.sheets[1].meta["0,2"].mark = "[start here]";
-        expect(say(marked)[2]).toBe("analytic: 2AC 1 [start here] No link");
+        expect(say(marked)[2]).toBe("analytic: 2AC #1 [start here] No link");
         marked.sheets[1].meta["0,2"].mark = "";
-        expect(say(marked)[2]).toBe("analytic: 2AC 1 No link");
+        expect(say(marked)[2]).toBe("analytic: 2AC #1 No link");
     });
 
     it("leave the name of the speech off the heading", () => {
-        expect(say(round, { speechName: "" })[1]).toBe("block: AT: 2AC 1");
+        expect(say(round, { speechName: "" })[1]).toBe("block: AT: 2AC #1");
     });
 });
 
@@ -187,8 +187,8 @@ describe("a linked answer", () => {
                       | 2AC #2 Turn {id=t} | Signal {id=x} {num=1}
                       |  | On the turn {id=y} {replyTo=t}`;
         const all = say(roundOf(off("DA", rows)));
-        expect(all).toContain("analytic: 2AC 1 [xxx] No link");
-        expect(all).toContain("analytic: 2AC 2 [xxx] Turn");
+        expect(all).toContain("analytic: 2AC #1 [xxx] No link");
+        expect(all).toContain("analytic: 2AC #2 [xxx] Turn");
     });
 });
 
@@ -207,12 +207,12 @@ describe("numbers that are typed", () => {
         expect(say(round, { numbers: TYPED })).toEqual([
             "hat: DA",
             "analytic: Overview",
-            "block: AT: 2AC 1---2NC",
-            "analytic: 2AC 1 [xxx] No link",
+            "block: AT: 2AC #1---2NC",
+            "analytic: 2AC #1 [xxx] No link",
             "analytic: Signal",
             "analytic: and more",
-            "block: AT: 2AC 2---2NC",
-            "analytic: 2AC 2 [xxx] Turn",
+            "block: AT: 2AC #2---2NC",
+            "analytic: 2AC #2 [xxx] Turn",
             "analytic: No turn",
         ]);
     });
@@ -229,8 +229,8 @@ describe("which speeches have headings", () => {
     it("the 2AC has them on case, under the 1NC's numbers", () => {
         expect(say(round, { speechName: "2AC" }, [], "2ac")).toEqual([
             "hat: Case",
-            "block: AT: 1NC 1---2AC",
-            "analytic: 1NC 1 [xxx] No solvency",
+            "block: AT: 1NC #1---2AC",
+            "analytic: 1NC #1 [xxx] No solvency",
             "analytic: 2AC says yes",
         ]);
     });
@@ -262,7 +262,7 @@ describe("what the last sync settles", () => {
         const before = lines(page("1", "2", "3"));
         const after = lines(page("1", "2", "5"), {}, before);
         expect(parents(after)).toEqual({ x: "x", y: "y", z: "z" });
-        expect(shown(after)).toContain("block: AT: 2AC 5---2NC");
+        expect(shown(after)).toContain("block: AT: 2AC #5---2NC");
     });
 
     it("cells that take a number apart from the rest move to another answer", () => {
@@ -311,7 +311,7 @@ describe("what the last sync settles", () => {
     it("a heading reworded in the doc keeps its words", () => {
         const before = lines(page("1", "2", "3"));
         const agreed = before.map((line) =>
-            line.text.startsWith("2AC 1") ? { ...line, text: "2AC 1 [start here] a" } : line,
+            line.text.startsWith("2AC #1") ? { ...line, text: "2AC #1 [start here] a" } : line,
         );
         expect(lines(page("1", "2", "3"), {}, agreed)).toEqual(agreed);
     });
@@ -320,7 +320,7 @@ describe("what the last sync settles", () => {
         const before = lines(page("1", "2", "3"));
         const gone = new Set([before[1].id]);
         expect(shown(lines(page("1", "2", "3"), { gone }, before.toSpliced(1, 1)))[1]).toBe(
-            "analytic: 2AC 1 [xxx] a",
+            "analytic: 2AC #1 [xxx] a",
         );
     });
 
@@ -340,10 +340,10 @@ describe("a heading that is reworded in the doc and then renumbered", () => {
     it("gets the new number and keeps the new words", () => {
         const round = (n: string) => roundOf(off("DA", `| No link | one {id=x} {num=${n}}`));
         const agreed = lines(round("1")).map((line) =>
-            line.role === "num" ? { ...line, text: "2AC 1 [start here] No link" } : line,
+            line.role === "num" ? { ...line, text: "2AC #1 [start here] No link" } : line,
         );
         // Argument 2 is not on the page, so the line has no words for it.
-        expect(shown(lines(round("2"), {}, agreed))[2]).toBe("analytic: 2AC 2 [start here]");
+        expect(shown(lines(round("2"), {}, agreed))[2]).toBe("analytic: 2AC #2 [start here]");
     });
 
     it("moves no answer when all of the numbers go up", () => {
@@ -371,9 +371,7 @@ describe("a heading that is reworded in the doc and then renumbered", () => {
         );
         const numbers = { ...settingsFor(round).numbers, labelBlockExtensions: true };
         const agreed = lines(round, { numbers }).map((line) =>
-            line.id === "e"
-                ? { ...line, label: "On their 1:", text: "On their 1: Extend it" }
-                : line,
+            line.id === "e" ? { ...line, label: "On their 1:" } : line,
         );
         expect(shown(lines(round, { numbers }, agreed))[1]).toBe("analytic: On their 1: Extend it");
     });

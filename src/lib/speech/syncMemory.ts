@@ -9,6 +9,7 @@
 
 import type { CellMeta } from "@/lib/model/flow";
 
+import type { Label } from "./docLabels";
 import { headingKey } from "./lineIds";
 import type { SpeechLine } from "./speechLines";
 
@@ -16,8 +17,6 @@ import type { SpeechLine } from "./speechLines";
 export interface TakenOff {
     text: string;
     marks: CellMeta;
-    /** What its line said in front of that. */
-    label?: string;
 }
 
 /** A line that went from the doc, as it was there. It may only have been cut. */
@@ -95,6 +94,11 @@ export interface DocMemory {
     lately: { id: string; text: string }[];
     /** What ebb sent for lines since they were last agreed on, written down at once too. */
     sent: Record<string, string[]>;
+    /**
+     * What ebb has put in front of each cell's words lately, written down at once as well.
+     * One that the doc has from among these was not reworded by anybody.
+     */
+    labels: Record<string, Label[]>;
     /** The run of CardMirror the rest was agreed on with. */
     run?: number;
 }
@@ -111,6 +115,12 @@ function noteSaid(memory: DocMemory, id: string, text: string): void {
 /** Notes what ebb is about to have the doc say, whether or not it hears that it does. */
 export function noteSent(memory: DocMemory, id: string, text: string): void {
     memory.sent[id] = [...(memory.sent[id] ?? []), text].slice(-MOST_SAID);
+}
+
+/** Notes what ebb is about to have the doc say in front of a cell's words. */
+export function noteLabel(memory: DocMemory, id: string, label: Label): void {
+    const others = (memory.labels[id] ?? []).filter((one) => one.label !== label.label);
+    memory.labels[id] = [...others, label].slice(-MOST_SAID);
 }
 
 /** Has other lines be the ones agreed on, and keeps what each has said. */
@@ -148,6 +158,7 @@ export const blankMemory = (doc: string, speech: string): DocMemory => ({
     said: {},
     lately: [],
     sent: {},
+    labels: {},
 });
 
 /** Has everything remembered of a line be remembered of it under another id. */
@@ -164,7 +175,7 @@ export function renameLine(memory: DocMemory, line: SpeechLine, to: string): voi
     delete memory.vanished[from];
     const { [to]: _back, ...former } = memory.former;
     memory.former = { ...former, [from]: to };
-    for (const key of ["cites", "stamps", "bare", "taken", "said", "sent"] as const) {
+    for (const key of ["cites", "stamps", "bare", "taken", "said", "sent", "labels"] as const) {
         const held = memory[key] as Record<string, unknown>;
         if (!(from in held)) continue;
         held[to] = held[from];
@@ -207,18 +218,37 @@ function isLine(value: unknown): value is SpeechLine {
     return [id, parent, page, text, kind].every((part) => typeof part === "string");
 }
 
+const isLabel = (value: unknown): value is Label => {
+    const { label, made } = (value ?? {}) as Partial<Label>;
+    return typeof label === "string" && typeof made === "string";
+};
+
 /** Stored words by line, with anything unreadable in them left out. */
 const wordsFrom = (value: unknown): Record<string, string[]> =>
     Object.fromEntries(
         Object.entries({ ...(value as object) }).map(([id, texts]) => [id, strings(texts)]),
     );
 
+/**
+ * How a memory is written down. In the first way, what is in front of a cell's words was
+ * in its text too.
+ */
+const WAY = 2;
+
+/** A line as it was written down the first way, with its own words alone. */
+function apart(line: SpeechLine): SpeechLine {
+    const { label, text } = line;
+    const isWhole = !line.role && label && text.startsWith(`${label} `);
+    return isWhole ? { ...line, text: text.slice(label.length + 1) } : line;
+}
+
 /** A stored memory with anything unreadable in it left out. */
-function memoryFrom(value: Partial<DocMemory>): DocMemory | null {
+function memoryFrom(value: Partial<DocMemory> & { way?: unknown }): DocMemory | null {
     if (typeof value.doc !== "string" || typeof value.speech !== "string") return null;
+    const own = (line: SpeechLine) => (value.way === WAY ? line : apart(line));
     return {
         ...blankMemory(value.doc, value.speech),
-        lines: Array.isArray(value.lines) ? value.lines.filter(isLine) : [],
+        lines: Array.isArray(value.lines) ? value.lines.filter(isLine).map(own) : [],
         cites: { ...value.cites },
         stamps: { ...value.stamps },
         bare: { ...value.bare },
@@ -229,18 +259,28 @@ function memoryFrom(value: Partial<DocMemory>): DocMemory | null {
         worked: strings(value.worked),
         names: { ...value.names },
         retired: Object.fromEntries(
-            Object.entries({ ...value.retired }).filter(([, line]) => isLine(line)),
+            Object.entries({ ...value.retired }).flatMap(([id, line]) =>
+                isLine(line) ? [[id, own(line)]] : [],
+            ),
         ),
         noFile: strings(value.noFile),
         lost: strings(value.lost),
         tookOut: strings(value.tookOut),
         taken: { ...value.taken },
         vanished: Object.fromEntries(
-            Object.entries({ ...value.vanished }).filter(([, was]) => isLine(was?.line)),
+            Object.entries({ ...value.vanished }).flatMap(([id, was]) =>
+                isLine(was?.line) ? [[id, { ...was, line: own(was.line) }]] : [],
+            ),
         ),
         former: { ...value.former },
         said: wordsFrom(value.said),
         sent: wordsFrom(value.sent),
+        labels: Object.fromEntries(
+            Object.entries({ ...value.labels }).map(([id, all]) => [
+                id,
+                (Array.isArray(all) ? all : []).filter(isLabel),
+            ]),
+        ),
         lately: (Array.isArray(value.lately) ? value.lately : []).filter(
             (one) => typeof one?.id === "string" && typeof one.text === "string",
         ),
@@ -270,12 +310,11 @@ export function remember(roundId: string, memory: DocMemory): boolean {
     const former = latest(memory.former, MOST_RETIRED);
     const said = latest(memory.said, MOST_RETIRED);
     const sent = latest(memory.sent, MOST_RETIRED);
+    const labels = latest(memory.labels, MOST_RETIRED);
     const others = docsOf(roundId).filter(({ doc }) => doc !== memory.doc);
     const lately = memory.lately.slice(-MOST_RETIRED);
-    const docs = [{ ...memory, taken, retired, former, said, lately, sent }, ...others].slice(
-        0,
-        MOST_DOCS,
-    );
+    const kept = { ...memory, taken, retired, former, said, lately, sent, labels };
+    const docs = [kept, ...others].slice(0, MOST_DOCS).map((doc) => ({ ...doc, way: WAY }));
     const rounds = [roundId, ...strings(read(ROUNDS, [])).filter((id) => id !== roundId)];
     try {
         for (const old of rounds.slice(MOST_ROUNDS)) window.localStorage.removeItem(PREFIX + old);
@@ -293,12 +332,12 @@ export function remember(roundId: string, memory: DocMemory): boolean {
  * That waits for the flow to be saved, and what was cut can be pasted sooner.
  */
 export function rememberVanished(roundId: string, memory: DocMemory): void {
-    const { vanished, names, former, lately, sent } = memory;
+    const { vanished, names, former, lately, sent, labels } = memory;
     const kept = recall(roundId, memory.doc);
     if (!kept) return;
     const headings = Object.entries(memory.retired).filter(([, { role }]) => role);
     const retired = { ...kept.retired, ...Object.fromEntries(headings) };
-    remember(roundId, { ...kept, vanished, names, former, retired, lately, sent });
+    remember(roundId, { ...kept, vanished, names, former, retired, lately, sent, labels });
 }
 
 // --- Who hosts the flow -------------------------------------------------------------

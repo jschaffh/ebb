@@ -41,6 +41,7 @@ import { beginMove } from "@/lib/grid/moveSession";
 import { numberRule } from "@/lib/grid/numberRules";
 import { pickUp } from "@/lib/grid/pieceInHand";
 import { STRUCTURED_WRITE } from "@/lib/grid/staleSource";
+import { isPlain, joinWhenTyped, noteOpened, waitingMarks } from "@/lib/grid/typedUnder";
 import { moveSheetRange, sheetRangeIds, sortedSheets, type CellMeta } from "@/lib/model/flow";
 import { runSpeechSync } from "@/lib/speech/speechSession";
 import { askToShare } from "@/lib/store/useCollabConsent";
@@ -73,6 +74,7 @@ import {
     runSetNumber,
     runShiftNumbers,
     runStretchNumber,
+    runToggleHeader,
     sameAnswerMarks,
 } from "./numberCommands";
 import { EDITS_ROUND, type CommandId } from "./registry";
@@ -129,6 +131,10 @@ function runInsertCell(where: "at" | "below", marks: CellMeta = {}): void {
     }
 
     const before = snapshotClasses(hot, [col]);
+    if (where === "at") {
+        const over = hot.getDataAtCell(row, col);
+        noteOpened(hot, { sheetId: getActiveSheetId(), row, col, over });
+    }
     const changes = insertCellChanges(hot, row, col);
     writeMarks(hot, row, col, marks);
     hot.setDataAtCell(changes, STRUCTURED_WRITE);
@@ -152,15 +158,31 @@ function runInsertCell(where: "at" | "below", marks: CellMeta = {}): void {
 }
 
 /**
- * Adds a cell below the cursor's that belongs to the same answer. This is what
- * the argument number key does while numbers are drawn, when there is no number
- * to type.
+ * Goes down to a cell that belongs to the same answer, whatever it is beside. This is
+ * what the argument number key does while numbers are drawn, when there is no number to
+ * type. A blank cell there is used as it is, so that every answer further down stays
+ * beside its argument, and one is added where the next has words.
  */
 function runAddToAnswer(): void {
     const hot = getActiveHot();
     const sel = hot?.getSelectedLast();
     if (!hot || !sel || sel[0] < 0 || sel[1] < 0) return;
-    runInsertCell("below", sameAnswerMarks(hot, sel[0], gridCol(sel[1])));
+    const editor = hot.getActiveEditor?.();
+    if (editor?.isOpened()) editor.finishEditing();
+    const row = sel[0];
+    const col = gridCol(sel[1]);
+    const marks = waitingMarks(hot, row, col) ?? sameAnswerMarks(hot, row, col);
+    const below = row + 1;
+    const isFree =
+        below < hot.countRows() &&
+        !hot.getDataAtCell(below, col) &&
+        isPlain(readMarks(hot, below, col));
+    if (!isFree) {
+        runInsertCell("below", marks);
+        return;
+    }
+    hot.selectCell(below, col);
+    joinWhenTyped(hot, { row: below, col, marks });
 }
 
 /**
@@ -514,6 +536,9 @@ export function executeCommand(id: CommandId): void {
             return;
         case "format.toggleAnalytic":
             toggleLabel("analytic");
+            return;
+        case "format.toggleHeader":
+            runToggleHeader();
             return;
         case "format.clearLabels":
             clearLabels();

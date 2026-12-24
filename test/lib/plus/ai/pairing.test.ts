@@ -463,6 +463,50 @@ describe("what Round Info already says", () => {
         });
     });
 
+    it("does not cut a typed name to a nickname with no last name or an initial", () => {
+        const pasted = "AFF Lynbrook NW Michael N. Elizabeth W. Katherine Bo Ng Wang";
+        type Named = [string | null, string?];
+        const read = (names: Scouting["aff"], paste: Named[], code = "", event?: "ld") => {
+            const scouting = named({ affSchool: "Lynbrook", aff: names });
+            const debaters = paste.map(([first, last = null]) => ({ first, last }));
+            const answer = answered({ aff: { school: "Lynbrook", code, debaters } });
+            const changes = changesFor(answer, pasted, event, scouting);
+            const kept = applyPairing(scouting, changes.filter(isTrusted)).aff ?? names;
+            return { told: told(changes), kept };
+        };
+        const mike = team(["Mike", "Ng"]);
+        expect(read(mike, [["Michael"]], "", "ld")).toEqual({
+            told: { "aff.first": "Michael Ng (name)" },
+            kept: mike,
+        });
+        const kate = team(["Kate", "Wang"], ["Bo", "Ng"]);
+        expect(read(kate, [["Katherine"], ["Bo"]])).toEqual({
+            told: { "aff.first": "Katherine Wang (name)" },
+            kept: kate,
+        });
+
+        // A partner with no last name yet is no sign of another team.
+        const liz = team(["Mike", "Ng"], ["Liz", ""]);
+        expect(read(liz, [["Michael"], ["Elizabeth"]], "NW")).toEqual({
+            told: { "aff.first": "Michael Ng (name)", "aff.second": "Elizabeth W (name)" },
+            kept: liz,
+        });
+        const initials: Named[] = [
+            ["Michael", "N."],
+            ["Elizabeth", "W."],
+        ];
+        expect(read(liz, initials)).toEqual({
+            told: { "aff.first": "Michael Ng (name)", "aff.second": "Elizabeth W. (name)" },
+            kept: liz,
+        });
+        // Both names in full are more than the ones typed.
+        const full = read(liz, [
+            ["Michael", "Ng"],
+            ["Elizabeth", "Wang"],
+        ]);
+        expect(full.kept).toEqual(team(["Michael", "Ng"], ["Elizabeth", "Wang"]));
+    });
+
     it("replaces another team's name whole", () => {
         const scouting = named({ aff: team(["Al", "Zed"]) });
         const debaters = [{ first: null, last: "Rosen" }];

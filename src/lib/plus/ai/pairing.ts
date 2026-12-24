@@ -370,7 +370,7 @@ function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
     return slots;
 }
 
-/** The likeness of "Mike Ng" and "Michael N", who may be one person or two. */
+/** The likeness of "Mike Ng" and "Michael N" or "Michael", who may be one person or two. */
 const NICKNAME = 0.5;
 
 /** How sure it is that two names are one person: more for each half that both have. */
@@ -378,20 +378,25 @@ function likeness(old: Debater, next: Slot | undefined): number {
     if (!next || isEmpty(old) || !agrees(old.last, next.last)) return 0;
     const both = (half: "first" | "last") =>
         lettersOf(old[half]) && lettersOf(next[half]) ? 2 : 0;
-    if (!agrees(old.first, next.first)) return both("last") && NICKNAME;
+    if (!agrees(old.first, next.first)) return NICKNAME;
     return 1 + both("first") + both("last");
 }
 
-/** Whether a paste has another first name, and only the initial of the last name typed. */
-const isCut = (old: Debater, next: Debater) =>
-    likeness(old, next) === NICKNAME && lettersOf(next.last).length < lettersOf(old.last).length;
+/**
+ * Whether a paste has another first name for who may be the same debater, and
+ * less than a name in full to put in place of the typed one.
+ */
+const isPartial = (old: Debater, next: Debater) =>
+    likeness(old, next) === NICKNAME &&
+    (lettersOf(next.last).length < Math.max(2, lettersOf(old.last).length) ||
+        lettersOf(next.first).length < 2);
 
 /** The fuller of two names for one person, or the new person. */
 function merged(old: Debater, next: Debater): Debater {
     const fuller = (a: string, b: string) => (lettersOf(b).length > lettersOf(a).length ? b : a);
-    return !isEmpty(old) && isSame(old, next)
-        ? { first: fuller(old.first, next.first), last: fuller(old.last, next.last) }
-        : { first: next.first, last: isCut(old, next) ? old.last : next.last };
+    if (isEmpty(old) || likeness(old, next) === 0) return { first: next.first, last: next.last };
+    const last = fuller(old.last, next.last);
+    return { first: isSame(old, next) ? fuller(old.first, next.first) : next.first, last };
 }
 
 type Seats = (Slot | undefined)[];
@@ -735,15 +740,15 @@ function teamChanges(
         ([0, 1] as const).forEach((i) => {
             const seat = i === 0 ? "first" : "second";
             const [had, found] = [now.pair[i], now.next[i]];
-            const cut = found !== undefined && isCut(had, found);
-            const value = found && !(cut && crossed) ? merged(had, found) : had;
+            const partial = found !== undefined && isPartial(had, found);
+            const value = found && !(partial && crossed) ? merged(had, found) : had;
             const [was, after] = [fullName(scouting[side][seat]), fullName(value)];
             if (after === was) return;
             // What Round Info has already is nothing the model made up.
             const own = !found || after === fullName(had);
             const written = own || (isSaid(found.first) && isSaid(found.last));
             const guessed = isGuess(now.pair, now.next, i, size);
-            const named = cut ? (crossed ? "kept" : "name") : undefined;
+            const named = partial ? (crossed ? "kept" : "name") : undefined;
             const doubt = !written ? "unseen" : (named ?? (guessed ? "guess" : undefined));
             rows.push({
                 field: `${side}.${seat}`,

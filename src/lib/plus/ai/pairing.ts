@@ -244,6 +244,24 @@ function isoDay(year: number, month: number, day: number): string {
 
 // --- Debaters ------------------------------------------------------------------
 
+const APOSTROPHE_OR_HYPHEN = /['\u2019-]/;
+/** Two capitals with what follows each: "WN", "AnS", and "WiNe" for a school that has two of one code. */
+const TWO_CAPITALS = /^(\p{Lu}\p{Ll}*)(\p{Lu}\p{Ll}*)$/u;
+
+/**
+ * Whether a code is one debater's last name, which is what some tournaments use.
+ *
+ * A name with a capital inside, such as McDonald, looks like two short names run
+ * together. For one debater it can only be a name once it is too long for a code.
+ * For two it is a name only when it is written the way a pair is not.
+ */
+function isLastName(code: string, letters: string, size: 1 | 2): boolean {
+    if (/^\p{Lu}\p{Ll}+$/u.test(letters)) return true;
+    const long = letters.length >= 5 && /^\p{Lu}/u.test(letters);
+    if (!long || /\s/.test(code) || (letters.match(/\p{Ll}/gu) ?? []).length < 2) return false;
+    return size === 1 || APOSTROPHE_OR_HYPHEN.test(code) || /^Ma?c\p{Lu}\p{Ll}{2}/u.test(letters);
+}
+
 /**
  * What an entry code says about who is debating. Two partners are two last
  * names or two last initials. One debater is a first initial and a last one,
@@ -255,18 +273,16 @@ function fromCode(code: string, size: 1 | 2): Debater[] {
     // A chat message may not bother with capitals.
     const letters =
         typed.length === 2 && typed === typed.toLowerCase() ? typed.toUpperCase() : typed;
-    // Some tournaments use the debater's last name for the code.
-    if (joined.length === 1 && /^\p{Lu}\p{Ll}+$/u.test(letters)) {
-        return [{ first: "", last: letters }];
+    if (joined.length === 1 && isLastName(code.trim(), letters, size)) {
+        return [{ first: "", last: code.replace(/[^\p{L}'\u2019-]/gu, "") }];
     }
+    const [, one, two] = letters.match(TWO_CAPITALS) ?? [];
     if (size === 1) {
-        const initials = joined.length === 1 && letters.length >= 2 && letters.length <= 4;
-        return initials ? [{ first: letters[0], last: letters.slice(1) }] : [];
+        if (joined.length !== 1 || letters.length < 2 || letters.length > 4) return [];
+        return [{ first: one ?? letters[0], last: two ?? letters.slice(1) }];
     }
     if (joined.length === 2) return joined.map((last) => ({ first: "", last }));
-    // "WN", and "WiNe" where a school has two teams that would share a code.
-    const pair = letters.match(/^(\p{Lu}\p{Ll}*)(\p{Lu}\p{Ll}*)$/u);
-    return pair ? pair.slice(1).map((last) => ({ first: "", last })) : [];
+    return one ? [one, two].map((last) => ({ first: "", last })) : [];
 }
 
 const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();

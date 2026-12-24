@@ -103,6 +103,33 @@ describe("names and codes", () => {
         expect(fold({ code: "Smith & Li" })).toEqual({ "aff.first": "Smith", "aff.second": "Li" });
     });
 
+    it.each([
+        // One debater: a first name's start and a last name's, or a last name.
+        ["ld", "AnS", ["An S"]],
+        ["ld", "AnSm", ["An Sm"]],
+        ["ld", "ASm", ["A Sm"]],
+        ["ld", "ABC", ["A BC"]],
+        ["ld", "O'Brien", ["O'Brien"]],
+        ["ld", "O\u2019Brien", ["O\u2019Brien"]],
+        ["ld", "McDonald", ["McDonald"]],
+        ["ld", "Taylor-Ward", ["Taylor-Ward"]],
+        ["ld", "ABCDE", []],
+        // Two debaters: a pair, unless it is written the way only a name is.
+        ["policy", "WN", ["W", "N"]],
+        ["policy", "W-N", ["W", "N"]],
+        ["policy", "WiNe", ["Wi", "Ne"]],
+        ["policy", "ChaPar", ["Cha", "Par"]],
+        ["policy", "McNe", ["Mc", "Ne"]],
+        ["policy", "O'Brien", ["O'Brien"]],
+        ["policy", "McDonald", ["McDonald"]],
+        ["policy", "MacLeod", ["MacLeod"]],
+        ["policy", "Taylor-Ward", ["Taylor-Ward"]],
+        ["policy", "McDonald & O'Brien", ["McDonald", "O'Brien"]],
+    ] as const)("reads the %s code %s as %j", (event, code, names) => {
+        const found = told(changesFor(answered({ aff: { code } }), `Harker ${code}`, event));
+        expect(Object.values(found)).toEqual(names);
+    });
+
     it("lets a name win over a code, and a code fill what no name does", () => {
         const whole = [{ first: "Bo", last: "Li" }];
         expect(fold({ code: "AB", debaters: whole }, "ld")).toEqual({ "aff.first": "Bo Li" });

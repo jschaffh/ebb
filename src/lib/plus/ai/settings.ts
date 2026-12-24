@@ -19,12 +19,20 @@ export function resolveAiProvider(value: unknown): AiProvider {
  */
 const MODEL_ID = /^(?=.{2,128}$)~?[A-Za-z0-9][A-Za-z0-9._:/-]*$/;
 
+/**
+ * Whether a key was pasted where a model goes. It has the letters of an id, and
+ * may land inside the one that was there. Settings are a file that can sync, so
+ * a key never gets into them.
+ */
+export const holdsKey = (id: string): boolean => /^sk-|sk-(?:ant|or)-/.test(id);
+
 /** A model id as either service writes one, or the default for a value that is not. */
 export function resolveAiModels(raw: unknown): AiModels {
     const o = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
     const pick = (provider: AiProvider) => {
         const id = o[provider];
-        return typeof id === "string" && MODEL_ID.test(id) ? id : DEFAULT_AI_MODELS[provider];
+        const isId = typeof id === "string" && MODEL_ID.test(id) && !holdsKey(id);
+        return isId ? id : DEFAULT_AI_MODELS[provider];
     };
     return { anthropic: pick("anthropic"), openrouter: pick("openrouter") };
 }

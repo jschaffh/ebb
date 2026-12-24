@@ -135,6 +135,30 @@ describe("the AI page", () => {
         expect(screen.queryByRole("alert")).toBeNull();
     });
 
+    it("does not take a key for a model, or leave it on the screen", async () => {
+        const port = onDesktop({ ready: true });
+        const saved: string[] = [];
+        const stop = useFlowStore.subscribe((s) => saved.push(JSON.stringify(s.plus)));
+        const { container } = render(<AiSettings />);
+        const model = screen.getByTestId("ai-model");
+        for (const start of [0, "claude-opus-5-6".length]) {
+            // Over the model that is there, or after it.
+            await userEvent.type(model, KEY, {
+                initialSelectionStart: start,
+                initialSelectionEnd: "claude-opus-5-6".length,
+            });
+            expect((model as HTMLInputElement).value).toContain(KEY);
+            await userEvent.click(screen.getByTestId("ai-test"));
+            expect(await screen.findByRole("alert")).toHaveTextContent("That is an API key");
+            expect(model).toHaveValue("claude-opus-5-6");
+        }
+        stop();
+        await waitFor(() => expect(port.calls.filter((c) => c.op === "ask")).toHaveLength(2));
+        for (const text of [container.innerHTML, JSON.stringify(port.calls), ...saved]) {
+            expect(text).not.toContain(KEY);
+        }
+    });
+
     it("saves the model that was picked, and not the search that found it", async () => {
         onDesktop();
         const saves: string[] = [];

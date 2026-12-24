@@ -23,6 +23,7 @@ import {
     AI_PROVIDERS,
     type AiProvider,
     DEFAULT_AI_MODELS,
+    holdsKey,
     resolveAiModels,
 } from "@/lib/plus/ai/settings";
 import { useFlowStore } from "@/lib/store/useFlowStore";
@@ -274,6 +275,7 @@ function KeyRow({ provider, onChange }: { provider: AiProvider; onChange: () => 
 type Listed = AiModel & { note?: string };
 
 const NOT_AN_ID = "That is not a model id.";
+const A_KEY = "That is an API key, not a model id. Put it in API key, above.";
 
 /** Matches on the name as well as the id, one word at a time. */
 function matches({ id, name }: Listed, typed: string): boolean {
@@ -305,6 +307,12 @@ function ModelRow({ provider }: { provider: AiProvider }) {
     function commit(typed: string) {
         const id = typed.trim();
         const saved = useFlowStore.getState().plus.aiModels;
+        if (holdsKey(id)) {
+            // A key is never left on the screen.
+            setDraft(saved[provider]);
+            setProblem(A_KEY);
+            return;
+        }
         const next = resolveAiModels({ ...saved, [provider]: id });
         if (id && next[provider] !== id) {
             setProblem(NOT_AN_ID);

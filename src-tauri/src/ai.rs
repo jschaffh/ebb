@@ -470,10 +470,13 @@ fn asked_wait(headers: &HeaderMap) -> Option<Duration> {
 // --- Models --------------------------------------------------------------------
 
 /// The letters an id is written in, on either service. OpenRouter puts a `~` in
-/// front of one that stands for the latest of a family.
+/// front of one that stands for the latest of a family. A key is written in the
+/// same letters, and one pasted where the model goes is not sent as one.
 fn is_model_id(id: &str) -> bool {
     let name = id.strip_prefix('~').unwrap_or(id);
-    (2..=128).contains(&id.len())
+    let holds_key = id.starts_with("sk-") || id.contains("sk-ant-") || id.contains("sk-or-");
+    !holds_key
+        && (2..=128).contains(&id.len())
         && name.starts_with(|c: char| c.is_ascii_alphanumeric())
         && name
             .bytes()
@@ -1403,7 +1406,18 @@ mod tests {
             let long = "x".repeat(MAX_SENT_BYTES);
             let answer = line.ask("some/model", "s", &long, schema()).await;
             assert_eq!(answer, Err(Code::TooLarge));
-            for model in ["", "x", "~", "two words", "../../etc", "~/etc", "a\nb"] {
+            for model in [
+                "",
+                "x",
+                "~",
+                "two words",
+                "../../etc",
+                "~/etc",
+                "a\nb",
+                KEY,
+                "claude-opus-5-6sk-ant-api03-Ab1_xyAA",
+                "sk-or-v1-0123456789",
+            ] {
                 let answer = line.ask(model, "s", "t", schema()).await;
                 assert_eq!(answer, Err(Code::UnknownModel), "{model:?}");
             }

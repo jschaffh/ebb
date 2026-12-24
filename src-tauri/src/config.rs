@@ -30,9 +30,9 @@ pub struct ConfigState {
 
 /// `$XDG_CONFIG_HOME/ebb-plus`, else the platform-native config dir.
 ///
-/// Honors `XDG_CONFIG_HOME` on any platform when set; otherwise `%APPDATA%\ebb`
-/// on Windows and `~/.config/ebb-plus` elsewhere. Shared with `flowfile.rs`, which
-/// keeps the recent-flows list alongside the config file.
+/// Honors `XDG_CONFIG_HOME` on any platform when set; otherwise
+/// `%APPDATA%\ebb-plus` on Windows and `~/.config/ebb-plus` elsewhere. Shared with
+/// `flowfile.rs`, which keeps the recent-flows list alongside the config file.
 pub fn config_dir() -> Option<PathBuf> {
     if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
         if !xdg.is_empty() {

@@ -640,6 +640,51 @@ describe("a line that goes out of a speech two share and comes back", () => {
         }
     });
 
+    it("was not deleted however long that takes to come, with nobody there to say so", async () => {
+        await both();
+        const text = "Counterinterp solves";
+        const marks = marksOf(b, text);
+        // The one hosting the flow has the other sync the doc, and cannot see its copy.
+        a.stop();
+        await pass(10_000);
+        a.start();
+        await pass();
+        expect([a.status(), b.status()]).toEqual(["standby", "synced"]);
+        pair.dropDoc();
+        put(a, "K", 0, text, { ...marks, kicked: true });
+        await pass();
+        expect(linesOf(b, text)).toEqual([]);
+        expect(linesOf(a, text)).toHaveLength(1);
+        b.stop();
+        put(a, "K", 0, text, marks);
+        await pass(15 * 60_000);
+        pair.mendDoc();
+        await pass(20_000);
+        expect(column(a)).toContain(text);
+        expect(linesOf(a, text)).toHaveLength(1);
+    });
+
+    it("comes on the flow by a paste though its emptied cell was crossed out", async () => {
+        await both();
+        const text = "Counterinterp solves";
+        const marks = marksOf(b, text);
+        pair.dropEbb();
+        const [cut] = linesOf(a, text);
+        a.fake.edit((lines) => lines.filter((line) => line.id !== cut.id));
+        while (column(a).includes(text)) await pass(50);
+        put(b, "K", 0, text, { ...marks, kicked: true });
+        pair.mendEbb();
+        await pass(2_000);
+        put(b, "K", 0, column(b).includes(text) ? text : null, marks);
+        const { key: _key, ...line } = cut;
+        a.fake.edit((lines) => [...lines, { ...line, id: crypto.randomUUID() }]);
+        await pass(20_000);
+        for (const who of [a, b]) {
+            expect(linesOf(who, text)).toHaveLength(1);
+            expect(column(who).filter((said) => said === text)).toHaveLength(1);
+        }
+    });
+
     it("is one cell still after an undo in the doc", async () => {
         await both();
         a.sync!.setPage("K", false);

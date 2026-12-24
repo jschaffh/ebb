@@ -316,6 +316,9 @@ export class Chaos implements Doings {
             for (const token of tokensIn(cell.text)) {
                 const id = this.pasted.get(token);
                 if (id && cell.meta.id !== id) this.twice.add(token);
+                // Nor can it be known for the line that the partner's computer put in for
+                // it, before its name has come from there.
+                if (!cell.meta.id && this.partner) this.twice.add(token);
                 // CardMirror says nothing of what was just highlighted until the doc is
                 // still, and then the tag's new words are there as well.
                 if (Date.now() - (this.litAt.get(token) ?? 0) < 2_000) this.unseenLit.add(token);
@@ -408,7 +411,10 @@ export class Chaos implements Doings {
             // A heading reworded and cut in one go is one nobody has seen in those words.
             if (text.includes("[start]")) this.asked.add(id);
             if (tokensIn(text).length === 0) this.pastedHeadings.add(id);
-            if (tokensIn(text).length === 0 && this.isCutUnseen) this.asked.add(id);
+            // One that had its number changed on one computer right before it was cut is
+            // not known to the other for what it says.
+            const isUnsure = this.isCutUnseen || this.partner !== null;
+            if (tokensIn(text).length === 0 && isUnsure) this.asked.add(id);
         }
         const at = fake.lines.length > 0 ? 1 + this.dice.upTo(fake.lines.length) : 0;
         this.log.push(`doc: paste at ${at}`);
@@ -810,7 +816,8 @@ export function expectSame(
     const texts = new Map(inDoc.map(({ id, text }) => [id, oneLine(text)]));
     for (const cell of cells) {
         if (tokensIn(cell.text).length === 0 && chaos.asked.has(cell.id)) continue;
-        if (isSame(cell.text)) continue;
+        // One of those can have been typed on since, and has no word of its own to go by.
+        if (lineOf(cell.text).startsWith(SAME)) continue;
         const own = lineOf(cell.marks.card ? cell.text.split("\n")[0] : cell.text);
         expect(texts.get(cell.id), `"${own}" ${say}`).toBe(own);
     }

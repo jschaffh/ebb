@@ -846,24 +846,19 @@ export class SpeechSync {
         this.soon(0);
     }
 
-    /** When the cells that a partner's ebb may have taken lines out for were last out. */
-    private readonly outAt = new Map<string, number>();
+    /** The cells that a partner's ebb may have taken lines out for, while they were out. */
+    private readonly wasOut = new Set<string>();
 
     /**
      * Notes the cells that are on the flow and not in the speech. Another computer's ebb
      * takes the line of one out of its copy of the doc, and that can come here long after
-     * the cell is back.
+     * the cell is back, for as long as the two copies are apart.
      */
     private noteOut(round: FlowRound, speech: readonly SpeechLine[]): void {
         if (!this.coEditing) return;
         const out = new Set(namesOn(round));
         for (const { id } of speech) out.delete(id);
-        for (const id of out) this.outAt.set(id, Date.now());
-    }
-
-    private wasJustOut(id: string): boolean {
-        const at = this.outAt.get(id);
-        return this.coEditing && at !== undefined && Date.now() - at < PASTED_MS;
+        for (const id of out) this.wasOut.add(id);
     }
 
     /** Whether partners on the flow have the doc open too. */
@@ -1566,7 +1561,7 @@ export class SpeechSync {
         // Taken out by another computer's ebb while the two were apart, and its cell is on
         // the flow after all, so nobody deleted it.
         const isTaken = (id: string) =>
-            !here.has(id) && (sharing.wasTakenOut(id) || this.wasJustOut(id));
+            !here.has(id) && this.coEditing && (sharing.wasTakenOut(id) || this.wasOut.has(id));
         base = base.filter(({ id }) => !(wanted.has(id) && isTaken(id)));
         // One who has only just come has yet to say what their ebb took out.
         const heardIn = this.coEditing ? sharing.lastHere() + HEARD_MS - Date.now() : 0;
@@ -2148,6 +2143,8 @@ export class SpeechSync {
                 delete memory.cites[id];
                 this.named.add(id);
                 this.putAt.set(id, Date.now());
+                // In again, so from now on it only goes when somebody deletes it.
+                this.wasOut.delete(id);
                 if (this.coEditing && (this.isGoingOn || sharing.isAlone())) this.putAlone.add(id);
                 const gone = memory.vanished[id];
                 if (gone?.unsure) delete memory.vanished[id];
@@ -2591,9 +2588,14 @@ function writtenElsewhere(round: FlowRound): string[] {
     });
 }
 
-/** Every name a cell of the flow has. */
+/** Every name that something on the flow has. A cell can keep one after it was emptied. */
 const namesOn = (round: FlowRound): string[] =>
-    round.sheets.flatMap(({ meta }) => Object.values(meta).flatMap(({ id }) => id ?? []));
+    round.sheets.flatMap(({ data, meta }) =>
+        Object.entries(meta).flatMap(([at, { id }]) => {
+            const [row, col] = at.split(",").map(Number);
+            return id && data[row]?.[col]?.trim() ? [id] : [];
+        }),
+    );
 
 /**
  * The lines of the speech without the ones that are to wait, and without a heading that

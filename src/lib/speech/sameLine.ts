@@ -11,7 +11,8 @@
  */
 
 import { oneLine } from "./cellLine";
-import { numberIn } from "./lineIds";
+import { rawText } from "./docLabels";
+import type { NumberWords } from "./numberWords";
 import type { DocLine } from "./readDoc";
 import type { SpeechLine } from "./speechLines";
 import type { Vanished } from "./syncMemory";
@@ -36,8 +37,10 @@ export function pastedAs(
     const free = [...vanished];
     const found = new Map<string, string>();
     for (const line of unknown) {
-        const said = saying(line.kind, line.text, line.cite);
         const isIt = ({ line: was, or = [], cite = line.cite, stamp, unsure }: Vanished) => {
+            // A number line of ebb's is all of what it says, and a cell its own words.
+            const words = was.role ? rawText(line) : line.text;
+            const said = saying(line.kind, words, line.cite);
             const isIts = was.kind === line.kind && stamp === line.stamp;
             // Reworded on both sides at once, it has not been agreed on in its last words.
             const isSame =
@@ -63,26 +66,28 @@ export function pastedAs(
 /**
  * The unknown lines that say just what a heading of ebb's does, or did as ebb wrote
  * it or has `said` since, or would with another number in it. One with any other words
- * in it is a line of the debater's, however it opens.
+ * in it is a line of the debater's, however it opens, and one with only a number in it
+ * can be one they have started to write.
  */
 export function headingCopies(
     unknown: readonly DocLine[],
     known: readonly SpeechLine[],
-    said: Readonly<Record<string, readonly string[]>> = {},
+    said: Readonly<Record<string, readonly string[]>>,
+    reader: NumberWords,
 ): DocLine[] {
-    const unnumbered = (text: string) => {
-        const [opening, num] = numberIn(text) ?? ["", ""];
-        return `${opening.slice(0, opening.length - num.length)}#${text.slice(opening.length)}`;
-    };
     const headings = new Set(
         known.flatMap(({ id, role, kind, text, made = text }) => {
-            const texts = role ? [text, made, unnumbered(made), ...(said[id] ?? [])] : [];
+            const other = reader.isOnlyNumber(made) ? [] : [reader.unnumbered(made)];
+            const texts = role ? [text, made, ...other, ...(said[id] ?? [])] : [];
             return texts.map((words) => saying(kind, words));
         }),
     );
-    return unknown.filter(({ kind, text, cite }) =>
-        [text, unnumbered(oneLine(text))].some((words) => headings.has(saying(kind, words, cite))),
-    );
+    return unknown.filter((line) => {
+        const text = oneLine(rawText(line));
+        return [text, reader.unnumbered(text)].some((words) =>
+            headings.has(saying(line.kind, words, line.cite)),
+        );
+    });
 }
 
 /** A line of the doc and another that is the same one, put in by another computer. */
@@ -104,8 +109,11 @@ export function putInTwice(
     says: ReadonlyMap<string, string> = new Map(),
 ): Twin[] {
     const whose = doc.map((line) => (isMine(line.id) ? "mine" : isNew(line) ? "new" : null));
-    const ways = ({ id, kind, text }: DocLine) =>
-        [text, ...(isMine(id) ? [says.get(id) ?? text] : [])].map((words) => saying(kind, words));
+    const ways = (line: DocLine) => {
+        const { id, kind, text } = line;
+        const since = isMine(id) ? [says.get(id) ?? text] : [];
+        return [rawText(line), text, ...since].map((words) => saying(kind, words));
+    };
     const isSame = (one: DocLine, other: DocLine) =>
         ways(one).some((way) => ways(other).includes(way)) &&
         // One of them can have the card where the other only has its tag.

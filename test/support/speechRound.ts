@@ -9,6 +9,7 @@
 
 import type { NumberSettings } from "@/lib/grid/numberRules";
 import { makeFlowRound, makeFlowSheet, type CellMeta, type FlowRound } from "@/lib/model/flow";
+import { spelled } from "@/lib/speech/docLabels";
 import type { SpeechLine, SpeechSettings } from "@/lib/speech/speechLines";
 
 export const DRAWN: NumberSettings = {
@@ -77,6 +78,7 @@ export function settingsFor(
         numbers: DRAWN,
         headings: "number",
         afterNumber: "[xxx]",
+        numberLine: "argument",
         speechName: "2NC",
         ...changes,
     };
@@ -84,4 +86,4 @@ export function settingsFor(
 
 /** The lines as a doc would show them: what each is, and what it says. */
 export const shown = (lines: readonly SpeechLine[]): string[] =>
-    lines.map(({ kind, text, ref }) => `${kind}: ${text}${ref ? ` <${ref}>` : ""}`);
+    lines.map((line) => `${line.kind}: ${spelled(line)}${line.ref ? ` <${line.ref}>` : ""}`);

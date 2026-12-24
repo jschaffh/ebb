@@ -22,6 +22,12 @@ a line is there twice to be seen, and it is safe to delete either one.
 - **A crash between a cut and its paste.** ebb or CardMirror quits after you cut
   a line and before you paste it.
 
+### A number can end up in a cell
+
+- **A numbered line that was copied, or cut, and reworded before ebb saw it.** With
+  nothing set to go after the number, "2AC #1" at the start of a line in the doc that
+  ebb has never seen can be something you typed, so it stays in the cell with the rest.
+
 ### Words or a line can be lost
 
 - **Both apps crash within seconds of each other.** ebb can keep the older wording

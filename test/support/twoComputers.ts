@@ -14,7 +14,10 @@ import { CoEdited, Wire } from "./coEditedDoc";
 import { FakeCardMirror } from "./fakeCardMirror";
 import type { Dice } from "./speechFlow";
 import { DRAWN, TYPED } from "./speechRound";
-import { Chaos, flowCells, tokensIn, type Desk } from "./syncChaos";
+import { Chaos, flowCells, tokensIn, type Desk, type numbersFor } from "./syncChaos";
+
+/** How both computers have numbers look in the doc. */
+type NumberLook = ReturnType<typeof numbersFor>;
 
 export interface Computer {
     name: string;
@@ -36,7 +39,7 @@ export interface Computer {
     /** Takes in the other's flow. */
     takeIn(theirs: CollabDoc): void;
     toasts: string[];
-    load(round: FlowRound, isTyped?: boolean): void;
+    load(round: FlowRound, isTyped: boolean, numbers: NumberLook): void;
     met(other: Computer): void;
     alone(): void;
     heard(from: string, word: unknown): void;
@@ -163,8 +166,8 @@ async function computer(name: string, dice: Dice, send: Computer["heard"]): Prom
                 if (once(before) && once(theirs)) chaos.twice.add(token);
             }
         },
-        load: (loaded, isTyped) => {
-            useFlowStore.setState({ ...(isTyped ? TYPED : DRAWN) });
+        load: (loaded, isTyped, numbers) => {
+            useFlowStore.setState({ ...(isTyped ? TYPED : DRAWN), ...numbers });
             useFlowStore.getState().loadRound(structuredClone(loaded));
             replica.adoptReplicaActor(name);
             sharing.connected({ me: name, roundId: loaded.id, send });
@@ -269,7 +272,12 @@ export interface Pair {
  * Two computers with everything between them up. The first hosts the flow and the
  * second joined it.
  */
-export async function pairOf(round: FlowRound, dice: Dice, isTyped = false): Promise<Pair> {
+export async function pairOf(
+    round: FlowRound,
+    dice: Dice,
+    isTyped = false,
+    numbers: NumberLook = { speechNumberLine: "argument", argMarker: "" },
+): Promise<Pair> {
     emptied.clear();
     typed.clear();
     const delay = () => 20 + dice.upTo(400);
@@ -286,8 +294,8 @@ export async function pairOf(round: FlowRound, dice: Dice, isTyped = false): Pro
     const setB = await import("@/lib/collab/replica");
     const { joinFlow } = await import("@/lib/speech/syncMemory");
     Object.assign(both, { a, b });
-    a.load(round, isTyped);
-    b.load(round, isTyped);
+    a.load(round, isTyped, numbers);
+    b.load(round, isTyped, numbers);
     joinFlow(round.id);
 
     // Changes to the flow go out a moment later, several at a time.

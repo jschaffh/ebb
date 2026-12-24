@@ -12,8 +12,10 @@
 import type { CollabOp } from "@/lib/collab/ops";
 import { sortedSheets, type CellMeta, type FlowRound } from "@/lib/model/flow";
 
-import { kindOf, labelled, oneLine, textInDoc } from "./cellLine";
-import { headingKey, isUuid, madeFor, newCellId, numberIn, uuidFrom } from "./lineIds";
+import { kindOf, oneLine, textInDoc } from "./cellLine";
+import { rawText } from "./docLabels";
+import { headingKey, isUuid, madeFor, newCellId, uuidFrom } from "./lineIds";
+import type { NumberWords } from "./numberWords";
 import type { DocLine } from "./readDoc";
 import { cellsOn, type CellLine, type SpeechLine, type SpeechSettings } from "./speechLines";
 import { columnOf } from "./speechNumbers";
@@ -89,7 +91,7 @@ export function headingsFor(
         const at = free.findIndex(
             (line) =>
                 line.kind === kind &&
-                oneLine(line.text) === text &&
+                oneLine(rawText(line)) === text &&
                 (pages.get(line.id) ?? page) === page,
         );
         if (at === -1) continue;
@@ -112,6 +114,7 @@ export function strayHeadings(
     known: ReadonlySet<string>,
     pages: ReadonlyMap<string, string | null>,
     otherwise: string | null,
+    reader: NumberWords,
 ): SpeechLine[] {
     const unknown = doc.filter(({ id }) => !known.has(id) && madeFor(id) === "heading");
     if (unknown.length === 0) return [];
@@ -129,7 +132,7 @@ export function strayHeadings(
     return unknown.flatMap(({ id, kind, text: raw }): SpeechLine[] => {
         if (kind !== "block" && kind !== "analytic") return [];
         const text = oneLine(raw);
-        const num = numberIn(text)?.[1];
+        const num = reader.numberIn(text, true);
         const own = owner.get(id);
         const page =
             (own && pageOf.get(own)) ??
@@ -171,6 +174,8 @@ function hatsOf(round: FlowRound, speechId: string, names: ReadonlyMap<string, s
 }
 
 export interface Naming {
+    /** Reads the numbers ebb writes in the doc. */
+    reader: NumberWords;
     round: FlowRound;
     speechId: string;
     settings: SpeechSettings;
@@ -210,15 +215,19 @@ export interface Naming {
 function answersIn(
     doc: readonly DocLine[],
     known: ReadonlySet<string>,
+    reader: NumberWords,
 ): Map<string, Pick<Unclaimed, "num" | "isApart">> {
     let num: string | undefined;
     let isApart = false;
     return new Map(
-        doc.map(({ id, kind, text }) => {
+        doc.map(({ id, kind, text, label }) => {
             if (kind === "hat" || kind === "pocket") {
                 num = undefined;
                 isApart = !known.has(id);
-            } else if (kind !== "tag") num = numberIn(oneLine(text))?.[1] ?? num;
+            } else if (label !== undefined) num = reader.numberIn(label, true) ?? num;
+            else if (kind !== "tag") {
+                num = reader.numberIn(oneLine(text), madeFor(id) === "heading") ?? num;
+            }
             return [id, { isApart, ...(num && { num }) }] as const;
         }),
     );
@@ -229,9 +238,8 @@ const ONE_LINE_WORDS = 3;
 
 const isLong = (text: string) => oneLine(text).split(" ").length >= ONE_LINE_WORDS;
 
-/** What a cell's line says. */
-export const sayingOf = ({ label, text, marks, head }: CellLine) =>
-    labelled(label, textInDoc(text, marks, head));
+/** What a cell's line says, but for what ebb puts in front. */
+export const sayingOf = ({ text, marks, head }: CellLine) => textInDoc(text, marks, head);
 
 /** How many names one place on the flow is given before they stop being worked out. */
 const MOST_NAMES = 50;
@@ -256,7 +264,7 @@ export function nameCells(naming: Naming): CollabOp[] {
     const own = new Set([...names.values(), ...hatsOf(round, speechId, names).keys()]);
     const kept = naming.kept ?? [];
     for (const { id } of kept) known.add(id);
-    const under = answersIn(doc, own);
+    const under = answersIn(doc, own, naming.reader);
     const free: Unclaimed[] = [
         ...[...agreed, ...kept]
             .filter(({ id, role }) => !role && !onFlow.has(id))

@@ -54,22 +54,22 @@ describe("the text after one number", () => {
         page.run("number.same");
         page.select(1);
         page.run("number.same");
-        expect(page.numbers()).toEqual(["2AC 1 [xxx] No link", "2AC 2 [xxx] Turn"]);
+        expect(page.numbers()).toEqual(["2AC #1. [xxx] No link", "2AC #2. [xxx] Turn"]);
 
         page.run("number.mark");
         const field = await screen.findByTestId("number-mark-field");
-        expect(screen.getByTestId("number-mark")).toHaveTextContent("Only for 2AC 1");
+        expect(screen.getByTestId("number-mark")).toHaveTextContent("Only for 2AC #1");
         expect(field).toHaveValue("[xxx]");
         await user.clear(field);
         await user.type(field, "stop here{Enter}");
         await waitFor(() => expect(page.marks(0, BLOCK).mark).toBe("stop here"));
         expect(page.marks(1, BLOCK).mark).toBeUndefined();
-        expect(page.numbers()).toEqual(["2AC 1 stop here No link", "2AC 2 [xxx] Turn"]);
+        expect(page.numbers()).toEqual(["2AC #1. stop here No link", "2AC #2. [xxx] Turn"]);
 
         page.run("edit.undo");
-        expect(page.numbers()[0]).toBe("2AC 1 [xxx] No link");
+        expect(page.numbers()[0]).toBe("2AC #1. [xxx] No link");
         page.run("edit.redo");
-        expect(page.numbers()[0]).toBe("2AC 1 stop here No link");
+        expect(page.numbers()[0]).toBe("2AC #1. stop here No link");
     });
 
     it("can be nothing, and follows the setting again when it says the same", async () => {
@@ -85,7 +85,7 @@ describe("the text after one number", () => {
         };
         await say("");
         await waitFor(() => expect(page.marks(2, BLOCK).mark).toBe(""));
-        expect(page.numbers()).toContain("2AC 2 Turn");
+        expect(page.numbers()).toContain("2AC #2. Turn");
         await say("[[xxx]");
         await waitFor(() => expect(page.marks(2, BLOCK).mark).toBeUndefined());
     });

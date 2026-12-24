@@ -7,6 +7,7 @@
  * their changes made, and everything of this side's as it was.
  */
 
+import { spelled } from "./docLabels";
 import { changesTo } from "./mergeLines";
 import type { SpeechLine } from "./speechLines";
 
@@ -17,7 +18,9 @@ export function changedBetween(
     before: readonly SpeechLine[],
     after: readonly SpeechLine[],
 ): string[] {
-    return changesTo(before, after).map((change) =>
+    const whole = (lines: readonly SpeechLine[]) =>
+        lines.map((line) => ({ ...line, text: spelled(line) }));
+    return changesTo(whole(before), whole(after)).map((change) =>
         "line" in change ? change.line.id : change.id,
     );
 }

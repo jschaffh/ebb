@@ -20,10 +20,15 @@ import { NUMBERED_BY, numberRule, type NumberSettings } from "@/lib/grid/numberR
 import type { CellMeta, FlowRound, FlowSheet } from "@/lib/model/flow";
 
 import { oneLine } from "./cellLine";
+import { numberMark, numberTitle } from "./numberWords";
 
 export interface SpeechNumbers {
     /** What the speech being answered is called. */
     speech: string;
+    /** An answer's number as it looks on the flow, "2AC #1:". */
+    mark(num: string): string;
+    /** The same in a heading, with nothing setting it off from what comes after. */
+    title(num: string): string;
     /** The column its arguments are in. */
     from: number;
     /** Per row, the number of the argument that starts there. */
@@ -46,6 +51,16 @@ export function columnOf(round: FlowRound, sheet: FlowSheet, speechId: string): 
     if (sheet.kind === "cx") return null;
     const at = columnsForFlowSheet(round, sheet).findIndex(({ id }) => id === speechId);
     return at === -1 ? null : at;
+}
+
+/** What the speech a speech answers by numbers is called in this round, or null for none. */
+export function answeredName(round: FlowRound, speechId: string): string | null {
+    const from = NUMBERED_BY.answers[speechId];
+    if (!from) return null;
+    const names = round.sheets.flatMap((sheet) =>
+        columnsForFlowSheet(round, sheet).flatMap(({ id, short }) => (id === from ? [short] : [])),
+    );
+    return names[0] ?? null;
 }
 
 /** Whether a speech's answers are numbered on a sheet. */
@@ -116,6 +131,8 @@ export function numbersIn(
     };
     return {
         speech,
+        mark: (num) => numberMark(argMarker, speech, num),
+        title: (num) => numberTitle(argMarker, speech, num),
         from,
         theirs,
         of,

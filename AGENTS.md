@@ -424,6 +424,19 @@ edge case; otherwise leave the code bare.
   lines have ids hashed from the page or the answer (`lineIds.ts`), in a UUID version
   CardMirror never makes, so ebb knows one for its own even after a crash. None of
   them is ever a cell.
+- **An answer's number is never part of a line's words.** It is in front of the first
+  cell's words in the doc, as "Extend 1NC #1:" is on an extension, and moves without
+  anybody touching those. `docLabels.ts` cuts it off once, where the doc is read, and
+  `docEdits.ts` puts it back on where the doc is written. In between `text` is the cell's
+  own words and `label` what is in front, and the two are merged each by itself
+  (`frontOf` in `mergeSpeech.ts`). Compare words with `text`, and only ebb's own lines
+  with `rawText`. A label is cut off only where ebb knows it for its own: "50 states
+  fail" opens with a number too, and cutting that would lose what somebody wrote.
+- **What a cell is part of is written on it, never worked out from its place.** A
+  subpoint, a line under a header and one typed after Meta+Enter get their mark as the
+  key is pressed or the words are typed (`typedUnder.ts`, `blockHeader.ts`), so opening
+  a flow made before never renumbers it. Nothing is written on a blank cell that the
+  cursor was only sent to.
 - **A line's id in the doc is CardMirror's to change.** A paste gives every line a new
   one, though it was only cut, and so does a merge of two docs that both had a line put
   in. `sameLine.ts` knows a pasted line by what it says in the ten minutes after it was

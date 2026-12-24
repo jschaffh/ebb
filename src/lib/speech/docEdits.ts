@@ -6,7 +6,8 @@
 import type { DocChange, NewLine } from "@/lib/bridge/liveDoc";
 import type { TextRun } from "@/lib/grid/textRuns";
 
-import { oneLine } from "./cellLine";
+import { MOST_CHARS, oneLine } from "./cellLine";
+import { rawText, spelled } from "./docLabels";
 import { changesTo } from "./mergeLines";
 import type { DocLine } from "./readDoc";
 import type { SpeechLine } from "./speechLines";
@@ -48,12 +49,19 @@ function aboveAll({ doc, from }: DocEdit): string | null {
 export const bringsCard = (line: SpeechLine): line is SpeechLine & { ref: string } =>
     Boolean(line.ref) && (line.kind === "tag" || line.kind === "analytic");
 
-const newLine = ({ id, kind, text, runs }: SpeechLine): NewLine => ({
-    id,
-    kind,
-    text,
-    ...(runs && { runs }),
-});
+/** Where a line's formatting is in the doc, past what is in front of the cell's words. */
+const runsThere = ({ label, runs }: SpeechLine): TextRun[] | undefined => {
+    const by = label ? label.length + 1 : 0;
+    return runs?.map(([from, to, mark]): TextRun => [from + by, to + by, mark]);
+};
+
+/** All that a line is to say, which CardMirror takes only so much of. */
+const says = (line: SpeechLine): string => spelled(line).slice(0, MOST_CHARS).trimEnd();
+
+const newLine = (line: SpeechLine): NewLine => {
+    const runs = runsThere(line);
+    return { id: line.id, kind: line.kind, text: says(line), ...(runs && { runs }) };
+};
 
 export function docChanges(edit: DocEdit): DocChange[] {
     const { doc, from, to, blank, runs, canFetch, remade } = edit;
@@ -95,16 +103,16 @@ export function docChanges(edit: DocEdit): DocChange[] {
             return;
         }
         if (blank.has(line.id)) return;
-        const reworded = oneLine(was.text) !== line.text;
+        const reworded = oneLine(rawText(was)) !== says(line);
         const formatted = !line.role && !sameRuns(line.runs, runs.get(line.id));
         if (!reworded && !formatted) return;
         changes.push({
             do: "text",
             id: line.id,
-            was: was.text,
+            was: rawText(was),
             // Only the spacing differs, and that is the doc's own.
-            text: reworded ? line.text : was.text,
-            ...(formatted && { runs: line.runs ?? [] }),
+            text: reworded ? says(line) : rawText(was),
+            ...(formatted && { runs: runsThere(line) ?? [] }),
         });
     });
     return changes;
@@ -134,7 +142,8 @@ export function docAfter(
     changes.forEach((change, i) => {
         if (change.do === "remove") now.splice(at(change.id), 1);
         else if (change.do === "text") {
-            now[at(change.id)] = { ...now[at(change.id)], text: change.text, stamp: "" };
+            const { raw: _raw, label: _label, made: _made, ...line } = now[at(change.id)];
+            now[at(change.id)] = { ...line, text: change.text, stamp: "" };
         } else if (change.do === "insert") now.splice(below(change.after), 0, ...(made[i] ?? []));
         else {
             const moving = change.ids.map((id) => now[at(id)]);

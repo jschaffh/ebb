@@ -8,9 +8,9 @@
  * flow goes too.
  */
 
-import { labelled, unlabelled } from "./cellLine";
 import { mergeLines, movedIds, type Line } from "./mergeLines";
 import type { SpeechLine } from "./speechLines";
+import { reworded } from "./wording";
 
 const byId = (lines: readonly SpeechLine[]) => new Map(lines.map((line) => [line.id, line]));
 
@@ -60,7 +60,12 @@ export function mergeSpeech(
         const { page, num } = over.get(parent)!;
         return merged
             .filter((line) => line.parent === parent)
-            .map((line) => settled(line, onFlow.get(line.id), inDoc.get(line.id), page, num));
+            .map((line) =>
+                settled(line, was.get(line.id), onFlow.get(line.id), inDoc.get(line.id), {
+                    page,
+                    num,
+                }),
+            );
     });
     return oneToANumber(lines, inDoc);
 }
@@ -98,23 +103,40 @@ function oneToANumber(
     });
 }
 
+/**
+ * What goes in front of a cell's words, from what ebb would put there now and what the
+ * doc has. Rewording it there is kept, and so is taking it out. But one that went along
+ * with all the words of its line, which were typed afresh, is put back.
+ */
+function frontOf(
+    base: SpeechLine | undefined,
+    flow: SpeechLine | undefined,
+    doc: SpeechLine | undefined,
+): string | undefined {
+    if (!flow) return doc?.label;
+    if (flow.made === undefined) return undefined;
+    if (!doc) return flow.label;
+    if (doc.label !== undefined) {
+        return reworded(flow.made, doc.made ?? base?.made, doc.label);
+    }
+    if (base?.made === undefined || base.label === undefined) return flow.label;
+    return doc.text === base.text ? undefined : flow.label;
+}
+
 /** A merged line with what each side alone knows of it. */
 function settled(
     { id, parent, text: merged }: SpeechLine,
+    base: SpeechLine | undefined,
     flow: SpeechLine | undefined,
     doc: SpeechLine | undefined,
-    page: string,
-    num: string | undefined,
+    { page, num }: { page: string; num: string | undefined },
 ): SpeechLine {
     // Two edits can leave no words between them, and a line has to have some.
     const text = merged.trim() || doc?.text || flow!.text;
-    const { num: _num, label, ...rest } = flow ?? doc!;
+    const { num: _num, label: _label, ...rest } = flow ?? doc!;
     const line = { ...rest, id, parent, page, text, kind: doc?.kind ?? rest.kind };
-    const now =
-        label && !rest.role
-            ? unlabelled(label, rest.text.slice(labelled(label, "").length), text).label
-            : undefined;
-    return { ...line, ...(num && { num }), ...(now && { label: now }) };
+    const label = rest.role ? undefined : frontOf(base, flow, doc);
+    return { ...line, ...(num && { num }), ...(label && { label }) };
 }
 
 /**
@@ -142,10 +164,22 @@ export function agreedOn(
     const agreed: SpeechLine[] = alike
         .filter(({ id }) => !moved.has(id) || !was.has(id))
         .map(({ id, kind }) => {
-            const { runs: _runs, ...line } = onFlow.get(id)!;
+            const { runs: _runs, label, made, ...line } = onFlow.get(id)!;
             // What the doc does for formatting is not in its list of lines.
             const runs = was.get(id)?.runs;
-            return { ...line, kind, ...(runs && { runs }) };
+            // What is in front is as the doc has it, which can be behind what the flow wants.
+            const there = inDoc.get(id)!;
+            const last = there.made ?? was.get(id)?.made;
+            const front = line.role
+                ? { made }
+                : { label: there.label, made: there.label === label ? made : last };
+            return {
+                ...line,
+                kind,
+                ...(runs && { runs }),
+                ...(front.made !== undefined && { made: front.made }),
+                ...("label" in front && front.label !== undefined && { label: front.label }),
+            };
         });
     const settledIds = new Set(agreed.map(({ id }) => id));
     base.forEach((line, i) => {

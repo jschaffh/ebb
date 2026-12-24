@@ -67,6 +67,7 @@ const DECIDED: Decided = {
             labelBlockExtensions: false,
         },
         headings: "number",
+        numberLine: "own",
         afterNumber: "[xxx]",
         speechName: "2NC",
     },

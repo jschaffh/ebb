@@ -14,6 +14,7 @@ import {
     expectSame,
     flowCells,
     isSame,
+    numbersFor,
     startingPage,
     together,
     tokensIn,
@@ -44,7 +45,7 @@ async function work(seed: number): Promise<void> {
     window.localStorage.clear();
     const isTyped = dice.chance(0.3);
     const pages = [startingPage("A", isTyped), startingPage("B", isTyped)];
-    const pair = await pairOf(roundOf(...pages), dice, isTyped);
+    const pair = await pairOf(roundOf(...pages), dice, isTyped, numbersFor(seed, isTyped));
     const { a, b } = pair;
     const both = [a, b];
     b.chaos.written = a.chaos.written;

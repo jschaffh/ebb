@@ -11,8 +11,8 @@ import { expect } from "vitest";
 import type { CollabOp } from "@/lib/collab/ops";
 import { numberSettingsOf, type NumberSettings } from "@/lib/grid/numberRules";
 import type { CellMeta, FlowRound } from "@/lib/model/flow";
-import { oneLine } from "@/lib/speech/cellLine";
-import { cellsOn } from "@/lib/speech/speechLines";
+import { kindOf, oneLine } from "@/lib/speech/cellLine";
+import { cellsOn, type NumberLineStyle } from "@/lib/speech/speechLines";
 import type { SpeechSync } from "@/lib/speech/syncSpeech";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 import { useSpeechSync, type SyncQuestion } from "@/lib/store/useSpeechSync";
@@ -25,13 +25,25 @@ import { doOps, round } from "./syncing";
 const TOKEN = /#[A-Za-z]\w*/g;
 /** What debaters write again and again, under one argument after another. */
 const SAME = "Conceded";
-/** A number that is typed at the start of an answer. */
-const TYPED_NUMBER = /^2AC #\d+ /;
-/** What the doc says for a cell, which has no number that was typed in it. */
-const lineOf = (text: string) => oneLine(text.replace(TYPED_NUMBER, ""));
+/** The formats a number is drawn in, by seed. */
+const FORMATS = ["", "%Speech% #%Number%:", "%Number%.", "(%Number%)"];
+/**
+ * An answer's number at the start of a line, as it is typed in a cell or put in front of
+ * one in the doc. What goes after it is there once at most.
+ */
+const NUMBER = /^(?:2AC #\d+(?:-\d+)?[:.]?|\(\d+(?:-\d+)?\)|\d+(?:-\d+)?\.)(?: \[[a-z]+\])? /;
+/** A cell's own words, on the flow or in the doc. */
+const lineOf = (text: string) => oneLine(text.replace(NUMBER, ""));
 export const isSame = (text: string) => lineOf(text) === SAME;
 
 const cellSays = (text: string) => lineOf(text.split("\n")[0]);
+
+/** How the seed has numbers look: in front of the cell's own words, for half of them. */
+export const numbersFor = (seed: number, isTyped: boolean) => ({
+    speechNumberLine: (seed % 2 === 0 ? "own" : "argument") as NumberLineStyle,
+    // A number that is typed is read in the format it is typed in.
+    argMarker: isTyped ? "" : FORMATS[Math.floor(seed / 2) % FORMATS.length],
+});
 
 /** A page to start with, with its numbers typed or drawn. */
 export const startingPage = (title: string, isTyped: boolean): PageSource => ({
@@ -215,7 +227,7 @@ export class Chaos implements Doings {
                 ...round()
                     .sheets.flatMap(({ data }) => data.flat())
                     .flatMap((cell) => (cell?.includes(token) ? [cellSays(cell)] : [])),
-                ...lines.filter((l) => l.text.includes(token)).map((l) => oneLine(l.text)),
+                ...lines.filter((l) => l.text.includes(token)).map((l) => lineOf(l.text)),
             ]),
         );
         if (said.size > 1) this.anyWords.add(token);
@@ -227,7 +239,7 @@ export class Chaos implements Doings {
 
     /** Another way to put a line, with its own word where it was. */
     private reword(text: string): string {
-        const number = TYPED_NUMBER.exec(text)?.[0];
+        const number = NUMBER.exec(text)?.[0];
         if (number) return number + this.reword(text.slice(number.length));
         const words = text.split(" ");
         const at = words.findIndex((word) => word.startsWith("#"));
@@ -295,7 +307,7 @@ export class Chaos implements Doings {
             const line = this.fake.lines.find(({ text }) => text.includes(token));
             const other = this.partner.fake.lines.find(({ text }) => text.includes(token));
             if (line && other && line.key !== other.key) this.twice.add(token);
-            if (line && oneLine(line.text) !== lineOf(cell.text.split("\n")[0])) {
+            if (line && lineOf(line.text) !== lineOf(cell.text.split("\n")[0])) {
                 this.twice.add(token);
             }
         }
@@ -512,7 +524,7 @@ export class Chaos implements Doings {
         for (const { text } of flowCells(this.desk)) {
             const [token] = tokensIn(text);
             const said = inDoc.get(token);
-            if (said !== undefined && oneLine(said) !== cellSays(text)) this.twice.add(token);
+            if (said !== undefined && lineOf(said) !== cellSays(text)) this.twice.add(token);
         }
         this.unseen();
         for (const { text, meta } of this.filled()) {
@@ -655,10 +667,12 @@ export class Chaos implements Doings {
             this.log.push(`doc: "${added.text}" under "${line.text}"`);
             fake.edit((lines) => lines.toSpliced(at + 1, 0, added));
         } else if (what < 6) {
-            const text = own ? this.reword(line.text) : line.text.replace("[xxx]", "[start]");
+            // What is after the number is not the cell's to say.
+            const isFront = !own || (line.text.includes("[xxx]") && chance(0.3));
+            const text = isFront ? line.text.replace("[xxx]", "[start]") : this.reword(line.text);
             const isUnseen = this.pastedHeadings.has(line.id) || this.desk.state() !== "synced";
             if (!own && isUnseen) this.asked.add(line.id);
-            if (own) this.noteWord(line.text);
+            if (!isFront) this.noteWord(line.text);
             // Nor is a line known for one that was cut once it says something else.
             const cell = flowCells(this.desk).find(({ text: said }) =>
                 tokensIn(line.text).some((token) => said.includes(token)),
@@ -823,13 +837,28 @@ export function expectSame(
     }
 
     // Every cell has its line, saying the same and in the same order in its answer.
-    const texts = new Map(inDoc.map(({ id, text }) => [id, oneLine(text)]));
+    const texts = new Map(inDoc.map(({ id, text }) => [id, lineOf(text)]));
     for (const cell of cells) {
         if (tokensIn(cell.text).length === 0 && chaos.asked.has(cell.id)) continue;
         // One of those can have been typed on since, and has no word of its own to go by.
         if (lineOf(cell.text).startsWith(SAME)) continue;
         const own = lineOf(cell.marks.card ? cell.text.split("\n")[0] : cell.text);
         expect(texts.get(cell.id), `"${own}" ${say}`).toBe(own);
+    }
+    // An answer's number is right, and is in front of its first line and no other.
+    const raws = new Map(inDoc.map(({ id, text }) => [id, oneLine(text)]));
+    const firsts = new Map<string, string>();
+    for (const { id, sheetId, num, marks, text } of cells) {
+        // Reworded in the doc and cut before ebb had ever seen that, it is somebody's words.
+        if (text.includes("[start]")) continue;
+        const answer = `${sheetId} ${num}`;
+        const front = NUMBER.exec(raws.get(id) ?? "")?.[0];
+        const isFirst = !firsts.has(answer) && kindOf(marks) !== "block";
+        if (isFirst) firsts.set(answer, id);
+        if (front === undefined || chaos.anyWords.has(id)) continue;
+        const said = /\d+(?:-\d+)?(?=\D*$)/.exec(front.replace(/^2AC/, ""))?.[0];
+        expect(said, `the number of ${id} ${say}`).toBe(num);
+        expect(firsts.get(answer), `the number of ${answer} ${say}`).toBe(id);
     }
     const answers = new Map<string, string[]>();
     for (const { id, sheetId, num, text } of cells) {

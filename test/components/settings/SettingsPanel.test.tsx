@@ -553,15 +553,31 @@ describe("SettingsPanel", () => {
 
             const mark = screen.getByTestId("speech-after-number");
             expect(mark).toHaveValue("[xxx]");
-            expect(screen.getByText("2AC 1 [xxx] No link")).toBeVisible();
+            const line = screen.getByTestId("speech-number-preview");
+            expect(line).toHaveTextContent("2AC #1 [xxx] Signal, not intent");
             await user.clear(mark);
             expect(useFlowStore.getState().speechAfterNumber).toBe("");
-            expect(screen.getByText("2AC 1 No link")).toBeVisible();
+            expect(line).toHaveTextContent("2AC #1 Signal, not intent");
+            await user.click(screen.getByTestId("speech-number-line-select"));
+            await user.click(screen.getByTestId("speech-number-line-argument"));
+            expect(useFlowStore.getState().speechNumberLine).toBe("argument");
+            expect(line).toHaveTextContent("2AC #1 No link");
+            act(() => useFlowStore.setState({ argMarker: "%Number%." }));
+            expect(line).toHaveTextContent("1. No link");
+            act(() => useFlowStore.setState({ argMarker: "", speechNumberLine: "own" }));
 
             expect(screen.getByTestId("speech-headings-select")).toHaveTextContent("The number");
             await user.click(screen.getByTestId("speech-headings-select"));
             await user.click(screen.getByTestId("speech-headings-argument"));
             expect(useFlowStore.getState().speechHeadings).toBe("argument");
+            await user.click(screen.getByTestId("speech-headings-select"));
+            await user.click(screen.getByTestId("speech-headings-custom"));
+            const heading = screen.getByTestId("speech-heading-preview");
+            expect(heading).toHaveTextContent("AT: 2AC #1---2NC");
+            await user.type(screen.getByTestId("speech-heading-text"), "On %Argument%");
+            expect(useFlowStore.getState().speechHeadingText).toBe("On %Argument%");
+            expect(heading).toHaveTextContent("On No link");
+            act(() => useFlowStore.setState({ speechHeadingText: "" }));
             await user.click(screen.getByTestId("speech-block-name-select"));
             await user.click(screen.getByTestId("speech-block-name-1nr"));
             expect(useFlowStore.getState().speechBlockName).toBe("1nr");

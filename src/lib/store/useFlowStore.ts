@@ -208,7 +208,7 @@ export interface FlowState {
      */
     speechSync: SpeechSyncStart;
     /** What goes over an answer that was typed, in the speech doc. */
-    speechHeadings: HeadingStyle;
+    speechHeadings: HeadingChoice;
     /** The heading there where it is the debater's own, in the tokens `headingFrom` reads. */
     speechHeadingText: string;
     /** What goes after an answer's number there. Empty puts nothing. */
@@ -337,7 +337,7 @@ export interface FlowActions {
     setCardmirrorTextType(type: CardMirrorTextType): void;
     setCardmirrorPushEdits(on: boolean): void;
     setSpeechSync(start: SpeechSyncStart): void;
-    setSpeechHeadings(style: HeadingStyle): void;
+    setSpeechHeadings(style: HeadingChoice): void;
     setSpeechHeadingText(template: string): void;
     setSpeechAfterNumber(text: string): void;
     setSpeechNumberLine(style: NumberLineStyle): void;
@@ -486,7 +486,7 @@ interface DisplaySettings {
     cardmirrorTextType: CardMirrorTextType;
     cardmirrorPushEdits: boolean;
     speechSync: SpeechSyncStart;
-    speechHeadings: HeadingStyle;
+    speechHeadings: HeadingChoice;
     speechHeadingText: string;
     speechAfterNumber: string;
     speechNumberLine: NumberLineStyle;
@@ -538,12 +538,15 @@ export function resolveArgNumbering(value: unknown): ArgNumbering {
 /** When a sync with the speech doc starts. */
 export type SpeechSyncStart = "key" | "automatic";
 
+/** What goes over a typed answer in the speech doc, which can be words of the debater's. */
+export type HeadingChoice = HeadingStyle | "custom";
+
 /** Anything but the other choice waits for the key, which is what nobody can miss. */
 export function resolveSpeechSync(value: unknown): SpeechSyncStart {
     return value === "automatic" ? "automatic" : "key";
 }
 
-export function resolveSpeechHeadings(value: unknown): HeadingStyle {
+export function resolveSpeechHeadings(value: unknown): HeadingChoice {
     return value === "argument" || value === "custom" || value === "none" ? value : "number";
 }
 

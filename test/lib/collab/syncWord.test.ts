@@ -16,6 +16,7 @@ const DECIDED: Decided = {
             labelBlockExtensions: false,
         },
         headings: "argument",
+        numberLine: "none",
         afterNumber: "",
         speechName: "1NR",
     },
@@ -77,6 +78,31 @@ describe("the message about who syncs a doc", () => {
         ["no style", { host: true, doc: "r", decided: { ...DECIDED, style: undefined } }],
     ])("is dropped whole for %s", (_, word) => {
         expect(parse({ type: "sync", ...word })).toBeNull();
+    });
+
+    /** What is read of the style in a message, or null where the message cannot be. */
+    const style = (changes: Record<string, unknown>) => {
+        const decided = { ...DECIDED, style: { ...DECIDED.style, ...changes } };
+        const word = parse({ type: "sync", host: true, doc: "r", decided });
+        return word?.type === "sync" ? word.decided?.style : null;
+    };
+
+    it("has a heading of the debater's own beside the kinds an older build knows", () => {
+        const headingText = "On %Argument%";
+        expect(style({ headings: "number", headingText })).toMatchObject({
+            headings: "number",
+            headingText,
+        });
+    });
+
+    it("is read without a newer part of the style that cannot be", () => {
+        expect(style({ headingText: "x".repeat(300) })).not.toHaveProperty("headingText");
+        expect(style({ headingText: 7 })).not.toHaveProperty("headingText");
+        expect(style({ numberLine: "upside down" })?.numberLine).toBe("argument");
+    });
+
+    it("has the argument after the number from a build that says nothing of it", () => {
+        expect(style({ numberLine: undefined })?.numberLine).toBe("argument");
     });
 
     it("carries nothing it was not meant to", () => {

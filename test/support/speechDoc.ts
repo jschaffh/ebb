@@ -1,15 +1,16 @@
 /** Turns lines into the list CardMirror would give of a doc that has them. */
 
+import { spelled } from "@/lib/speech/docLabels";
 import type { DocLine } from "@/lib/speech/readDoc";
 import type { SpeechLine } from "@/lib/speech/speechLines";
 
 export const asDoc = (lines: readonly SpeechLine[]): DocLine[] =>
-    lines.map(({ id, kind, text }) => ({
-        id,
-        kind,
-        text,
-        stamp: `s:${text}`,
-        source: `src:${id}`,
+    lines.map((line) => ({
+        id: line.id,
+        kind: line.kind,
+        text: spelled(line),
+        stamp: `s:${spelled(line)}`,
+        source: `src:${line.id}`,
     }));
 
 /** A line somebody types into the doc. */

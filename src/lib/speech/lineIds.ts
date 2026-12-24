@@ -47,13 +47,6 @@ const KEYS: Record<HeadingRole, string> = { hat: "page", head: "head", num: "num
 /** The key a heading's id is hashed from. `of` is the page or the answer it is over. */
 export const headingKey = (role: HeadingRole, of: string): string => `${KEYS[role]}:${of}`;
 
-/**
- * What an answer's heading or number line opens with, "AT: 2AC 3" or "2AC 3", and the
- * number in it, or null where it does not say one.
- */
-export const numberIn = (text: string): RegExpExecArray | null =>
-    /^(?:AT: )?\S+ (\d{1,3}(?:-\d{1,3})?)(?=---| |$)/.exec(text);
-
 /** Whether an id is one that CardMirror takes for a line it is given. */
 export const isUuid = (id: string): boolean =>
     /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);

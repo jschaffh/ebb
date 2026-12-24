@@ -29,7 +29,14 @@ import { FakeCardMirror, type Trouble } from "../../support/fakeCardMirror";
 import { unmountNumbers } from "../../support/numberedPage";
 import { randomFrom } from "../../support/speechDoc";
 import { diceFrom, type Dice } from "../../support/speechFlow";
-import { Chaos, expectSame, flowCells, isSame, tokensIn } from "../../support/syncChaos";
+import {
+    Chaos,
+    expectSame,
+    flowCells,
+    isSame,
+    numbersFor,
+    tokensIn,
+} from "../../support/syncChaos";
 import { loadPages, round, settle, startSync } from "../../support/syncing";
 
 const FROM = Number(process.env.FROM ?? 0);
@@ -176,6 +183,7 @@ describe("a mounted flow and a speech doc edited at once", () => {
             window.localStorage.clear();
             act(() => {
                 loadPages(page("A"), page("B"));
+                useFlowStore.setState(numbersFor(seed, false));
                 useFlowStore.setState({ activeSheetId: "A", splitSheetId: null });
             });
             render(<Page />);

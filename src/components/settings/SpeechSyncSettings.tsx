@@ -8,11 +8,19 @@ import {
     SelectTrigger,
     SelectValue,
 } from "@/components/ui/select";
+import type { CommandId } from "@/lib/commands/registry";
 import { prettyChord } from "@/lib/keymap/displayChord";
 import { effectiveKeymap } from "@/lib/keymap/effective";
-import type { HeadingStyle } from "@/lib/speech/speechLines";
+import {
+    DEFAULT_HEADING,
+    headingFrom,
+    MOST_HEADING,
+    numberMark,
+    numberTitle,
+} from "@/lib/speech/numberWords";
+import type { NumberLineStyle } from "@/lib/speech/speechLines";
 import type { BlockName } from "@/lib/speech/whichSpeech";
-import { useFlowStore, type SpeechSyncStart } from "@/lib/store/useFlowStore";
+import { useFlowStore, type HeadingChoice, type SpeechSyncStart } from "@/lib/store/useFlowStore";
 
 import SettingRow from "./SettingRow";
 
@@ -21,10 +29,17 @@ interface Option<T extends string> {
     label: string;
 }
 
-const HEADINGS: Option<HeadingStyle>[] = [
+const HEADINGS: Option<HeadingChoice>[] = [
     { value: "number", label: "The number" },
     { value: "argument", label: "The argument it answers" },
+    { value: "custom", label: "My own words" },
     { value: "none", label: "None" },
+];
+
+const NUMBER_LINES: Option<NumberLineStyle>[] = [
+    { value: "own", label: "What I write there" },
+    { value: "argument", label: "The argument it answers" },
+    { value: "none", label: "Nothing" },
 ];
 
 const BLOCK_NAMES: Option<BlockName>[] = [
@@ -69,19 +84,38 @@ export default function SpeechSyncSettings() {
     const setSpeechSync = useFlowStore((s) => s.setSpeechSync);
     const headings = useFlowStore((s) => s.speechHeadings);
     const setHeadings = useFlowStore((s) => s.setSpeechHeadings);
+    const headingText = useFlowStore((s) => s.speechHeadingText);
+    const setHeadingText = useFlowStore((s) => s.setSpeechHeadingText);
+    const argMarker = useFlowStore((s) => s.argMarker);
+    const numberLine = useFlowStore((s) => s.speechNumberLine);
+    const setNumberLine = useFlowStore((s) => s.setSpeechNumberLine);
     const afterNumber = useFlowStore((s) => s.speechAfterNumber);
     const setAfterNumber = useFlowStore((s) => s.setSpeechAfterNumber);
     const blockName = useFlowStore((s) => s.speechBlockName);
     const setBlockName = useFlowStore((s) => s.setSpeechBlockName);
     const overrides = useFlowStore((s) => s.keymapOverrides);
-    const chord = Object.entries(effectiveKeymap(overrides).bindings).find(
-        ([, id]) => id === "speech.sync",
-    )?.[0];
-    const key = chord && prettyChord(chord);
+    const keyOf = (command: CommandId) => {
+        const bound = Object.entries(effectiveKeymap(overrides).bindings);
+        const chord = bound.find(([, id]) => id === command)?.[0];
+        return chord && prettyChord(chord);
+    };
+    const key = keyOf("speech.sync");
+    const headerKey = keyOf("format.toggleHeader");
     const starts: Option<SpeechSyncStart>[] = [
         { value: "key", label: key ? `When I press ${key}` : "When I ask for it" },
         { value: "automatic", label: "Automatically" },
     ];
+
+    // The 2NC's answer to the 2AC's first argument, since Settings has no round to ask.
+    const said = { argument: "No link", block: "2NC" };
+    const heading = {
+        number: `AT: ${numberTitle(argMarker, "2AC", "1")}---2NC`,
+        argument: `AT: ${said.argument}---2NC`,
+        custom: headingFrom(headingText, { speech: "2AC", number: "1", ...said }),
+        none: "",
+    }[headings];
+    const words = { own: "Signal, not intent", argument: said.argument, none: "" }[numberLine];
+    const line = [numberMark(argMarker, "2AC", "1"), afterNumber.trim(), words];
 
     return (
         <>
@@ -100,7 +134,7 @@ export default function SpeechSyncSettings() {
             />
             <SettingRow
                 title="Headings for typed answers"
-                description="What the heading over an answer you typed says in the speech doc."
+                description={`What the heading over an answer you typed says in the speech doc. A block header you make on the flow goes there in its place${headerKey ? `, with ${headerKey}` : ""} or a right-click.`}
                 control={
                     <Choice
                         label="Headings for typed answers"
@@ -110,10 +144,56 @@ export default function SpeechSyncSettings() {
                         onChange={setHeadings}
                     />
                 }
-            />
+            >
+                {headings === "custom" && (
+                    <div className="flex flex-col gap-1.5">
+                        <Input
+                            value={headingText}
+                            maxLength={MOST_HEADING}
+                            onChange={(e) => setHeadingText(e.target.value)}
+                            placeholder={DEFAULT_HEADING}
+                            aria-label="My own heading"
+                            data-testid="speech-heading-text"
+                            className="h-8"
+                        />
+                        <div className="text-muted-foreground text-[12px]">
+                            %Speech% is the speech you answer, %Number% the number, %Argument% what
+                            you answer, and %Block% the name of your speech.
+                        </div>
+                    </div>
+                )}
+                {heading && (
+                    <div
+                        className="text-muted-foreground text-[12px]"
+                        data-testid="speech-heading-preview"
+                    >
+                        {heading}
+                    </div>
+                )}
+            </SettingRow>
+            <SettingRow
+                title="On the same line as a number"
+                description="What follows an answer's number in the speech doc. What you write there is the first cell of that number on the flow. Over a card, the number has a line of its own."
+                control={
+                    <Choice
+                        label="On the same line as a number"
+                        testId="speech-number-line"
+                        value={numberLine}
+                        options={NUMBER_LINES}
+                        onChange={setNumberLine}
+                    />
+                }
+            >
+                <div
+                    className="text-muted-foreground text-[12px]"
+                    data-testid="speech-number-preview"
+                >
+                    {line.filter(Boolean).join(" ")}
+                </div>
+            </SettingRow>
             <SettingRow
                 title="After the number"
-                description="Goes between an answer's number and the argument it answers. Can be empty."
+                description="Goes between an answer's number and what follows it. Can be empty. To change it for one answer, right-click that answer."
                 control={
                     <Input
                         value={afterNumber}
@@ -123,11 +203,7 @@ export default function SpeechSyncSettings() {
                         className="h-8 w-52"
                     />
                 }
-            >
-                <div className="text-muted-foreground text-[12px]">
-                    {["2AC 1", afterNumber.trim(), "No link"].filter(Boolean).join(" ")}
-                </div>
-            </SettingRow>
+            />
             <SettingRow
                 title="Name for the neg block"
                 description="What headings call the block, which is two speeches in one column."

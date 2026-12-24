@@ -67,7 +67,7 @@ export interface Syncing {
 
 export function loadPages(...pages: PageSource[]): FlowRound {
     const loaded = roundOf(...pages);
-    useFlowStore.setState({ ...DRAWN });
+    useFlowStore.setState({ ...DRAWN, speechNumberLine: "argument" });
     useFlowStore.getState().loadRound(loaded);
     return loaded;
 }

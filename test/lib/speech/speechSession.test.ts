@@ -124,8 +124,8 @@ describe("the key for syncing", () => {
         await settle();
         expect(fake.texts()).toEqual([
             "hat: DA",
-            "block: AT: 2AC 1---2NC",
-            "analytic: 2AC 1 [xxx] No link",
+            "block: AT: 2AC #1---2NC",
+            "analytic: 2AC #1 [xxx] No link",
             "analytic: Link is about signal",
         ]);
         expect(useSpeechSync.getState()).toMatchObject({

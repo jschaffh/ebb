@@ -15,7 +15,14 @@ import type { SpeechLine } from "./speechLines";
 export interface DocLine {
     id: string;
     kind: "pocket" | "hat" | "block" | "tag" | "analytic";
+    /** What it says, but for a label that was cut off it. */
     text: string;
+    /** What ebb puts in front of a cell's words, where `cutLabels` found that. */
+    label?: string;
+    /** What ebb last wrote there itself, where that is known. */
+    made?: string;
+    /** All that the line says, where a label was cut off it. */
+    raw?: string;
     cite?: string;
     /** Changes with anything in the line or the card under it. */
     stamp: string;
@@ -116,6 +123,11 @@ export function readDoc(
         const num = numbers.get(parent);
         return { ...line, parent, page, ...(num && { num }) };
     };
+    /** What is in front of a cell's words is as the doc has it, whatever was known of it. */
+    const inFront = ({ label, made }: DocLine) => ({
+        ...(label !== undefined && { label }),
+        ...(made !== undefined && { made }),
+    });
     const reading = {
         lines: [] as SpeechLine[],
         fresh: [] as string[],
@@ -145,7 +157,8 @@ export function readDoc(
                 return;
             }
             reading.fresh.push(line.id);
-            reading.lines.push(placed({ id: line.id, kind: kindIn[line.kind], text }, here));
+            const said = { id: line.id, kind: kindIn[line.kind], text, ...inFront(line) };
+            reading.lines.push(placed(said, here));
             return;
         }
         const home = { parent: was.parent, page: was.page };
@@ -157,9 +170,10 @@ export function readDoc(
             here = { ...home, soft: true };
         }
         if (!text) reading.blank.add(line.id);
-        reading.lines.push(
-            placed({ ...was, kind: kindIn[line.kind], text: text || was.text }, here),
-        );
+        const { label: _label, made: _made, ...rest } = was;
+        const front = was.role ? { ...(was.made && { made: was.made }) } : inFront(line);
+        const said = { ...rest, ...front, kind: kindIn[line.kind], text: text || was.text };
+        reading.lines.push(placed(said, here));
     });
     return reading;
 }

@@ -7,12 +7,19 @@
  */
 
 import type { ArgNumbering, NumberSettings } from "@/lib/grid/numberRules";
-import type { HeadingStyle } from "@/lib/speech/speechLines";
+import { MOST_HEADING } from "@/lib/speech/numberWords";
+import type { HeadingStyle, NumberLineStyle } from "@/lib/speech/speechLines";
 
 /** How a speech is written out, which is the same whichever computer does it. */
 export interface SpeechStyle {
     numbers: NumberSettings;
     headings: HeadingStyle;
+    /**
+     * The debater's own heading. It is beside `headings` and not one more of those, since a
+     * build that does not know a value there can read nothing of the message.
+     */
+    headingText?: string;
+    numberLine: NumberLineStyle;
     afterNumber: string;
     speechName: string;
 }
@@ -84,6 +91,7 @@ const isList = (value: unknown): value is string[] =>
 
 const NUMBERING: readonly unknown[] = ["typed", "automatic"] satisfies ArgNumbering[];
 const HEADINGS: readonly unknown[] = ["number", "argument", "none"] satisfies HeadingStyle[];
+const NUMBER_LINES: readonly unknown[] = ["own", "argument", "none"] satisfies NumberLineStyle[];
 
 function numbersFrom(value: unknown): NumberSettings | null {
     if (!isRecord(value)) return null;
@@ -123,7 +131,7 @@ function stampsFrom(value: unknown): Record<string, string> | null {
 function decidedFrom(value: unknown): Decided | null {
     if (!isRecord(value) || !isRecord(value.style) || !isRecord(value.names)) return null;
     const { speech, pages, out, left, gone } = value;
-    const { headings, afterNumber, speechName } = value.style;
+    const { headings, headingText, numberLine, afterNumber, speechName } = value.style;
     const numbers = numbersFrom(value.style.numbers);
     // Rebuilt rather than kept, so a key that is a prototype's own is only a key.
     const names = Object.entries(value.names);
@@ -138,7 +146,18 @@ function decidedFrom(value: unknown): Decided | null {
     if (!isList(worked) || !isList(owed) || !isList(tookOut) || !plain) return null;
     return {
         speech,
-        style: { numbers, headings: headings as HeadingStyle, afterNumber, speechName },
+        style: {
+            numbers,
+            headings: headings as HeadingStyle,
+            ...(typeof headingText === "string" &&
+                headingText.length <= MOST_HEADING && { headingText }),
+            // A build that says nothing of it puts the argument there.
+            numberLine: NUMBER_LINES.includes(numberLine)
+                ? (numberLine as NumberLineStyle)
+                : "argument",
+            afterNumber,
+            speechName,
+        },
         pages,
         out,
         left,

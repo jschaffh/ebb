@@ -12,7 +12,7 @@ import { everySeed } from "../../support/seeds";
 import { randomFrom } from "../../support/speechDoc";
 import { diceFrom } from "../../support/speechFlow";
 import { TYPED } from "../../support/speechRound";
-import { Chaos, expectSame, startingPage } from "../../support/syncChaos";
+import { Chaos, expectSame, numbersFor, startingPage } from "../../support/syncChaos";
 import { loadPages, round, settle, startSync } from "../../support/syncing";
 
 // A longer run can be split over several at once.
@@ -36,6 +36,7 @@ function begin(seed: number) {
     const isTyped = dice.chance(0.3);
     loadPages(startingPage("A", isTyped), startingPage("B", isTyped));
     if (isTyped) useFlowStore.setState({ ...TYPED });
+    useFlowStore.setState(numbersFor(seed, isTyped));
     const fake = new FakeCardMirror();
     const chaos = new Chaos(dice, fake);
     chaos.files = dice.chance(0.5);

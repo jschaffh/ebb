@@ -64,8 +64,8 @@ function put(
 
 const SPEECH = [
     "hat: DA",
-    "block: AT: 2AC 1---2NC",
-    "analytic: 2AC 1 [xxx] No link",
+    "block: AT: 2AC #1---2NC",
+    "analytic: 2AC #1 [xxx] No link",
     "analytic: Signal, not intent",
 ];
 const column = (who: Computer) => flowCells(who.desk).map(({ text }) => text);
@@ -185,8 +185,8 @@ describe("a page", () => {
         await pass();
         expect(a.fake.texts().slice(4)).toEqual([
             "hat: K",
-            "block: AT: 2AC 1---2NC",
-            "analytic: 2AC 1 [xxx] Perm",
+            "block: AT: 2AC #1---2NC",
+            "analytic: 2AC #1 [xxx] Perm",
             "analytic: Severance",
         ]);
     });
@@ -220,8 +220,8 @@ describe("a card from a file", () => {
         await pass();
         for (const { fake } of [a, b]) {
             expect(fake.texts().slice(4)).toEqual([
-                "block: AT: 2AC 2---2NC",
-                "analytic: 2AC 2 [xxx] Turn",
+                "block: AT: 2AC #2---2NC",
+                "analytic: 2AC #2 [xxx] Turn",
                 "tag: Arms sales signal",
             ]);
             expect(fake.lines.at(-1)!.body).toBe("evidence");
@@ -491,7 +491,7 @@ describe("the same words twice in a doc they share", () => {
 
     it("are two lines when one opens as a number line of ebb's does", async () => {
         await both(off("DA", "| Condo | Counterinterp"));
-        for (const text of ["2AC 1 dropped Condo", "2AC 1 is conceded"]) {
+        for (const text of ["2AC #1 dropped Condo", "2AC #1 is conceded"]) {
             type(a, "Counterinterp", text);
             await pass();
             expect(column(b)).toContain(text);
@@ -510,7 +510,7 @@ describe("with numbers typed", () => {
         );
         a.start();
         await pass();
-        const at = a.fake.lines.findIndex(({ text }) => text.startsWith("2AC 1 [xxx]")) + 1;
+        const at = a.fake.lines.findIndex(({ text }) => text.startsWith("2AC #1 [xxx]")) + 1;
         pair.dropEbb();
         put(b, "DA", 0, "2AC #1 Signal, reworded", flowCells(b.desk)[0].marks);
         const over = { id: crypto.randomUUID(), kind: "analytic", text: "Put in over it" } as const;
@@ -549,7 +549,7 @@ describe("a cell a partner is typing in", () => {
         await open();
         a.start();
         await pass();
-        const above = a.fake.lines.findIndex(({ text }) => text === "2AC 1 [xxx] No link");
+        const above = a.fake.lines.findIndex(({ text }) => text === "2AC #1 [xxx] No link");
         pair.dropEbb();
         put(b, "DA", 0, "Signal, reworded by a partner", flowCells(b.desk)[0].marks);
         put(b, "DA", 1, "typed in a blank cell");

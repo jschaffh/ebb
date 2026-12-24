@@ -4,6 +4,7 @@ import type { SpeechLine } from "@/lib/speech/speechLines";
 import {
     agreeOn,
     blankMemory,
+    noteLabel,
     noteSent,
     recall,
     remember,
@@ -62,5 +63,34 @@ describe("what a line is known to have said", () => {
         const known = recall("round", "doc")!;
         expect(known).toMatchObject({ lately: [], said: { a: ["One"] }, sent: {} });
         expect(known.run).toBeUndefined();
+    });
+});
+
+describe("what is in front of a line's words", () => {
+    it("is written down at once with what ebb wrote there, the last one last", () => {
+        const memory = blankMemory("doc", "block");
+        remember("round", memory);
+        const [one, two] = ["2AC #1", "2AC #2"].map((label) => ({ label, made: label }));
+        for (const label of [one, two, one]) noteLabel(memory, "a", label);
+        rememberVanished("round", memory);
+        expect(recall("round", "doc")!.labels).toEqual({ a: [two, one] });
+    });
+
+    it("is apart from them, however the line was written down", () => {
+        const memory = blankMemory("doc", "block");
+        const [label, made] = ["Extend their 1:", "Extend 1NC #1:"];
+        const own = { ...line("a", "No solvency"), label, made };
+        const old = { ...own, text: `${label} No solvency` };
+        const vanished = { a: { line: old, at: 1 } };
+        remember("round", { ...memory, lines: [old], retired: { a: old }, vanished });
+        const key = "ebb:sync:round";
+        // Written down now, it is read as it is.
+        expect(recall("round", "doc")!.lines).toEqual([old]);
+        const [{ way: _way, ...stored }] = JSON.parse(window.localStorage.getItem(key)!);
+        window.localStorage.setItem(key, JSON.stringify([stored]));
+        const known = recall("round", "doc")!;
+        expect(known.lines).toEqual([own]);
+        expect(known.retired).toEqual({ a: own });
+        expect(known.vanished.a.line).toEqual(own);
     });
 });

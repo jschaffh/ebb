@@ -29,7 +29,7 @@ import { FakeCardMirror, type Trouble } from "../../support/fakeCardMirror";
 import { unmountNumbers } from "../../support/numberedPage";
 import { randomFrom } from "../../support/speechDoc";
 import { diceFrom, type Dice } from "../../support/speechFlow";
-import { Chaos, expectSame, flowCells, isSame } from "../../support/syncChaos";
+import { Chaos, expectSame, flowCells, isSame, tokensIn } from "../../support/syncChaos";
 import { loadPages, round, settle, startSync } from "../../support/syncing";
 
 const FROM = Number(process.env.FROM ?? 0);
@@ -124,6 +124,8 @@ async function gesture(dice: Dice, chaos: Chaos): Promise<void> {
         vi.restoreAllMocks();
     } else if (dice.chance(0.25)) {
         chaos.log.push(`open "${text}"`);
+        // What is typed goes over whatever was changed there since it was opened.
+        for (const token of tokensIn(text)) chaos.anyWords.add(token);
         act(() => {
             grid().selectCell(row, COL);
             grid().getActiveEditor()!.beginEditing();
@@ -134,11 +136,18 @@ async function gesture(dice: Dice, chaos: Chaos): Promise<void> {
         act(() => grid().getActiveEditor()!.finishEditing(dice.chance(0.3)));
     } else {
         const key = dice.pick(KEYS);
+        const said = new Map(flowCells().map((cell) => [tokensIn(cell.text)[0], cell.text]));
         chaos.log.push(`${key} on "${text}"`);
         act(() => {
             grid().selectCell(row, COL);
             executeCommand(key);
         });
+        if (key === "edit.undo") {
+            for (const cell of flowCells()) {
+                const [token] = tokensIn(cell.text);
+                if (token && said.get(token) !== cell.text) chaos.anyWords.add(token);
+            }
+        }
     }
     await pass(50);
     const after = flowTokens();

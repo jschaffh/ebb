@@ -575,3 +575,135 @@ describe("a cell a partner is typing in", () => {
         expect(a.fake.texts()).toContain("analytic: Signal, reworded by a partner");
     });
 });
+
+describe("a line that goes out of a speech two share and comes back", () => {
+    const K = off(
+        "K",
+        `| Condo     | Counterinterp solves
+         | Framework | Our interp first
+         | Perm      | `,
+    );
+    const TEXT = "Arms sales signal\nSmith 24";
+    async function both(): Promise<void> {
+        await open(DA, K);
+        b.fake.files.set("r", CARD);
+        a.start();
+        await pass();
+        b.start();
+        await pass();
+    }
+    const marksOf = (who: Computer, text: string) =>
+        flowCells(who.desk).find((cell) => cell.text === text)!.marks;
+    const linesOf = ({ fake }: Computer, text: string) =>
+        fake.lines.filter((line) => line.text === text);
+
+    it("has its card again from the computer with the file", async () => {
+        await both();
+        put(b, "K", 2, TEXT, cardMarks("r"));
+        await pass(12_000);
+        const marks = marksOf(b, TEXT);
+        const ways: ((isOut: boolean) => void)[] = [
+            (isOut) => put(b, "K", 2, TEXT, { ...marks, ...(isOut && { kicked: true }) }),
+            (isOut) => a.sync!.setPage("K", !isOut),
+            (isOut) => put(b, "K", 2, isOut ? null : TEXT, isOut ? {} : marks),
+        ];
+        for (const turn of ways) {
+            turn(true);
+            await pass(10_000);
+            expect(linesOf(a, "Arms sales signal")).toEqual([]);
+            turn(false);
+            await pass(20_000);
+            for (const who of [a, b]) {
+                expect(linesOf(who, "Arms sales signal")).toMatchObject([{ body: "evidence" }]);
+            }
+        }
+    });
+
+    it("was not deleted when it was the other computer that took it out", async () => {
+        await both();
+        pair.dropDoc();
+        pair.dropEbb();
+        a.takeOver();
+        b.takeOver();
+        await pass(12_000);
+        const { marks } = flowCells(b.desk).find(({ text }) => text === "Counterinterp solves")!;
+        put(b, "K", 0, "Counterinterp solves", { ...marks, kicked: true });
+        await pass();
+        expect(linesOf(b, "Counterinterp solves")).toEqual([]);
+        put(b, "K", 0, "Counterinterp solves", marks);
+        pair.mendEbb();
+        pair.mendDoc();
+        await pass(30_000);
+        for (const who of [a, b]) {
+            expect(column(who)).toContain("Counterinterp solves");
+            expect(linesOf(who, "Counterinterp solves")).toHaveLength(1);
+        }
+    });
+
+    it("is one cell still after an undo in the doc", async () => {
+        await both();
+        a.sync!.setPage("K", false);
+        await pass(10_000);
+        a.fake.undo();
+        await pass(30_000);
+        for (const who of [a, b]) expect(column(who)).toHaveLength(3);
+    });
+});
+
+describe("two who write in one place while they are cut off", () => {
+    it("have both lines in the doc, and on the flow of each", async () => {
+        await open();
+        a.start();
+        await pass();
+        b.start();
+        await pass();
+        pair.dropEbb();
+        await pass(12_000);
+        b.takeOver();
+        await pass();
+        put(a, "DA", 1, "Uniqueness overwhelms");
+        put(b, "DA", 1, "Turns the case");
+        await pass(20_000);
+        for (const { fake } of [a, b]) {
+            expect(fake.texts()).toContain("analytic: Uniqueness overwhelms");
+            expect(fake.texts()).toContain("analytic: Turns the case");
+        }
+        pair.mendEbb();
+        await pass(30_000);
+        for (const who of [a, b]) {
+            expect(column(who).toSorted()).toEqual(
+                ["Signal, not intent", "Turns the case", "Uniqueness overwhelms"].toSorted(),
+            );
+        }
+        for (const text of ["Uniqueness overwhelms", "Turns the case"]) {
+            expect(a.fake.lines.filter((line) => line.text === text)).toHaveLength(1);
+        }
+    });
+});
+
+describe("a doc reworded while nobody was syncing it", () => {
+    it("keeps both wordings, when the one that starts has never synced it", async () => {
+        await open();
+        a.start();
+        await pass();
+        a.stop();
+        await pass();
+        b.fake.edit(
+            (lines) =>
+                void Object.assign(
+                    lines.find(({ text }) => text === "Signal, not intent")!,
+                    {
+                        text: "Signal matters most",
+                    },
+                ),
+        );
+        await pass();
+        b.start();
+        await pass();
+        b.sync!.answer({ ask: "lines", add: true });
+        await pass(20_000);
+        const texts = ["Signal matters most", "Signal, not intent"];
+        expect(column(b).toSorted()).toEqual(texts);
+        for (const text of texts) expect(b.fake.texts()).toContain(`analytic: ${text}`);
+    });
+});

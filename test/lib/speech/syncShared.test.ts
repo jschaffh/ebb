@@ -69,13 +69,27 @@ async function work(seed: number): Promise<void> {
         chaos.typed = isTyped;
         chaos.log.push = (...lines) => log.push(...lines.map((l) => `${name}: ${l}`));
     }
+    const met = new Set<string>();
+    /** Two that say the same in one answer are one line to a computer that first meets them. */
+    const start = (one: typeof a) => {
+        const isInDoc = one.fake.lines.some(({ text }) => isSame(text));
+        if (!met.has(one.name) && isInDoc) for (const { chaos } of both) chaos.same = null;
+        one.start();
+    };
     const [early, late] = dice.chance(0.5) ? [a, b] : [b, a];
-    early.start();
+    start(early);
     await pass(dice.upTo(3_000));
-    late.start();
+    start(late);
     await pass(dice.upTo(2_000));
     for (let step = 0; step < 16; step++) {
         const one = dice.pick(both);
+        const lost = both.find((other) => other.status() === "paused" && !pair.ebb.up);
+        if (lost && dice.chance(0.2)) {
+            log.push(`${lost.name}: sync from here`);
+            lost.takeOver();
+            await pass(dice.upTo(4_000));
+            continue;
+        }
         const what = dice.upTo(13);
         if (what === 0) (log.push("ebb link drops"), pair.dropEbb());
         else if (what === 1) (log.push("ebb link mends"), pair.mendEbb());
@@ -84,21 +98,26 @@ async function work(seed: number): Promise<void> {
         else if (what === 4) {
             log.push(`${one.name}: ${one.sync ? "stops" : "starts"} syncing`);
             if (one.sync) one.stop();
-            else one.start();
-        } else if (what < 9) one.chaos.onFlow();
+            else start(one);
+        } else if (dice.chance(0.1)) one.chaos.kick();
+        else if (what < 9) one.chaos.onFlow();
         else one.chaos.inDoc();
         if (dice.chance(0.8)) await pass(dice.upTo(2_500));
         if (dice.chance(0.03)) await pass(dice.pick([70_000, 11 * 60_000]));
         noteApart();
+        for (const one of both) {
+            if (["synced", "standby"].includes(one.status())) met.add(one.name);
+        }
         for (const { chaos, sync } of both) if (sync) chaos.answer(sync);
     }
     log.push("everything mends");
     pair.mendEbb();
     pair.mendDoc();
     for (const one of both) {
+        one.chaos.unkick();
         one.fake.trouble = () => null;
         one.chaos.paste();
-        if (!one.sync) one.start();
+        if (!one.sync) start(one);
     }
     for (let i = 0; i < 12; i++) {
         await pass(8_000);
@@ -127,7 +146,11 @@ async function work(seed: number): Promise<void> {
     }
     // The ones the fake gave another id, for there being two with one.
     const again = a.fake.lines.filter(({ id }) => id.startsWith("dddddddd"));
-    for (const { text } of again) for (const token of tokensIn(text)) apart.add(token);
+    for (const { id, text } of again) {
+        for (const token of tokensIn(text)) apart.add(token);
+        // A number line that was reworded in one copy of the doc is one of the debater's.
+        a.chaos.asked.add(id);
+    }
     const sameTwice = again.filter(({ text }) => isSame(text)).length;
     const chaos = together(
         log,

@@ -1260,3 +1260,215 @@ describe("a hat with an id CardMirror would not take from ebb", () => {
         expect(fake.texts()).toContain("analytic: Counterinterp again");
     });
 });
+
+describe("a line that goes out of the speech and comes back", () => {
+    const DA_PAGE = off(
+        `| No link | Signal, not intent
+         | Turn    | Not unique at all
+         | Perm    | `,
+    );
+    const K_PAGE = off(
+        `| Condo     | Counterinterp solves
+         | Framework | Our interp first`,
+        "K",
+    );
+    const under = (fake: FakeCardMirror, after: string, one: Partial<FakeLine>) =>
+        fake.edit((lines) =>
+            lines.toSpliced(lines.findIndex(({ text }) => text === after) + 1, 0, {
+                id: crypto.randomUUID(),
+                kind: "analytic",
+                text: "",
+                ...one,
+            }),
+        );
+    const change = (fake: FakeCardMirror, text: string, to: Partial<FakeLine>) =>
+        fake.edit(
+            (lines) =>
+                void Object.assign(
+                    lines.find((one) => one.text === text)!,
+                    to,
+                ),
+        );
+    /** Crosses a cell out, or puts it back. */
+    const kick = (sheet: string, row: number, kicked: boolean) => {
+        const { kicked: _kicked, ...marks } = marksAt(sheet, row);
+        const text = round().sheets.find(({ id }) => id === sheet)!.data[row][2]!;
+        write(sheet, row, text, kicked ? { ...marks, kicked } : marks);
+    };
+    const bodies = (fake: FakeCardMirror) => fake.lines.flatMap(({ body }) => body ?? []);
+    /** Each way for the first line of the K to go out and come back. */
+    const WAYS: [string, (sync: SpeechSync, isOut: boolean) => void][] = [
+        ["crossed out", (_, isOut) => kick("K", 0, isOut)],
+        ["on a page taken out", (sync, isOut) => sync.setPage("K", !isOut)],
+    ];
+
+    for (const [how, turn] of WAYS) {
+        it(`has the text under it still, ${how}`, async () => {
+            const { fake, sync } = await synced(DA_PAGE, K_PAGE);
+            change(fake, "Counterinterp solves", { body: "prose of the debater's" });
+            change(fake, "2AC 1 [xxx] Condo", { text: "2AC 1 they dropped it Condo" });
+            await settle();
+            for (const isOut of [true, false]) {
+                turn(sync, isOut);
+                await settle();
+                expect(bodies(fake)).toEqual(["prose of the debater's"]);
+                expect(fake.texts()).toContain("analytic: 2AC 1 they dropped it Condo");
+            }
+            expect(fake.texts()).toHaveLength(14);
+            expect(column("K")).toEqual(["Counterinterp solves", "Our interp first"]);
+        });
+
+        it(`says what it was reworded to in the doc meanwhile, ${how}`, async () => {
+            const { fake, sync } = await synced(DA_PAGE, K_PAGE);
+            change(fake, "Counterinterp solves", { highlighted: true });
+            await settle();
+            turn(sync, true);
+            await settle();
+            change(fake, "Counterinterp solves", { text: "Counterinterp solves all of it" });
+            await settle();
+            turn(sync, false);
+            await settle();
+            expect(fake.texts()).toContain("analytic: Counterinterp solves all of it");
+            expect(column("K")).toEqual(["Counterinterp solves all of it", "Our interp first"]);
+        });
+
+        it(`is one cell still when an undo in the doc brings its line back, ${how}`, async () => {
+            const { fake, sync } = await synced(DA_PAGE, K_PAGE);
+            turn(sync, true);
+            await settle();
+            expect(fake.texts()).not.toContain("analytic: Counterinterp solves");
+            fake.undo();
+            await settle(20_000);
+            expect(status().state).toBe("synced");
+            expect(column("K")).toEqual(["Counterinterp solves", "Our interp first"]);
+            expect(fake.texts()).toContain("analytic: Counterinterp solves");
+            turn(sync, false);
+            await settle();
+            expect(fake.texts()).toHaveLength(14);
+        });
+    }
+
+    it("keeps prose that is under a heading ebb would take out", async () => {
+        const { fake } = await synced(DA_PAGE);
+        change(fake, "AT: 2AC 1---2NC", { body: "prose of the debater's" });
+        await settle();
+        useFlowStore.setState({ speechHeadings: "none" });
+        await settle();
+        expect(bodies(fake)).toEqual(["prose of the debater's"]);
+        expect(fake.texts()).not.toContain("block: AT: 2AC 2---2NC");
+    });
+
+    it("stays in the doc when it was written there, and goes when that is asked for", async () => {
+        const { fake } = await synced(DA_PAGE);
+        under(fake, "Signal, not intent", { text: "Written in the doc" });
+        await settle();
+        write("DA", rowOf("DA", "Written in the doc"), null);
+        await settle();
+        expect(fake.texts()).toContain("analytic: Written in the doc");
+        const [said, { action }] = toast.mock.calls.at(-1)!;
+        expect(said).toBe('"Written in the doc" is still in the speech doc.');
+        action.onClick();
+        await settle();
+        expect(fake.texts()).not.toContain("analytic: Written in the doc");
+    });
+
+    it("does not come on another page's answer for being typed under one that is out", async () => {
+        const { fake, sync } = await synced(DA_PAGE, K_PAGE);
+        under(fake, "Counterinterp solves", { text: "They dropped this too" });
+        sync.setPage("K", false);
+        await settle();
+        expect(fake.texts()).toContain("analytic: They dropped this too");
+        expect([...column("DA"), ...column("K")]).not.toContain("They dropped this too");
+        sync.setPage("K", true);
+        await settle();
+        expect(column("K")).toContain("They dropped this too");
+        expect(fake.texts()).toHaveLength(15);
+    });
+
+    it("is asked about when an undo of another speech being picked takes others", async () => {
+        const { fake, sync } = await synced(
+            off(
+                `| No link | Signal, not intent | Extend signal
+                 | Turn    | Not unique at all  | Extend uniqueness`,
+            ),
+        );
+        sync.setSpeech("1ar");
+        await settle();
+        expect(column("DA", 3)).toHaveLength(2);
+        fake.undo();
+        await settle();
+        expect(question()).toMatchObject({ ask: "gone", count: 2 });
+        sync.answer({ ask: "gone", remove: false });
+        await settle();
+        expect(status().state).toBe("synced");
+        expect(column("DA")).toEqual(["Signal, not intent", "Not unique at all"]);
+        expect(column("DA", 3)).toEqual(["Extend signal", "Extend uniqueness"]);
+        expect(fake.texts()).toContain("analytic: Extend signal");
+    });
+
+    it("is not taken out for what it said before ebb reworded it", async () => {
+        const { fake } = await synced(DA_PAGE);
+        write("DA", 0, "Signal matters", marksAt("DA", 0));
+        while (!fake.texts().includes("analytic: Signal matters")) await settle(20);
+        change(fake, "Signal matters", { text: "Signal matters most" });
+        kick("DA", 0, true);
+        await settle();
+        expect(fake.texts()).toContain("analytic: Signal matters most");
+    });
+});
+
+describe("words that only one side has the newer of", () => {
+    const PAIR = off(
+        `| No link | Signal, not intent
+         | Turn    | Not unique at all`,
+    );
+    const NEW = "Signal matters more than intent does";
+
+    it("are the flow's when CardMirror opens the doc as it was before", async () => {
+        const { fake } = await synced(PAIR);
+        const saved = structuredClone(fake.lines);
+        write("DA", 0, NEW, marksAt("DA", 0));
+        await settle();
+        fake.quit();
+        await settle(1_000);
+        fake.restart(saved);
+        await settle();
+        expect(column("DA")[0]).toBe(NEW);
+        expect(fake.texts()).toContain(`analytic: ${NEW}`);
+    });
+
+    it("are the flow's when it was reworded while a question was open", async () => {
+        loadPages(PAIR);
+        const fake = new FakeCardMirror();
+        fake.lines = [
+            { id: crypto.randomUUID(), kind: "hat", text: "DA" },
+            { id: crypto.randomUUID(), kind: "analytic", text: "Signal, not intent" },
+            { id: crypto.randomUUID(), kind: "analytic", text: "Something from the coach" },
+        ];
+        const { sync } = start(fake);
+        await settle();
+        expect(question()?.ask).toBe("lines");
+        write("DA", 0, NEW, marksAt("DA", 0));
+        await settle();
+        sync.answer({ ask: "lines", add: true });
+        await settle();
+        expect(column("DA")).toContain(NEW);
+        expect(column("DA")).not.toContain("Signal, not intent");
+    });
+
+    it("stay beside the others where nothing says which are newer", async () => {
+        const { fake, sync } = await synced(PAIR);
+        sync.stop();
+        window.localStorage.clear();
+        write("DA", 0, NEW, marksAt("DA", 0));
+        start(fake);
+        await settle();
+        running.at(-1)!.answer({ ask: "lines", add: true });
+        await settle();
+        for (const text of [NEW, "Signal, not intent"]) {
+            expect(column("DA")).toContain(text);
+            expect(fake.texts()).toContain(`analytic: ${text}`);
+        }
+        expect(column("DA")).toHaveLength(3);
+    });
+});

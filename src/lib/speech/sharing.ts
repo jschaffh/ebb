@@ -163,6 +163,11 @@ export class Sharing {
         return asked ? Math.max(asked.at, this.metAt) : 0;
     }
 
+    /** When a partner last came to have a doc open that they had not said so of before. */
+    lastHere(): number {
+        return Math.max(0, ...[...this.peers.keys()].map((id) => this.hereSince(id)));
+    }
+
     /** Says which shared doc this computer could sync, or none, and what is decided about it. */
     ask(doc: string | null, decided?: Decided): void {
         this.doc = doc;
@@ -180,6 +185,37 @@ export class Sharing {
         if (ids.join() === this.missing.join()) return;
         this.missing = ids.slice(0, MOST_MISSING);
         this.changed();
+    }
+
+    private tookOut: readonly string[] = [];
+
+    /**
+     * Has the others know that ebb took these out of the doc here and nobody deleted them
+     * there, for whoever syncs it to put them in again.
+     */
+    sayTookOut(ids: readonly string[]): void {
+        if (ids.join() === this.tookOut.join()) return;
+        this.tookOut = ids.slice(0, MOST_MISSING);
+        this.changed();
+    }
+
+    private plain: Readonly<Record<string, string>> = {};
+
+    /** Tells whoever syncs the doc which lines ebb put in from here, and their stamps. */
+    sayPlain(stamps: Readonly<Record<string, string>>): void {
+        if (JSON.stringify(stamps) === JSON.stringify(this.plain)) return;
+        this.plain = stamps;
+        this.changed();
+    }
+
+    /** Whether a line is just as the ebb of another computer put it in the doc. */
+    isPlain(id: string, stamp: string): boolean {
+        return [...this.peers.values()].some(({ word }) => word?.plain?.[id] === stamp);
+    }
+
+    /** Whether it was another computer's ebb that took a line out of the doc. */
+    wasTakenOut(id: string): boolean {
+        return [...this.peers.values()].some(({ word }) => word?.tookOut?.includes(id));
     }
 
     /** Takes how to tell whether a line is in this computer's copy, or about to be. */
@@ -272,12 +308,15 @@ export class Sharing {
         const host = this.hosts(roundId);
         const turn = this.doc ? this.turn(this.doc) : null;
         const picked = host && word?.doc ? this.pick(word.doc) : null;
+        const isAny = Object.keys(this.plain).length > 0;
         return {
             host,
             doc: this.doc,
             ...(turn?.is === "mine" && this.decided && { decided: this.decided }),
             ...(picked && { picked }),
             ...(this.doc && this.missing.length > 0 && { missing: [...this.missing] }),
+            ...(this.doc && this.tookOut.length > 0 && { tookOut: [...this.tookOut] }),
+            ...(turn?.is === "theirs" && isAny && { plain: { ...this.plain } }),
             ...(this.doc && word?.doc === this.doc && word.missing && { lacks: this.lacks(word) }),
         };
     }

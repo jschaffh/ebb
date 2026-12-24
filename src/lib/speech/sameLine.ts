@@ -38,11 +38,12 @@ export function pastedAs(
     for (const line of unknown) {
         const said = saying(line.kind, line.text, line.cite);
         const isIt = ({ line: was, or = [], cite = line.cite, stamp, unsure }: Vanished) => {
-            const isSame = [was.text, ...or].some(
-                (words) => saying(was.kind, words, cite) === said,
-            );
+            const isIts = was.kind === line.kind && stamp === line.stamp;
+            // Reworded on both sides at once, it has not been agreed on in its last words.
+            const isSame =
+                (isIts && !unsure) ||
+                [was.text, ...or].some((words) => saying(was.kind, words, cite) === said);
             if (!isSame) return false;
-            const isIts = stamp === line.stamp;
             const hasCard = Boolean(line.cite);
             // A card is known by its cite and its tag, whatever is highlighted in it.
             if (here.has(was.id)) return unsure ? hasCard && isIts : isIts || hasCard;
@@ -58,29 +59,26 @@ export function pastedAs(
 
 /**
  * The unknown lines that say just what a heading of ebb's does, or did as ebb wrote
- * it, or would with another number in it. `after` is what goes after an answer's
- * number, which nobody else writes there.
+ * it or has `said` since, or would with another number in it. One with any other words
+ * in it is a line of the debater's, however it opens.
  */
 export function headingCopies(
     unknown: readonly DocLine[],
     known: readonly SpeechLine[],
-    after: string,
+    said: Readonly<Record<string, readonly string[]>> = {},
 ): DocLine[] {
-    /** A line with its number out, and as much of that as comes before what is answered. */
-    const parts = (text: string) => {
+    const unnumbered = (text: string) => {
         const [opening, num] = numberIn(text) ?? ["", ""];
-        const start = `${opening.slice(0, opening.length - num.length)}#`;
-        const rest = text.slice(opening.length);
-        const isMarked = opening !== "" && after !== "" && `${rest} `.startsWith(` ${after} `);
-        return [opening && start + rest, isMarked ? `${start} ${after}` : ""].filter(Boolean);
+        return `${opening.slice(0, opening.length - num.length)}#${text.slice(opening.length)}`;
     };
     const headings = new Set(
-        known.flatMap(({ role, kind, text, made = text }) =>
-            role ? [text, made, ...parts(made)].map((words) => saying(kind, words)) : [],
-        ),
+        known.flatMap(({ id, role, kind, text, made = text }) => {
+            const texts = role ? [text, made, unnumbered(made), ...(said[id] ?? [])] : [];
+            return texts.map((words) => saying(kind, words));
+        }),
     );
     return unknown.filter(({ kind, text, cite }) =>
-        [text, ...parts(oneLine(text))].some((words) => headings.has(saying(kind, words, cite))),
+        [text, unnumbered(oneLine(text))].some((words) => headings.has(saying(kind, words, cite))),
     );
 }
 
@@ -93,16 +91,20 @@ export interface Twin {
 /**
  * The lines that are there twice because two computers each put them in, while neither
  * could tell the other. Each did it in the same place, so the one's stand right under
- * the other's, line for line. `isMine` names the ones that this computer put in then.
+ * the other's, line for line. `isMine` names the ones that this computer put in then,
+ * and `says` what the flow says for a line since, which the doc may not say yet.
  */
 export function putInTwice(
     doc: readonly DocLine[],
     isMine: (id: string) => boolean,
     isNew: (line: DocLine) => boolean,
+    says: ReadonlyMap<string, string> = new Map(),
 ): Twin[] {
     const whose = doc.map((line) => (isMine(line.id) ? "mine" : isNew(line) ? "new" : null));
+    const ways = ({ id, kind, text }: DocLine) =>
+        [text, ...(isMine(id) ? [says.get(id) ?? text] : [])].map((words) => saying(kind, words));
     const isSame = (one: DocLine, other: DocLine) =>
-        saying(one.kind, one.text) === saying(other.kind, other.text) &&
+        ways(one).some((way) => ways(other).includes(way)) &&
         // One of them can have the card where the other only has its tag.
         (one.stamp === other.stamp || Boolean(one.cite) !== Boolean(other.cite));
     const twins: Twin[] = [];

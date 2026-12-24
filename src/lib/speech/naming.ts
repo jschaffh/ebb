@@ -18,7 +18,6 @@ import type { DocLine } from "./readDoc";
 import { cellsOn, type CellLine, type SpeechLine, type SpeechSettings } from "./speechLines";
 import { columnOf } from "./speechNumbers";
 import type { Vanished } from "./syncMemory";
-import { reworks } from "./wording";
 
 /** A line of the doc that no cell has, and the page it is on where the doc says. */
 interface Unclaimed {
@@ -317,14 +316,6 @@ export function nameCells(naming: Naming): CollabOp[] {
         const at = [
             free.findIndex((line) => fits(line) && line.kind === kind),
             free.findIndex(fits),
-            // Reworded where it is and unnamed on the way, as when a partner did both
-            // before hearing of the name.
-            free.findIndex(
-                (line) =>
-                    line.id === derive(cell, 0) &&
-                    line.kind === kind &&
-                    (naming.apart || (known.has(line.id) && reworks(text, line.text))),
-            ),
             // Moved to another page and unnamed on the way.
             free.findIndex((line) => line.text === text && line.kind === kind && wasOurs(line.id)),
         ].find((i) => i !== -1);
@@ -353,12 +344,10 @@ export function nameCells(naming: Naming): CollabOp[] {
         const given = (id: string) => {
             if ([onFlow, known, past, seen].some((s) => s.has(id))) return false;
             const said = sayingOf(cell);
-            const isIt = (line: string) =>
-                line === said || Boolean(naming.apart && !cell.marks.source?.ref);
             const line = inDoc.get(id);
-            if (line) return isIt(oneLine(line.text));
+            if (line) return oneLine(line.text) === said;
             const was = vanished[id];
-            return was !== undefined && [was.line.text, ...(was.or ?? [])].some(isIt);
+            return was !== undefined && [was.line.text, ...(was.or ?? [])].includes(said);
         };
         let id = claimed ?? derive(cell, 0);
         // The next one is worked out as well, so another computer comes to the same.
@@ -422,10 +411,9 @@ export function renameCell(round: FlowRound, from: string, to: string): CollabOp
 /**
  * The ops that leave each name on one cell. Two have the same one when two
  * computers each put the same line of the doc on a flow they share, or each moved
- * the same cell, or typed over it. A cell goes only when what it says is on the one
- * that keeps the name, word for word or as that one's words before they were
- * changed, which are the ones in the doc or the ones last `agreed` on. Any other
- * stays, and gets a name of its own.
+ * the same cell, or typed over it. The one that says what the doc does keeps the name,
+ * or else what was last `agreed` on. Another goes only when it says just the same, and
+ * otherwise stays and gets a name of its own.
  */
 export function oneOfEach(
     round: FlowRound,
@@ -449,19 +437,13 @@ export function oneOfEach(
         const same = found.toSorted(
             (a, b) => Number(!a.marks.source?.ref) - Number(!b.marks.source?.ref),
         );
-        // What it said last, and before that.
-        const was = [inDoc.get(id), before.get(id)].filter((text) => text !== undefined);
-        const old = (cell: CellLine) => was.includes(sayingOf(cell));
-        const latest =
-            same.find((cell) => !old(cell) && was.some((text) => reworks(sayingOf(cell), text))) ??
-            same.find((cell) => sayingOf(cell) === was[0]) ??
-            same.find(old);
-        const kept = latest ?? same[0];
+        const says = (text: string | undefined) => same.find((cell) => sayingOf(cell) === text);
+        const kept = says(inDoc.get(id)) ?? says(before.get(id)) ?? same[0];
         return same.flatMap((cell): CollabOp[] => {
             if (cell === kept) return [];
             const { sheetId, col, row, marks } = cell;
             const at = { sheetId, col, row };
-            if (sayingOf(cell) === sayingOf(kept) || (latest && old(cell))) {
+            if (sayingOf(cell) === sayingOf(kept)) {
                 return [
                     { kind: "cellText", ...at, text: null },
                     { kind: "cellMeta", ...at, meta: {} },

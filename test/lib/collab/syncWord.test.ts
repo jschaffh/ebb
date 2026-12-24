@@ -35,6 +35,13 @@ describe("the message about who syncs a doc", () => {
         { type: "sync", host: true, doc: "room", picked: { doc: "room", id: "b", name: "Sam" } },
         { type: "sync", host: true, doc: null, picked: { doc: "r", id: "b", decided: DECIDED } },
         { type: "sync", host: false, doc: "room", missing: ["one", "two"], lacks: [] },
+        { type: "sync", host: false, doc: "room", tookOut: ["one"], plain: { two: "stamp" } },
+        {
+            type: "sync",
+            host: true,
+            doc: "room",
+            decided: { ...DECIDED, worked: ["one"], owed: ["two"], plain: { three: "stamp" } },
+        },
     ])("is read as it was sent: %o", (message) => {
         expect(parse(message)).toEqual(message);
     });
@@ -64,6 +71,8 @@ describe("the message about who syncs a doc", () => {
             },
         ],
         ["missing lines that are no list", { host: true, doc: "r", missing: "one" }],
+        ["stamps that are no words", { host: true, doc: "r", plain: { one: 7 } }],
+        ["stamps in a list", { host: true, doc: "r", decided: { ...DECIDED, plain: ["one"] } }],
         ["lines it lacks that are no names", { host: true, doc: "r", lacks: [7] }],
         ["no style", { host: true, doc: "r", decided: { ...DECIDED, style: undefined } }],
     ])("is dropped whole for %s", (_, word) => {

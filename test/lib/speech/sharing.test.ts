@@ -312,3 +312,22 @@ describe("a line that has not reached the doc here", () => {
         expect(a.hereSince("nobody")).toBe(0);
     });
 });
+
+describe("what ebb did to the doc from another computer", () => {
+    it("is known while that one can say so, and has the doc open", () => {
+        const a = room.join("a");
+        const b = room.join("b", { guest: true });
+        room.link("a", "b");
+        a.ask("room");
+        b.ask("room");
+        b.sayTookOut(["one"]);
+        b.sayPlain({ two: "as it went in" });
+        expect(a.wasTakenOut("one")).toBe(true);
+        expect(a.wasTakenOut("two")).toBe(false);
+        expect(a.isPlain("two", "as it went in")).toBe(true);
+        // Somebody has worked on it since.
+        expect(a.isPlain("two", "highlighted")).toBe(false);
+        b.ask(null);
+        expect(a.wasTakenOut("one")).toBe(false);
+    });
+});

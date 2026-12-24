@@ -64,13 +64,27 @@ describe("both sides edited at once", () => {
     it("end up the same, with no line lost or doubled", async () => {
         await everySeed(FROM, SEEDS, async (seed) => {
             const { dice, fake, chaos, sync } = begin(seed);
+            /** Takes a page out of the speech, or puts it back in. */
+            const turnPage = (page: string) => {
+                const isIn = useSpeechSync.getState().pages.includes(page);
+                chaos.turned(`page ${page} ${isIn ? "out" : "in"}`);
+                sync.setPage(page, !isIn);
+            };
             await settle(dice.upTo(2_000));
             for (let step = 0; step < 14; step++) {
-                if (dice.chance(0.5)) chaos.onFlow();
+                if (dice.chance(0.12)) chaos.kick();
+                else if (dice.chance(0.12)) turnPage(dice.pick(["A", "B"]));
+                else if (dice.chance(0.5)) chaos.onFlow();
                 else chaos.inDoc();
                 if (dice.chance(0.7)) await settle(dice.upTo(900));
                 if (dice.chance(0.03)) await settle(dice.pick([70_000, 11 * 60_000]));
                 chaos.answer(sync);
+            }
+            // Only what is in the speech is on both sides.
+            chaos.turned("everything goes back in");
+            chaos.unkick();
+            for (const page of ["A", "B"]) {
+                if (!useSpeechSync.getState().pages.includes(page)) sync.setPage(page, true);
             }
             await finish(sync, { fake, chaos });
             expect(useSpeechSync.getState().status.state, `seed ${seed}`).toBe("synced");

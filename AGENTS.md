@@ -444,13 +444,23 @@ edge case; otherwise leave the code bare.
   line and moves the one under it whole. Its ops count rows, so they are `exact`: two
   cells that partners made at once can share a rank, and an insert between them would
   otherwise land one row lower and the next write go over a line.
-- **A card whose text is only in the doc is never deleted from the flow's side.** Only a
-  card from a file, or one that is still just the tag ebb put in, goes with its cell.
-  The rest stay in the doc, and ebb offers to delete them there too.
+- **ebb takes out of the doc only what it put in, as it put it in.** That is a card from
+  a file nobody has touched, or a line whose stamp is the one it went in with
+  (`bare` in `syncMemory.ts`). Any other stays when its cell goes, headings and number
+  lines too, and ebb offers to delete it there as well. A `remove` never goes out
+  without a stamp.
+- **A line can leave the speech and come back**: crossed out, on a page that was taken
+  out, in another speech, or undone on either side. Its cell is on the flow all along,
+  so what the doc has for it is never a new cell (`leaveOutside`), and when it is back
+  each side is compared with what the two last had alike (`withPlaces`).
+- **Which side has the newer words is known or it is not.** `lastAlike` works it out
+  from all a line is known to have said, which is written down as soon as it is agreed
+  on, so it holds after a crash and when CardMirror opens an older save. Where nothing
+  says, `keepBoth` has the two be two lines. Never settle it by how alike they are.
 - **One computer syncs a doc that partners share.** Two would each add what they see
   on one side to the other, so the computer hosting the flow picks one
   (`src/lib/speech/sharing.ts`) over a `sync` message on the peer link that carries
-  ids and settings and none of the words. The others keep up and write nothing but
+  ids, stamps and settings and none of the words. The others keep up and write nothing but
   the cards of their own files, and one that cannot reach the host waits. So does one
   that takes over before its copy of the doc has the lines the last one put in, which it
   knows by the names those cells have (`isBehind` and `notHere` in `syncSpeech.ts`):

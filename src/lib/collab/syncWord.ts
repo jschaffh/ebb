@@ -31,6 +31,12 @@ export interface Decided {
     gone: string[];
     /** Lines the doc had that stand for one of ebb's own, by its key. */
     names: Record<string, string>;
+    /** Lines somebody has worked on in the doc. */
+    worked?: string[];
+    /** The stamps of the lines that are still just as ebb put them in. */
+    plain?: Record<string, string>;
+    /** Lines that wait for their cards, which are on another computer. */
+    owed?: string[];
 }
 
 /** Which computer syncs a doc. */
@@ -57,6 +63,10 @@ export interface SyncWord {
     missing?: string[];
     /** The ones the computer it is told to is missing, that this one's copy has not either. */
     lacks?: string[];
+    /** Lines this one's ebb took out of the doc with their cells, which are back since. */
+    tookOut?: string[];
+    /** The stamps of the ones it put in that are still as it did, while another syncs. */
+    plain?: Record<string, string>;
 }
 
 /** More lines than a speech could have, and few enough to read at once. */
@@ -99,6 +109,15 @@ function numbersFrom(value: unknown): NumberSettings | null {
     } as NumberSettings;
 }
 
+/** Stamps by the ids of their lines, none for nothing, or null when they cannot be read. */
+function stampsFrom(value: unknown): Record<string, string> | null {
+    if (value === undefined) return {};
+    const stamps = isRecord(value) ? Object.entries(value) : [];
+    const isRead = stamps.every(([id, stamp]) => isField(id) && isField(stamp));
+    if (!isRecord(value) || stamps.length > MOST || !isRead) return null;
+    return Object.fromEntries(stamps) as Record<string, string>;
+}
+
 function decidedFrom(value: unknown): Decided | null {
     if (!isRecord(value) || !isRecord(value.style) || !isRecord(value.names)) return null;
     const { speech, pages, out, left, gone } = value;
@@ -112,6 +131,9 @@ function decidedFrom(value: unknown): Decided | null {
     if (names.length > MOST || !names.every(([key, id]) => isField(key) && isField(id))) {
         return null;
     }
+    const { worked = [], owed = [] } = value;
+    const plain = stampsFrom(value.plain);
+    if (!isList(worked) || !isList(owed) || !plain) return null;
     return {
         speech,
         style: { numbers, headings: headings as HeadingStyle, afterNumber, speechName },
@@ -120,6 +142,9 @@ function decidedFrom(value: unknown): Decided | null {
         left,
         gone,
         names: Object.fromEntries(names) as Record<string, string>,
+        ...(worked.length > 0 && { worked }),
+        ...(Object.keys(plain).length > 0 && { plain }),
+        ...(owed.length > 0 && { owed }),
     };
 }
 
@@ -145,11 +170,14 @@ export function syncWordFrom(value: unknown): SyncWord | null {
             word.picked.decided = decided;
         }
     }
-    for (const key of ["missing", "lacks"] as const) {
+    for (const key of ["missing", "lacks", "tookOut"] as const) {
         const ids = value[key];
         if (ids === undefined) continue;
         if (!isList(ids)) return null;
         word[key] = ids;
     }
+    const plain = stampsFrom(value.plain);
+    if (!plain) return null;
+    if (Object.keys(plain).length > 0) word.plain = plain;
     return word;
 }

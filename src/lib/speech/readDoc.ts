@@ -126,8 +126,12 @@ export function readDoc(
     const next = doc.map(({ id }) => known.get(id)).find((line) => line !== undefined);
     let here: Place | null = next ? { parent: next.page, page: next.page, soft: true } : null;
     doc.forEach((line, at) => {
-        if (left.has(line.id)) return;
         const was = known.get(line.id);
+        if (left.has(line.id)) {
+            // It is passed over, but what is under a page's hat is still on that page.
+            if (was?.role === "hat") here = { parent: was.page, page: was.page, soft: false };
+            return;
+        }
         const text = oneLine(line.text);
         if (!was) {
             if (line.kind === "pocket" || line.kind === "hat") {

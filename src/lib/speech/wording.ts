@@ -61,13 +61,3 @@ export function reworded(
     }
     return now.trim() || undefined;
 }
-
-/** Whether one text is likely the other with words added, or some of them changed. */
-export function reworks(a: string, b: string): boolean {
-    const words = (text: string) => new Set(text.toLowerCase().split(/[\s,.;:!?]+/));
-    const [one, other] = [words(a), words(b)];
-    const shared = [...one].filter((word) => other.has(word)).length;
-    const fewest = Math.min(one.size, other.size);
-    // "No link" and "No impact" have half their words in common and are two arguments.
-    return shared === fewest || shared * 2 > fewest;
-}

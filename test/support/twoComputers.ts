@@ -141,8 +141,15 @@ async function computer(name: string, dice: Dice, send: Computer["heard"]): Prom
         takeIn: (theirs) => {
             note(false);
             const before = replica.getReplica()!;
+            const names = new Map(flowCells(desk).map(({ id, text }) => [text, id]));
             for (const { text } of applyRemoteDoc(round(), theirs)) {
                 for (const token of tokensIn(text ?? "")) chaos.deleted.add(token);
+            }
+            // The words of a cell and its name can come from two people who each put
+            // something in it, and then it is not the line that the doc has.
+            for (const { id, text } of flowCells(desk)) {
+                if ((names.get(text) ?? id) === id) continue;
+                for (const token of tokensIn(text)) chaos.twice.add(token);
             }
             for (const token of overwritten(before, theirs, replica.getReplica()!)) {
                 chaos.deleted.add(token);
@@ -181,7 +188,10 @@ async function computer(name: string, dice: Dice, send: Computer["heard"]): Prom
             sharing.partners([]);
         },
         heard: (from, word) => sharing.heard(from, structuredClone(word) as never),
-        takeOver: () => sharing.takeOver(),
+        takeOver: () => {
+            it.sync?.goOn();
+            sharing.takeOver();
+        },
     };
     return it;
 }

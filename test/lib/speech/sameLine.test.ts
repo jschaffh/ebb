@@ -85,25 +85,29 @@ describe("a copy of a heading of ebb's", () => {
         line("head", "AT: 2AC 1---2NC", { role: "head", kind: "block" }),
         line("cell", "Signal, not intent"),
     ];
-    const isCopy = (text: string, kind: DocLine["kind"] = "analytic", after = "[xxx]") =>
-        headingCopies([doc(text, { kind })], known, after).length === 1;
+    const isCopy = (text: string, kind: DocLine["kind"] = "analytic") =>
+        headingCopies([doc(text, { kind })], known).length === 1;
 
     it("says what one does, whatever number it has", () => {
         expect(isCopy("2AC 1 [xxx] No link")).toBe(true);
+        expect(isCopy("2AC 3 [xxx] No link")).toBe(true);
         expect(isCopy("AT: 2AC 1---2NC", "block")).toBe(true);
         expect(isCopy("AT: 2AC 12---2NC", "block")).toBe(true);
     });
 
-    it("is known for a number line by what goes after the number", () => {
-        expect(isCopy("2AC 3 [xxx] Turn")).toBe(true);
-        expect(isCopy("2AC 3 [xxx]")).toBe(true);
-        expect(isCopy("2AC 3 Turn", "analytic", "")).toBe(false);
+    it("can say what one did before its number changed", () => {
+        const copy = doc("2AC 4 [xxx] Condo", { kind: "analytic" });
+        const [first] = known;
+        expect(headingCopies([copy], known)).toEqual([]);
+        const said = { [first.id]: ["2AC 4 [xxx] Condo", "2AC 1 [xxx] No link"] };
+        expect(headingCopies([copy], known, said)).toEqual([copy]);
     });
 
     it("is nothing a debater wrote", () => {
         expect(isCopy("2AC 1 no link is wrong")).toBe(false);
         expect(isCopy("2AC 1 dropped No link")).toBe(false);
         expect(isCopy("2AC 3 is wrong about this")).toBe(false);
+        expect(isCopy("2AC 3 [xxx] No offense means you vote neg")).toBe(false);
         expect(isCopy("1AR 3 [xxx] Turn")).toBe(false);
         expect(isCopy("Signal, not intent")).toBe(false);
         expect(isCopy("AT: Link---2NC", "block")).toBe(false);

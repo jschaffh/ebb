@@ -23,7 +23,10 @@ format, and this project obeys [Semantic Versioning](https://semver.org/spec/v2.
       number lines you reword there stay reworded.
     - ebb asks before it adds lines the doc already has, and before it takes most of
       a speech off your flow because the doc was emptied. A card you deleted on the
-      flow stays in the doc if you worked on it there, and ebb says so once.
+      flow stays in the doc if you wrote it there or worked on it there, and ebb says
+      so with a button to delete it there too.
+    - Cut and paste in the doc moves a line or a whole answer on the flow, and its
+      cells keep their numbers and links.
     - A page is in the speech once you write on it. Right-click its name to add it or
       take it out.
     - With a flow shared in ebb, each of you can sync a speech doc of your own. If you

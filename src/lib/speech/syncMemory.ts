@@ -27,10 +27,11 @@ export interface Vanished {
     cite?: string;
     /** What else it can have said, where ebb was cut off and does not know. */
     or?: string;
+    /** When it went. */
     at: number;
     /**
-     * Its stamp where ebb put it back since, as the words the flow has and no more,
-     * or empty for as long as it has not heard that it did.
+     * Its stamp where ebb put it back since, with nothing of the debater's on it, or
+     * empty for as long as ebb has not heard that it did, or that it took it out again.
      */
     back?: string;
 }
@@ -74,6 +75,13 @@ export interface DocMemory {
     taken: Record<string, TakenOff>;
     /** What went from the doc a while ago or less, for a paste to bring back. */
     vanished: Record<string, Vanished>;
+    /**
+     * What each line has said on the flow lately, where others sync the doc too. Each
+     * computer can have put in what it said at the time.
+     */
+    wordings: Record<string, string[]>;
+    /** What lines went by before they were pasted, which an undo there brings back. */
+    former: Record<string, string>;
 }
 
 export const blankMemory = (doc: string, speech: string): DocMemory => ({
@@ -94,6 +102,8 @@ export const blankMemory = (doc: string, speech: string): DocMemory => ({
     lost: [],
     taken: {},
     vanished: {},
+    wordings: {},
+    former: {},
 });
 
 /** Has everything remembered of a line be remembered of it under another id. */
@@ -101,12 +111,14 @@ export function renameLine(memory: DocMemory, line: SpeechLine, to: string): voi
     const from = line.id;
     const renamed = (ids: string[]) => ids.map((id) => (id === from ? to : id));
     memory.lines = memory.lines.map((l) => (l.id === from ? { ...l, id: to } : l));
-    for (const key of ["left", "worked", "noFile", "lost"] as const) {
-        memory[key] = renamed(memory[key]);
-    }
+    for (const key of ["worked", "noFile", "lost"] as const) memory[key] = renamed(memory[key]);
+    // Whatever it was left out for, whoever pastes it in the speech wants it there.
+    memory.left = memory.left.filter((id) => id !== from);
     // A heading that is there again was not deleted after all.
     memory.gone = memory.gone.filter((id) => id !== from);
     delete memory.vanished[from];
+    const { [to]: _back, ...former } = memory.former;
+    memory.former = { ...former, [from]: to };
     for (const key of ["cites", "stamps", "bare", "taken"] as const) {
         const held = memory[key] as Record<string, unknown>;
         if (!(from in held)) continue;
@@ -173,6 +185,8 @@ function memoryFrom(value: Partial<DocMemory>): DocMemory | null {
         vanished: Object.fromEntries(
             Object.entries({ ...value.vanished }).filter(([, was]) => isLine(was?.line)),
         ),
+        wordings: { ...value.wordings },
+        former: { ...value.former },
     };
 }
 
@@ -193,8 +207,10 @@ export function remember(roundId: string, memory: DocMemory): boolean {
         Object.fromEntries(Object.entries(all).slice(-most));
     const taken = latest(memory.taken, MOST_TAKEN);
     const retired = latest(memory.retired, MOST_RETIRED);
+    const former = latest(memory.former, MOST_RETIRED);
+    const wordings = latest(memory.wordings, MOST_RETIRED);
     const others = docsOf(roundId).filter(({ doc }) => doc !== memory.doc);
-    const docs = [{ ...memory, taken, retired }, ...others].slice(0, MOST_DOCS);
+    const docs = [{ ...memory, taken, retired, former, wordings }, ...others].slice(0, MOST_DOCS);
     const rounds = [roundId, ...strings(read(ROUNDS, [])).filter((id) => id !== roundId)];
     try {
         for (const old of rounds.slice(MOST_ROUNDS)) window.localStorage.removeItem(PREFIX + old);
@@ -212,12 +228,12 @@ export function remember(roundId: string, memory: DocMemory): boolean {
  * and what was cut can be pasted sooner.
  */
 export function rememberVanished(roundId: string, memory: DocMemory): void {
-    const { vanished, names } = memory;
+    const { vanished, names, former } = memory;
     const kept = recall(roundId, memory.doc);
     if (!kept) return;
     const headings = Object.entries(memory.retired).filter(([, { role }]) => role);
     const retired = { ...kept.retired, ...Object.fromEntries(headings) };
-    remember(roundId, { ...kept, vanished, names, retired });
+    remember(roundId, { ...kept, vanished, names, former, retired });
 }
 
 // --- Who hosts the flow -------------------------------------------------------------

@@ -5,6 +5,7 @@ const { toast } = vi.hoisted(() => ({
 }));
 vi.mock("sonner", () => ({ toast }));
 
+import { hashText } from "@/lib/collab/hash";
 import { recall } from "@/lib/speech/syncMemory";
 import type { SpeechSync } from "@/lib/speech/syncSpeech";
 import { useFlowStore } from "@/lib/store/useFlowStore";
@@ -172,6 +173,21 @@ describe("a doc that already has lines", () => {
         return syncing;
     };
 
+    it("asks about lines of another page too, before anything is put in", async () => {
+        loadPages(PAGE);
+        const fake = new FakeCardMirror();
+        fake.lines = [line("h", "Another round", { kind: "hat" }), line("l", "Not on this flow")];
+        const { sync } = start(fake);
+        await settle();
+        expect(question()).toMatchObject({ ask: "lines", count: 1 });
+        expect(fake.calls.apply).toBe(0);
+        sync.answer({ ask: "lines", add: true });
+        await settle();
+        expect(status().state).toBe("synced");
+        expect(fake.texts()).toContain("analytic: Not on this flow");
+        expect(column("DA")).not.toContain("Not on this flow");
+    });
+
     it("asks before adding them, and changes nothing until it is told", async () => {
         const { fake } = await open();
         expect(question()).toEqual({ ask: "lines", title: "Speech 2NC", count: 2 });
@@ -305,7 +321,6 @@ describe("a change to the flow", () => {
 
     it("sends formatting with the text, and again when only it changed", async () => {
         const { fake } = await synced();
-        const { hashText } = await import("@/lib/collab/hash");
         const text = "Signal, not intent";
         const runs = { of: hashText(text), at: [[0, 6, "u"] as [number, number, "u"]] };
         write("DA", 0, text, { ...marksAt("DA", 0), runs });
@@ -475,6 +490,29 @@ describe("when both sides change", () => {
         expect(fake.at(id!).text).toBe("Reworded there");
     });
 
+    it("keeps a card that was highlighted while ebb was rewording it", async () => {
+        const { fake, idOf } = await synced();
+        const id = idOf("Arms sales");
+        const row = rowOf("DA", "Arms sales");
+        const apply = fake.apply.bind(fake);
+        fake.apply = async (...args) => {
+            const answer = await apply(...args);
+            fake.edit((lines) => void (lines.find((l) => l.id === id)!.highlighted = true));
+            fake.apply = apply;
+            return answer;
+        };
+        write("DA", row, "Arms sales now\nSmith 24", marksAt("DA", row));
+        await settle();
+        expect(fake.at(id).text).toBe("Arms sales now");
+        write("DA", row, null);
+        await settle();
+        expect(fake.at(id).highlighted).toBe(true);
+        expect(toast).toHaveBeenCalledWith(
+            '"Arms sales now" is still in the speech doc.',
+            expect.anything(),
+        );
+    });
+
     it("keeps a card that was highlighted, and says so once with a way to delete it", async () => {
         const { fake, idOf } = await synced();
         const id = idOf("Arms sales");
@@ -562,6 +600,142 @@ describe("when both sides change", () => {
     });
 });
 
+describe("a cut and a paste in the doc, which gives every line another id", () => {
+    /** Cuts some lines out and pastes them somewhere else, as CardMirror does. */
+    async function paste(fake: FakeCardMirror, from: number, count: number, to: number) {
+        const cut = fake.lines.slice(from, from + count);
+        fake.edit((lines) => lines.toSpliced(from, count));
+        await settle();
+        fake.edit((lines) => {
+            const again = cut.map(({ key: _key, ...one }) => ({ ...one, id: crypto.randomUUID() }));
+            return lines.toSpliced(to, 0, ...again);
+        });
+        await settle();
+        return cut;
+    }
+
+    it("moves an answer with its headings, which are not lines of the flow", async () => {
+        const { fake } = await synced();
+        const before = fake.texts();
+        // The second answer, over the first.
+        await paste(fake, 4, 3, 1);
+        expect(fake.texts()).toEqual([before[0], ...before.slice(4), ...before.slice(1, 4)]);
+        expect(column("DA").toSorted()).toEqual(
+            ["Signal, not intent", "Link---Signaling", "Arms sales\nSmith 24"].toSorted(),
+        );
+        expect(fake.lines.find(({ text }) => text === "Arms sales")!.body).toBe("evidence");
+        const { id } = marksAt("DA", rowOf("DA", "Arms sales"));
+        expect(fake.at(id!).text).toBe("Arms sales");
+        // Its number still changes with the flow, so it is known for ebb's own.
+        const row = rowOf("DA", "Link---Signaling");
+        write("DA", row, "Link---Signaling", { ...marksAt("DA", row), num: "1" });
+        await settle();
+        expect(fake.texts().filter((text) => text.includes("2AC 2"))).toEqual([]);
+    });
+
+    it("keeps the marks of the cell a line comes back to", async () => {
+        const { fake } = await synced();
+        const row = rowOf("DA", "Signal, not intent");
+        write("DA", row, "Signal, not intent", { ...marksAt("DA", row), num: "2" });
+        await settle();
+        const at = fake.lines.findIndex(({ text }) => text === "Signal, not intent");
+        await paste(fake, at, 1, at);
+        const marks = marksAt("DA", rowOf("DA", "Signal, not intent"));
+        expect(marks.num).toBe("2");
+        expect(column("DA")).toHaveLength(3);
+    });
+
+    it("is the whole card again though its cell was reworded in the meantime", async () => {
+        const { fake, idOf } = await synced();
+        const at = fake.lines.findIndex(({ text }) => text === "Arms sales");
+        fake.lines[at].highlighted = true;
+        const [card] = fake.lines.splice(at, 1);
+        fake.stir();
+        const row = rowOf("DA", "Arms sales");
+        write("DA", row, "Arms sales now\nSmith 24", marksAt("DA", row));
+        await settle();
+        expect(fake.at(idOf("Arms sales now")).highlighted).toBeUndefined();
+        fake.edit((lines) => [...lines, { ...card, key: undefined, id: crypto.randomUUID() }]);
+        await settle();
+        const cards = fake.lines.filter(({ text }) => text.startsWith("Arms sales"));
+        expect(cards).toMatchObject([
+            { text: "Arms sales now", body: "evidence", highlighted: true },
+        ]);
+        expect(column("DA").filter((text) => text.startsWith("Arms"))).toEqual([
+            "Arms sales now\nSmith 24",
+        ]);
+    });
+
+    it("is taken back by an undo of both, with every line where it was", async () => {
+        const { fake } = await synced();
+        const before = fake.lines.map(({ id, text }) => [id, text]);
+        const row = rowOf("DA", "Arms sales");
+        await paste(fake, 0, 1, 3);
+        fake.undo();
+        await settle();
+        fake.undo();
+        await settle();
+        fake.edit((lines) => [...lines, line(crypto.randomUUID(), "Under the hat again")]);
+        await settle();
+        expect(fake.lines.slice(0, -1).map(({ id, text }) => [id, text])).toEqual(before);
+        expect(rowOf("DA", "Arms sales")).toBe(row);
+        expect(column("DA")).toContain("Under the hat again");
+    });
+
+    it("is not taken from under a line that says the same, a minute later", async () => {
+        const { fake, idOf } = await synced();
+        const id = idOf("Signal, not intent");
+        fake.edit((lines) => lines.filter((one) => one.id !== id));
+        write("DA", 0, "Signal, not intent at all", marksAt("DA", 0));
+        await settle();
+        write("DA", 0, "Signal, not intent", marksAt("DA", 0));
+        await settle(61_000);
+        fake.edit((lines) => [...lines, line(crypto.randomUUID(), "Signal, not intent")]);
+        await settle();
+        expect(fake.texts().filter((text) => text.includes("Signal, not intent"))).toHaveLength(2);
+        expect(column("DA").filter((text) => text.includes("Signal, not intent"))).toHaveLength(2);
+    });
+
+    it("takes nothing out when the paste is undone in the meantime", async () => {
+        const { fake, idOf } = await synced();
+        const id = idOf("Signal, not intent");
+        const [cut] = fake.lines.filter((one) => one.id === id);
+        fake.edit((lines) => lines.filter((one) => one.id !== id));
+        write("DA", 0, "Signal, not intent at all", marksAt("DA", 0));
+        await settle();
+        const apply = fake.apply.bind(fake);
+        fake.apply = async (...args) => {
+            fake.apply = apply;
+            fake.undo();
+            return apply(...args);
+        };
+        fake.edit((lines) => [...lines, { ...cut, key: undefined, id: crypto.randomUUID() }]);
+        await settle();
+        expect(fake.texts()).toContain("analytic: Signal, not intent at all");
+        expect(column("DA")).toContain("Signal, not intent at all");
+    });
+
+    it("is as highlighted as it was, so deleting its cell leaves it there", async () => {
+        const { fake, idOf } = await synced();
+        const at = fake.lines.findIndex(({ text }) => text === "Arms sales");
+        fake.edit((lines) => void (lines[at].highlighted = true));
+        await settle();
+        await paste(fake, at, 1, at);
+        write("DA", rowOf("DA", "Arms sales"), null);
+        await settle();
+        expect(fake.at(idOf("Arms sales")).highlighted).toBe(true);
+    });
+
+    it("leaves a copied heading in the doc and off the flow", async () => {
+        const { fake } = await synced();
+        const copy = { ...fake.lines[2], key: undefined, id: crypto.randomUUID() };
+        fake.edit((lines) => [...lines, copy]);
+        await settle();
+        expect(fake.at(copy.id).text).toBe("2AC 1 [xxx] No link");
+        expect(column("DA")).toHaveLength(3);
+    });
+});
+
 describe("most of a speech going from the doc at once", () => {
     it("takes nothing off the flow until the debater says so", async () => {
         const { fake, sync } = await synced();
@@ -624,6 +798,29 @@ describe("which pages go in", () => {
         ]);
     });
 
+    it("one that was emptied in the doc has its hat again with its next line", async () => {
+        const { fake } = await synced();
+        fake.edit(() => []);
+        await settle();
+        running.at(-1)!.answer({ ask: "gone", remove: true });
+        await settle();
+        expect(fake.texts()).toEqual([]);
+        write("DA", 0, "Back again");
+        await settle();
+        expect(fake.texts()).toContain("hat: DA");
+        expect(fake.texts()).toContain("analytic: Back again");
+    });
+
+    it("one whose hat was deleted over its lines does not get it back", async () => {
+        const { fake } = await synced();
+        fake.edit((lines) => lines.slice(1));
+        await settle();
+        write("DA", 0, "Signal, not intent, reworded");
+        await settle();
+        expect(fake.texts()).not.toContain("hat: DA");
+        expect(fake.texts()).toContain("analytic: Signal, not intent, reworded");
+    });
+
     it("one taken out by hand stays out until it is put back", async () => {
         const { fake, sync } = await synced(PAGE, off("| Will pass | It passes", "Politics"));
         sync.setPage("Politics", false);
@@ -674,6 +871,49 @@ describe("calls that are refused or not answered", () => {
         await settle();
         expect(fake.lines.at(-1)).toMatchObject({ text: "Arms sales, reworded", body: "evidence" });
         expect(column("DA")).toEqual(["Arms sales, reworded\nSmith 24"]);
+    });
+
+    it("a card is got from its file at the next start, once file search is on", async () => {
+        loadPages(PAGE);
+        const fake = new FakeCardMirror();
+        const { sync } = start(fake);
+        await settle();
+        expect(fake.lines.at(-1)!.body).toBeUndefined();
+        sync.stop();
+        fake.files.set("r1", FILE);
+        start(fake);
+        await settle();
+        expect(fake.lines.filter(({ text }) => text === "Arms sales")).toMatchObject([
+            { body: "evidence" },
+        ]);
+    });
+
+    it("words CardMirror is changing itself are waited for, however long it takes", async () => {
+        const { fake } = await synced();
+        const apply = fake.apply.bind(fake);
+        const refuse = vi.fn(async () => ({ ok: false, refused: "locked" }) as const);
+        fake.apply = refuse;
+        write("DA", 0, "Signal, not intent, reworded");
+        await settle(60_000);
+        expect(refuse.mock.calls.length).toBeGreaterThan(12);
+        expect(status()).toMatchObject({ state: "paused", why: "locked" });
+        fake.apply = apply;
+        await settle();
+        expect(status().state).toBe("synced");
+        expect(fake.texts()).toContain("analytic: Signal, not intent, reworded");
+    });
+
+    it("formatting that a card from a file does not have is sent once it is in", async () => {
+        const text = "Arms sales\nSmith 24";
+        const runs = { of: hashText(text), at: [[0, 4, "u"] as [number, number, "u"]] };
+        loadPages(off("| No link | Arms sales / Smith 24 {card} {ref=r1}"));
+        write("DA", 0, text, { ...marksAt("DA", 0), runs });
+        const fake = new FakeCardMirror();
+        fake.files.set("r1", FILE);
+        start(fake);
+        await settle();
+        const texts = fake.applied.flatMap(({ changes }) => changes).filter((c) => c.do === "text");
+        expect(texts).toMatchObject([{ text: "Arms sales", runs: [[0, 4, "u"]] }]);
     });
 });
 
@@ -739,6 +979,60 @@ describe("quitting in the middle of a change", () => {
         expect(question()).toBeNull();
         expect(column("DA")).toContain("And no solvency");
         expect(fake.texts()).toContain("analytic: And no solvency");
+    });
+
+    it("loses nothing when CardMirror opens again in the middle of a call", async () => {
+        const { fake } = await synced();
+        const saved = structuredClone(fake.lines);
+        write("DA", 3, "Put in, and not saved");
+        await settle();
+        const apply = fake.apply.bind(fake);
+        let calls = 0;
+        // The first try is never answered, and the next is to the CardMirror after.
+        fake.apply = async (...args) => {
+            if (calls++ > 0) return apply(...args);
+            setTimeout(() => fake.quit(), 100);
+            setTimeout(() => fake.restart(saved), 200);
+            await new Promise((resolve) => setTimeout(resolve, 2_000));
+            return { ok: false, refused: null, problem: "no-answer" };
+        };
+        write("DA", 0, "Signal, not intent, reworded");
+        await settle(30_000);
+        expect(calls).toBeGreaterThan(1);
+        expect(column("DA")).toContain("Put in, and not saved");
+        expect(fake.texts()).toContain("analytic: Put in, and not saved");
+        expect(fake.texts()).toContain("analytic: Signal, not intent, reworded");
+    });
+
+    it("gives a cell typed after a crash a line of its own", async () => {
+        const { sync, fake } = await synced();
+        const saved = structuredClone(round());
+        write("DA", 3, "Put in and lost here");
+        await settle(1_500);
+        crash(sync);
+        useFlowStore.getState().loadRound(saved);
+        write("DA", 3, "Typed there since");
+        start(fake);
+        await settle();
+        running.at(-1)!.answer({ ask: "lines", add: true });
+        await settle();
+        for (const text of ["Put in and lost here", "Typed there since"]) {
+            expect(column("DA")).toContain(text);
+            expect(fake.texts()).toContain(`analytic: ${text}`);
+        }
+    });
+
+    it("gives a cell another name than one CardMirror made that it would not take back", async () => {
+        loadPages(PAGE);
+        write("DA", 0, "Signal, not intent", { id: "crdt-heal-7" });
+        write("DA", 1, "Link---Signaling", { ...marksAt("DA", 1), replyTo: "crdt-heal-7" });
+        const { fake } = start();
+        await settle();
+        expect(status().state).toBe("synced");
+        const { id } = marksAt("DA", 0);
+        expect(id).not.toBe("crdt-heal-7");
+        expect(marksAt("DA", 1).replyTo).toBe(id);
+        expect(fake.at(id!).text).toBe("Signal, not intent");
     });
 });
 

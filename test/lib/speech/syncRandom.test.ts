@@ -44,6 +44,7 @@ function begin(seed: number) {
     loadPages(page("A"), page("B"));
     const fake = new FakeCardMirror();
     const chaos = new Chaos(dice, fake);
+    chaos.files = dice.chance(0.5);
     fake.trouble = () =>
         dice.chance(0.3) ? dice.pick<Trouble>(["refuse", "timeout", "silent", "busy"]) : null;
     return { dice, fake, chaos, sync: startSync(fake).sync };

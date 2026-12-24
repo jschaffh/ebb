@@ -84,6 +84,14 @@ export function readDoc(
     );
     const both = new Set([...agreed, ...flow].map(({ id }) => id));
     const opens = new Map<string, string>();
+    // One that is back opens its answer again where nothing else is known to.
+    const headed = new Set(
+        [...known.values()].flatMap(({ role, parent }) => (role === "head" ? [parent] : [])),
+    );
+    for (const { id, role, kind, parent, page } of retired) {
+        if (role || kind !== "block" || parent === page || headed.has(parent)) continue;
+        opens.set(id, parent);
+    }
     openers(flow, opens);
     openers(agreed, opens);
     /** The answers and pages the doc has a line of ebb's own for. */

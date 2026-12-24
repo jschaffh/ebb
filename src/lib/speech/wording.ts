@@ -64,7 +64,7 @@ export function reworded(
 
 /** Whether one text is likely the other with words added, or some of them changed. */
 export function reworks(a: string, b: string): boolean {
-    const words = (text: string) => new Set(text.toLowerCase().split(/\s+/));
+    const words = (text: string) => new Set(text.toLowerCase().split(/[\s,.;:!?]+/));
     const [one, other] = [words(a), words(b)];
     const shared = [...one].filter((word) => other.has(word)).length;
     const fewest = Math.min(one.size, other.size);

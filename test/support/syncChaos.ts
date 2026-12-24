@@ -183,6 +183,11 @@ export class Chaos implements Doings {
             const theirs = flowCells(this.partner).find(({ text }) => text.includes(token));
             const same = theirs && theirs.sheetId === sheetId && theirs.row === cell.row;
             if (!same || theirs.text !== cell.text) this.twice.add(token);
+            // And so is one that the doc has in other words, which are yet to come.
+            const line = this.fake.lines.find(({ text }) => text.includes(token));
+            if (line && oneLine(line.text) !== oneLine(cell.text.split("\n")[0])) {
+                this.twice.add(token);
+            }
         }
         if (what < 3 || !cell) {
             const text = `${this.phrase()} ${this.word()}`;
@@ -238,7 +243,8 @@ export class Chaos implements Doings {
         for (const { text, highlighted, body } of this.fake.lines) {
             for (const token of tokensIn(text)) {
                 this.lit.set(token, Boolean(highlighted));
-                if (body && !before.has(token)) this.written.add(token);
+                const isFiled = this.fake.files.has(`ref-${token}`);
+                if (body && !isFiled && !before.has(token)) this.written.add(token);
             }
         }
     }
@@ -288,11 +294,11 @@ export class Chaos implements Doings {
         for (const token of (this.clip ?? []).flatMap(({ text }) => tokensIn(text))) {
             if (!there.has(token)) this.deleted.add(token);
         }
-        // Cut with its evidence, which went with the clipboard, and put back without.
-        const bare = this.fake.lines.filter(({ body }) => !body);
-        const back = new Set(bare.flatMap(({ text }) => tokensIn(text)));
-        for (const token of (this.clip ?? []).flatMap(({ text }) => tokensIn(text))) {
-            if (back.has(token)) this.cards.delete(token);
+        // Evidence that was not saved, or was only on the clipboard, is gone for good.
+        const whole = this.fake.lines.filter(({ body }) => body);
+        const kept = new Set(whole.flatMap(({ text }) => tokensIn(text)));
+        for (const token of this.cards) {
+            if (!kept.has(token) && !this.fake.files.has(`ref-${token}`)) this.cards.delete(token);
         }
         this.clip = null;
         this.written.clear();
@@ -328,7 +334,11 @@ export class Chaos implements Doings {
             }
             // Undoing the cut leaves nothing to paste.
             const isBack = (token: string) => after.has(token) && !before.has(token);
-            if (this.clip?.some(({ text }) => tokensIn(text).some(isBack))) this.clip = null;
+            const cut = (this.clip ?? []).flatMap(({ text }) => tokensIn(text));
+            if (cut.some(isBack)) {
+                this.clip = null;
+                for (const token of cut) if (!after.has(token)) this.deleted.add(token);
+            }
             this.log.push("doc: undo");
             return;
         }
@@ -338,6 +348,11 @@ export class Chaos implements Doings {
             this.clip = fake.lines.slice(at, at + count).map((line) => ({ ...line }));
             this.log.push(`doc: cut "${this.clip.map(({ text }) => text).join('", "')}"`);
             fake.edit((lines) => lines.toSpliced(at, count));
+            // The one ebb put back, with the first already pasted beside it.
+            const left = new Set(fake.lines.flatMap(({ text }) => tokensIn(text)));
+            for (const token of this.clip.flatMap(({ text }) => tokensIn(text))) {
+                if (left.has(token)) this.twice.add(token);
+            }
             return;
         }
         const line = fake.lines[at];
@@ -357,6 +372,10 @@ export class Chaos implements Doings {
         } else if (what < 6) {
             const text = own ? this.reword(line.text) : line.text.replace("[xxx]", "[start]");
             this.log.push(`doc: "${line.text}" -> "${text}"`);
+            // One of two, or one that ebb put back while what was cut is still to paste.
+            const others = [...fake.lines.filter((one) => one !== line), ...(this.clip ?? [])];
+            const words = new Set(others.flatMap((one) => tokensIn(one.text)));
+            for (const token of tokensIn(line.text)) if (words.has(token)) this.twice.add(token);
             // Where the other computer has moved it on the flow, or has another copy.
             if (this.partner) {
                 const { fake: other } = this.partner;

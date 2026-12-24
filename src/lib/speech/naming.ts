@@ -10,7 +10,7 @@
  */
 
 import type { CollabOp } from "@/lib/collab/ops";
-import { sortedSheets, type FlowRound } from "@/lib/model/flow";
+import { sortedSheets, type CellMeta, type FlowRound } from "@/lib/model/flow";
 
 import { kindOf, labelled, oneLine, textInDoc } from "./cellLine";
 import { headingKey, madeFor, newCellId, numberIn, uuidFrom } from "./lineIds";
@@ -304,7 +304,9 @@ export function nameCells(naming: Naming): CollabOp[] {
         ...[...onFlow, ...known, ...past, ...inDoc.keys()],
         ...Object.keys(vanished),
     ]);
-    return unnamed.flatMap((cell): CollabOp[] => {
+    /** The names that cells had and are getting another for. */
+    const renamed = new Map<string, string>();
+    const named = unnamed.flatMap((cell) => {
         const claimed = claim(cell);
         const current = cell.marks.id;
         const usable = current && (inDoc.has(current) || UUID.test(current));
@@ -334,24 +336,41 @@ export function nameCells(naming: Naming): CollabOp[] {
         }
         taken.add(id);
         seen.add(id);
+        if (current && !usable) renamed.set(current, id);
         const { sheetId, col, row, marks } = cell;
-        return [
-            { kind: "cellMeta", sheetId, col, row, meta: { ...marks, id } },
-            ...(current && !usable ? pointTo(round, current, id) : []),
-        ];
+        return [{ sheetId, col, row, meta: { ...marks, id } }];
     });
+    const done = new Set(named.map(({ sheetId, row, col }) => `${sheetId} ${row},${col}`));
+    return [
+        ...named.map(({ meta, ...at }): CollabOp => ({
+            kind: "cellMeta",
+            ...at,
+            meta: relinked(meta, renamed) ?? meta,
+        })),
+        ...relinkOps(round, renamed, (sheetId, at) => !done.has(`${sheetId} ${at}`)),
+    ];
 }
 
-/** The ops that have every cell linked to one that is getting another name keep its link. */
-function pointTo(round: FlowRound, from: string, to: string): CollabOp[] {
+/** A cell's marks with its links to cells that go by another name now, or null for none. */
+function relinked(marks: CellMeta, renamed: ReadonlyMap<string, string>): CellMeta | null {
+    const links = (["replyTo", "extendOf"] as const).flatMap((key) => {
+        const to = marks[key] && renamed.get(marks[key]);
+        return to ? [[key, to]] : [];
+    });
+    return links.length > 0 ? { ...marks, ...Object.fromEntries(links) } : null;
+}
+
+function relinkOps(
+    round: FlowRound,
+    renamed: ReadonlyMap<string, string>,
+    isWanted: (sheetId: string, at: string) => boolean = () => true,
+): CollabOp[] {
+    if (renamed.size === 0) return [];
     return round.sheets.flatMap(({ id: sheetId, meta }) =>
         Object.entries(meta).flatMap(([at, marks]): CollabOp[] => {
-            if (marks.replyTo !== from && marks.extendOf !== from) return [];
+            const next = isWanted(sheetId, at) && relinked(marks, renamed);
+            if (!next) return [];
             const [row, col] = at.split(",").map(Number);
-            const next = { ...marks };
-            for (const key of ["replyTo", "extendOf"] as const) {
-                if (next[key] === from) next[key] = to;
-            }
             return [{ kind: "cellMeta", sheetId, col, row, meta: next }];
         }),
     );
@@ -366,7 +385,7 @@ export function renameCell(round: FlowRound, from: string, to: string): CollabOp
             return [{ kind: "cellMeta", sheetId, col, row, meta: { ...marks, id: to } }];
         }),
     );
-    return cells.length > 0 ? [...cells, ...pointTo(round, from, to)] : [];
+    return cells.length > 0 ? [...cells, ...relinkOps(round, new Map([[from, to]]))] : [];
 }
 
 /**

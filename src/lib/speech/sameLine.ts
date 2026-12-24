@@ -82,8 +82,28 @@ export function headingCopies(
             role ? [text, made, ...parts(made)].map((words) => saying(kind, words)) : [],
         ),
     );
-    return unknown.filter(({ kind, text, cite }) =>
-        [text, ...parts(oneLine(text))].some((words) => headings.has(saying(kind, words, cite))),
+    /** As when a heading had a word of it changed and was copied right after. */
+    const isNearly = (one: string, other: string) => {
+        const [a, b] = [one.split(" "), other.split(" ")];
+        return a.length === b.length && a.filter((word, i) => word !== b[i]).length <= 1;
+    };
+    const isReworded = ({ kind, text, cite }: DocLine) => {
+        const said = oneLine(text);
+        const opening = numberIn(said)?.[0];
+        return (
+            opening !== undefined &&
+            !cite &&
+            known.some(
+                ({ role, kind: its, made }) =>
+                    role && its === kind && made?.startsWith(`${opening} `) && isNearly(said, made),
+            )
+        );
+    };
+    return unknown.filter(
+        (line) =>
+            [line.text, ...parts(oneLine(line.text))].some((words) =>
+                headings.has(saying(line.kind, words, line.cite)),
+            ) || isReworded(line),
     );
 }
 

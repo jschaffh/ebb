@@ -418,14 +418,30 @@ edge case; otherwise leave the code bare.
   something was sent is thrown away. Change any of it with
   `test/lib/speech/syncRandom.test.ts` and `test/components/flow/HotGridSync.test.tsx`
   run over a few thousand seeds (`FROM` and `SEEDS`), not the handful they run by
-  default.
+  default. What they forgive, in `test/support/syncChaos.ts`, is only what the flow or
+  CardMirror does without any sync.
 - **ebb's own lines in the doc are known by their ids.** Hats, headings and number
   lines have ids hashed from the page or the answer (`lineIds.ts`), in a UUID version
   CardMirror never makes, so ebb knows one for its own even after a crash. None of
   them is ever a cell.
+- **A line's id in the doc is CardMirror's to change.** A paste gives every line a new
+  one, though it was only cut, and so does a merge of two docs that both had a line put
+  in. `sameLine.ts` knows such a line by what it says, in the ten minutes after it went
+  or the half hour after another computer synced, and `recognise` in `syncSpeech.ts` has
+  it keep its cell. What went is written down at once and not with the rest, since a
+  crash can come between the cut and the paste. A line it cannot be sure of is a line of
+  its own: it is there twice for the debater to see, and never gone.
 - **What comes from the speech doc arrives as a partner's change.** `writeFromDoc`
   records ops and goes through `applyRemote`, so it is on no undo stack, a partner
   hears of it, and an open editor is left alone. Never write it on the grid directly.
+- **On a flow others write on, the doc's lines go in new cells.** A partner can be
+  typing in any cell there is, a blank one too, so `flowEdits.ts` makes a cell for a
+  line and moves the one under it whole. Its ops count rows, so they are `exact`: two
+  cells that partners made at once can share a rank, and an insert between them would
+  otherwise land one row lower and the next write go over a line.
+- **A card whose text is only in the doc is never deleted from the flow's side.** Only a
+  card from a file, or one that is still just the tag ebb put in, goes with its cell.
+  The rest stay in the doc, and ebb offers to delete them there too.
 - **One computer syncs a doc that partners share.** Two would each add what they see
   on one side to the other, so the computer hosting the flow picks one
   (`src/lib/speech/sharing.ts`) over a `sync` message on the peer link that carries

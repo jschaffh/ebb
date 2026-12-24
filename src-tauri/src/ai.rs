@@ -573,9 +573,10 @@ fn read_object(text: &str) -> Option<Json> {
 ///
 /// A provider that enforces a schema sends exactly this. The rest are held to it
 /// here: a key left out reads as null, an empty list or an object with nothing in
-/// it, whichever the schema allows, a key it does not name is dropped, and a value
-/// of the wrong kind is a wrong answer. Covers the keywords the app's own schemas
-/// use.
+/// it, whichever the schema allows, and a value of the wrong kind is a wrong
+/// answer. A key it does not name is dropped, and so is an item about something it
+/// does not list, since what was asked for is no worse for what came with it.
+/// Covers the keywords the app's own schemas use.
 fn fit(schema: &Json, value: Option<Json>) -> Option<Json> {
     let allows = |kind: &str| match &schema["type"] {
         Json::String(one) => one == kind,
@@ -591,6 +592,7 @@ fn fit(schema: &Json, value: Option<Json>) -> Option<Json> {
             .map(Json::Object),
         Json::Array(items) if allows("array") => items
             .into_iter()
+            .filter(|item| is_asked_for(&schema["items"], item))
             .map(|item| fit(&schema["items"], Some(item)))
             .collect::<Option<Vec<_>>>()
             .map(Json::Array),
@@ -608,6 +610,15 @@ fn fit(schema: &Json, value: Option<Json>) -> Option<Json> {
         Json::Number(n) if allows("string") => Some(Json::String(n.to_string())),
         _ => None,
     }
+}
+
+/// Whether an item names only what the schema lists, as a report's speeches do.
+fn is_asked_for(schema: &Json, item: &Json) -> bool {
+    let mut parts = schema["properties"].as_object().into_iter().flatten();
+    parts.all(|(key, part)| match (part["enum"].as_array(), &item[key]) {
+        (Some(names), said @ Json::String(_)) => names.contains(said),
+        _ => true,
+    })
 }
 
 // --- What went wrong -----------------------------------------------------------
@@ -1524,6 +1535,47 @@ mod tests {
             None,
             "a speech with no name is no speech"
         );
+    }
+
+    /// A report asks about four speeches at most, and a model that is not held to
+    /// the schema may answer for one more.
+    #[test]
+    fn a_speech_nobody_asked_about_is_dropped() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "speeches": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "speech": { "type": "string", "enum": ["1AC", "1NC", "2NR"] },
+                            "arguments": { "type": "array", "items": { "type": "string" } },
+                        },
+                    },
+                },
+            },
+        });
+        let entry = |speech: &str, said: Json| json!({ "speech": speech, "arguments": said });
+        let read = |speeches: Vec<Json>| fit(&schema, Some(json!({ "speeches": speeches })));
+        let asked = vec![
+            entry("1AC", json!(["Taiwan"])),
+            entry("1NC", json!(["Politics DA", "Case"])),
+            entry("2NR", json!(["Case"])),
+        ];
+        let whole = Some(json!({ "speeches": asked }));
+        for extra in [entry("2AR", json!([])), entry("2AC", json!(["perm"]))] {
+            let mut more = asked.clone();
+            more.insert(1, extra.clone());
+            assert_eq!(read(more), whole, "{extra}");
+        }
+        for wrong in [
+            entry("1AC", json!("Taiwan")),
+            json!({ "arguments": ["Taiwan"] }),
+            json!("Taiwan"),
+        ] {
+            assert_eq!(read(vec![wrong.clone()]), None, "{wrong}");
+        }
     }
 
     /// The words the frontend's messages are keyed by.

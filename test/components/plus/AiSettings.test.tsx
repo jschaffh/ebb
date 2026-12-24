@@ -1,11 +1,11 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 
 import AiSettings from "@/components/plus/AiSettings";
 import { useFlowStore } from "@/lib/store/useFlowStore";
 
-import { offDesktop, onDesktop } from "./aiDesktop";
+import { heldAnswer, offDesktop, onDesktop } from "./aiDesktop";
 
 const KEY = "sk-ant-secret-0123456789";
 const plus = () => useFlowStore.getState().plus;
@@ -133,6 +133,57 @@ describe("the AI page", () => {
         expect(plus().aiModels.anthropic).toBe("claude-opus-5-6");
         expect(model).toHaveValue("claude-opus-5-6");
         expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("saves the model that was picked, and not the search that found it", async () => {
+        onDesktop();
+        const saves: string[] = [];
+        const stop = useFlowStore.subscribe((s) => saves.push(s.plus.aiModels.anthropic));
+        render(<AiSettings />);
+        const model = screen.getByTestId("ai-model");
+        for (const picked of ["claude-opus-5-6", "claude-haiku-5-5"]) {
+            await userEvent.clear(model);
+            await userEvent.type(model, picked.split("-")[1]);
+            await screen.findByRole("option");
+            await userEvent.keyboard("{ArrowDown}{Enter}");
+            expect(model).toHaveValue(picked);
+            expect(plus().aiModels.anthropic).toBe(picked);
+        }
+        stop();
+        expect(saves).not.toContain("opus");
+        expect(saves).not.toContain("haiku");
+    });
+
+    it("tests the model just typed, on the first click", async () => {
+        const port = onDesktop({ ready: true });
+        render(<AiSettings />);
+        const model = screen.getByTestId("ai-model");
+        await userEvent.clear(model);
+        await userEvent.type(model, "claude-opus-5-5");
+        await userEvent.click(screen.getByTestId("ai-test"));
+        expect(await screen.findByTestId("ai-test-ok")).toHaveTextContent(
+            "It works. claude-opus-5-5 answered.",
+        );
+        const asked = port.calls.filter((c) => c.op === "ask").map((c) => c.model);
+        expect(asked).toEqual(["claude-opus-5-5"]);
+    });
+
+    it("shows a result only beside the model it is about", async () => {
+        const release = heldAnswer(onDesktop(), { ready: true });
+        render(<AiSettings />);
+        const choose = (id: string) =>
+            act(() =>
+                useFlowStore
+                    .getState()
+                    .setPlus({ aiModels: { ...plus().aiModels, anthropic: id } }),
+            );
+        await userEvent.click(screen.getByTestId("ai-test"));
+        choose("claude-haiku-5-5");
+        release();
+        await waitFor(() => expect(screen.getByTestId("ai-test")).toBeEnabled());
+        expect(screen.queryByTestId("ai-test-ok")).toBeNull();
+        choose("claude-opus-5-6");
+        expect(screen.getByTestId("ai-test-ok")).toHaveTextContent("claude-opus-5-6 answered");
     });
 
     it("tests the connection, and forgets the result when the key changes", async () => {

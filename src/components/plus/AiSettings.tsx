@@ -91,8 +91,10 @@ export default function AiSettings() {
                         onChange={() => setKeyEdits((n) => n + 1)}
                     />
                     <ModelRow key={`model-${aiProvider}`} provider={aiProvider} />
+                    {/* Not keyed by the model: leaving the model box saves it, and a
+                        button that is replaced under the pointer never hears the click. */}
                     <TestRow
-                        key={`test-${aiProvider}-${aiModels[aiProvider]}-${keyEdits}`}
+                        key={`test-${aiProvider}-${keyEdits}`}
                         provider={aiProvider}
                         model={aiModels[aiProvider]}
                     />
@@ -182,7 +184,7 @@ function KeyRow({ provider, onChange }: { provider: AiProvider; onChange: () => 
     return (
         <SettingRow
             title="API key"
-            description={`${keySteps} The account needs credit. The key is kept in a file only you can read, apart from your settings, until you remove it.`}
+            description={`${keySteps} The account needs credit. The key is kept in a file of its own under your account on this computer, apart from your settings, until you remove it.`}
             control={
                 saved && !replacing ? (
                     <>
@@ -284,10 +286,9 @@ function matches({ id, name }: Listed, typed: string): boolean {
 
 /** Any model by id, with suggestions: a few to start with, or all of the provider's. */
 function ModelRow({ provider }: { provider: AiProvider }) {
-    const aiModels = useFlowStore((s) => s.plus.aiModels);
+    const chosen = useFlowStore((s) => s.plus.aiModels[provider]);
     const setPlus = useFlowStore((s) => s.setPlus);
     const { name, suggested } = PROVIDERS[provider];
-    const chosen = aiModels[provider];
     const [draft, setDraft] = useState(chosen);
     const [all, setAll] = useState<AiModel[] | null>(null);
     const [loading, setLoading] = useState(false);
@@ -297,17 +298,21 @@ function ModelRow({ provider }: { provider: AiProvider }) {
     const models: Listed[] = [...suggested, ...others];
     const standard = suggested.find(({ id }) => id === DEFAULT_AI_MODELS[provider]);
 
-    /** An emptied field goes back to the default. */
+    /**
+     * An emptied field goes back to the default. Reads the store, since a second
+     * commit can come before this renders again.
+     */
     function commit(typed: string) {
         const id = typed.trim();
-        const next = resolveAiModels({ ...aiModels, [provider]: id });
+        const saved = useFlowStore.getState().plus.aiModels;
+        const next = resolveAiModels({ ...saved, [provider]: id });
         if (id && next[provider] !== id) {
             setProblem(NOT_AN_ID);
             return;
         }
         setProblem(null);
         setDraft(next[provider]);
-        if (next[provider] !== chosen) setPlus({ aiModels: next });
+        if (next[provider] !== saved[provider]) setPlus({ aiModels: next });
     }
 
     async function load() {
@@ -343,7 +348,10 @@ function ModelRow({ provider }: { provider: AiProvider }) {
                         render={<Input />}
                         onBlur={() => commit(draft)}
                         onKeyDown={(e) => {
-                            if (e.key === "Enter") commit(e.currentTarget.value);
+                            // With an item picked out in the list, Enter is for that item and
+                            // what is typed was only the search for it.
+                            const picking = e.currentTarget.hasAttribute("aria-activedescendant");
+                            if (e.key === "Enter" && !picking) commit(e.currentTarget.value);
                         }}
                         placeholder="Model id"
                         spellCheck={false}
@@ -411,17 +419,19 @@ function ModelRow({ provider }: { provider: AiProvider }) {
 /** Proves the key, the model and the connection in one press. */
 function TestRow({ provider, model }: { provider: AiProvider; model: string }) {
     const [testing, setTesting] = useState(false);
-    const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+    const [last, setLast] = useState<{ model: string; ok: boolean; text: string } | null>(null);
+    // A result is about the model that was asked, and says nothing for the next one.
+    const result = last?.model === model ? last : null;
 
     async function test() {
         setTesting(true);
-        setResult(null);
+        setLast(null);
         const answer = await testAi();
         setTesting(false);
-        setResult(
+        setLast(
             answer.ok
-                ? { ok: true, text: `It works. ${model} answered.` }
-                : { ok: false, text: aiMessage(answer.code, provider, true) },
+                ? { model, ok: true, text: `It works. ${model} answered.` }
+                : { model, ok: false, text: aiMessage(answer.code, provider, true) },
         );
     }
 

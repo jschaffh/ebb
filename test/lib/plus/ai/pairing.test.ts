@@ -1038,6 +1038,38 @@ describe("teams that trade sides", () => {
         });
         expect(seated(flipped, emptyScouting(), "pf")).toBe(flipped);
     });
+
+    it("stay when a paste that names no sides has only an opponent", () => {
+        const own = { affSchool: round.affSchool, aff: round.aff };
+        const enter = (scouting: Scouting, aff: object, pasted: string) => {
+            const read = seated(
+                readPairing(answered({ sides_known: false, aff }))!,
+                scouting,
+                "pf",
+            );
+            const changes = pairingChanges(read, scouting, "pf", pasted, TODAY);
+            return { ...scouting, ...applyPairing(scouting, changes.filter(isTrusted)) };
+        };
+        // A shared initial does not make them the debater's own team.
+        for (const code of ["LK", "WK"]) {
+            const emory = { school: "Emory", code };
+            const neg = team(["", code[0]], ["", code[1]]);
+            expect(enter(named(own), emory, `Emory ${code}`)).toEqual(
+                named({ ...own, negSchool: "Emory", neg }),
+            );
+            const other = named({ negSchool: round.affSchool, neg: round.aff });
+            expect(enter(other, emory, `Emory ${code}`)).toEqual({
+                ...other,
+                affSchool: "Emory",
+                aff: neg,
+            });
+        }
+        // Their own team stays where it is, by another name for the school too.
+        for (const school of ["Stuyvesant", "Cal"]) {
+            const stays = enter(named(own), { school, code: "WN" }, `${school} WN`);
+            expect(stays, school).toEqual(named(own));
+        }
+    });
 });
 
 describe("sides", () => {

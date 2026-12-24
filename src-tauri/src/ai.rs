@@ -439,11 +439,13 @@ fn asked_wait(headers: &HeaderMap) -> Option<Duration> {
 
 // --- Models --------------------------------------------------------------------
 
-/// The letters an id is written in, on either service.
+/// The letters an id is written in, on either service. OpenRouter puts a `~` in
+/// front of one that stands for the latest of a family.
 fn is_model_id(id: &str) -> bool {
+    let name = id.strip_prefix('~').unwrap_or(id);
     (2..=128).contains(&id.len())
-        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
-        && id
+        && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"._:/-".contains(&b))
 }
@@ -1237,7 +1239,7 @@ mod tests {
             let long = "x".repeat(MAX_SENT_BYTES);
             let answer = line.ask("some/model", "s", &long, schema()).await;
             assert_eq!(answer, Err(Code::TooLarge));
-            for model in ["", "x", "two words", "../../etc", "a\nb"] {
+            for model in ["", "x", "~", "two words", "../../etc", "~/etc", "a\nb"] {
                 let answer = line.ask(model, "s", "t", schema()).await;
                 assert_eq!(answer, Err(Code::UnknownModel), "{model:?}");
             }
@@ -1274,6 +1276,7 @@ mod tests {
               "architecture": { "output_modalities": ["text"] } },
             { "id": "a/draws", "architecture": { "output_modalities": ["image"] } },
             { "id": "a/quiet" },
+            { "id": "~a/writes-latest", "name": "A: Writes, the latest" },
             { "id": "not an id", "name": "Broken" },
             { "name": "No id" },
         ] });
@@ -1284,6 +1287,7 @@ mod tests {
             json!([
                 { "id": "a/writes", "name": "A: Writes" },
                 { "id": "a/quiet", "name": "a/quiet" },
+                { "id": "~a/writes-latest", "name": "A: Writes, the latest" },
             ])
         );
         assert!(fake.requests()[0].starts_with("GET /api/v1/models"));

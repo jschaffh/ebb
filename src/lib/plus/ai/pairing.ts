@@ -394,30 +394,52 @@ function merged(old: Debater, next: Debater): Debater {
         : { first: next.first, last: isCut(old, next) ? old.last : next.last };
 }
 
+type Seats = (Slot | undefined)[];
+
+const turned = ([first, second]: Seats): Seats => [second, first];
+
+/** How well a paste's debaters fit the ones that Round Info has in the same seats. */
+const fitness = (old: Pair, next: Seats) => likeness(old[0], next[0]) + likeness(old[1], next[1]);
+
 /**
  * The paste's debaters in the order Round Info has them, with a gap for one it
  * does not mention. A pairing does not say who speaks first, so a debater who
  * already put the partners in order keeps it.
  */
-function inOrder(old: Pair, next: Slot[]): (Slot | undefined)[] {
-    const fit = (a: number, b: number) => likeness(old[0], next[a]) + likeness(old[1], next[b]);
-    return fit(1, 0) > fit(0, 1) ? [next[1], next[0]] : next;
+const inOrder = (old: Pair, next: Slot[]): Seats =>
+    fitness(old, turned(next)) > fitness(old, next) ? turned(next) : next;
+
+const isAlike = (a: Debater, b: Debater) => lettersOf(fullName(a)) === lettersOf(fullName(b));
+
+/** Whether the team comes to the same two people whichever of the paste's debaters is which. */
+function isSettled(old: Pair, next: Seats): boolean {
+    const [[a, b], [c, d]] = [next, turned(next)].map((seats) =>
+        old.map((typed, i) => (seats[i] ? merged(typed, seats[i]) : typed)),
+    );
+    return (isAlike(a, c) && isAlike(b, d)) || (isAlike(a, d) && isAlike(b, c));
 }
 
 /**
  * Whether a merged name put a first name to a last name that nothing says go
  * together: the paste may have had only initials, or only last names.
  */
-function isGuess(old: Pair, next: (Slot | undefined)[], seat: 0 | 1, size: 1 | 2): boolean {
+function isGuess(old: Pair, next: Seats, seat: 0 | 1, size: 1 | 2): boolean {
     const [mine, theirs] = [next[seat], next[1 - seat]];
-    if (!mine || !isWhole(merged(old[seat], mine))) return false;
-    if (isWhole(old[seat]) && isSame(old[seat], mine)) return false;
-    if (isWhole(mine)) return mine.guess === true;
-    // Settled when the partner is known by a name of their own, and no question
+    if (!mine || size === 1) return false;
+    const name = merged(old[seat], mine);
+    if (!isWhole(name)) return false;
+    const known = isWhole(old[seat]) && isSame(old[seat], mine);
+    if (isWhole(mine) && (mine.guess || isAlike(name, mine))) return !known && mine.guess === true;
+    const partner = likeness(old[1 - seat], theirs);
+    // Two of one initial, as in "WW" over "Wu" and "Wells", fit both ways around.
+    // So do two of one last name, and then a nickname may be this one's.
+    if (fitness(old, next) === fitness(old, turned(next))) {
+        return partner === NICKNAME || !isSettled(old, next);
+    }
+    // Otherwise it is settled when the partner is known by a name of their own, or
     // when both have the same one.
-    const partnerKnown = likeness(old[1 - seat], theirs) > 1;
     const alike = Boolean(mine.last && theirs) && lettersOf(mine.last) === lettersOf(theirs!.last);
-    return size === 2 && !partnerKnown && !alike;
+    return !known && !isWhole(mine) && partner <= 1 && !alike;
 }
 
 // --- Teams ---------------------------------------------------------------------

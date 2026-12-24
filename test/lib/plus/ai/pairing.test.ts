@@ -341,6 +341,65 @@ describe("what Round Info already says", () => {
         expect(read(team(["Ana", ""]), lasts("Wang"), "ld")).toEqual({ "aff.first": "Ana Wang" });
     });
 
+    it("marks both partners when their last names start alike", () => {
+        const firsts = (...names: string[]) => names.map((first) => ({ first, last: null }));
+        const read = (names: Scouting["aff"], aff: object) =>
+            told(
+                changesFor(
+                    answered({ aff }),
+                    "Stuyvesant WW Eli Fay Mo Wu Wells",
+                    "pf",
+                    named({ aff: names }),
+                ),
+            );
+        const both = { code: "WW", debaters: firsts("Eli", "Fay") };
+        const lasts = team(["", "Wu"], ["", "Wells"]);
+        expect(read(lasts, both)).toEqual({
+            "aff.first": "Eli Wu (guess)",
+            "aff.second": "Fay Wells (guess)",
+        });
+        expect(read(lasts, { code: "WW", debaters: firsts("Eli") })).toEqual({
+            "aff.first": "Eli Wu (guess)",
+        });
+        // One last name is one too few to say whose it is.
+        expect(read(team(["", "Wu"]), both)).toEqual({
+            "aff.first": "Eli Wu (guess)",
+            "aff.second": "Fay W",
+        });
+        // And so are two last names over two initials.
+        const names = [{ last: "Wu" }, { last: "Wells" }];
+        expect(read(team(["Eli", "W"], ["Fay", "W"]), { debaters: names })).toEqual({
+            "aff.first": "Eli Wu (guess)",
+            "aff.second": "Fay Wells (guess)",
+        });
+
+        // A first name in place settles it, and so does a whole name in the paste.
+        expect(read(team(["Eli", "Wu"], ["", "Wells"]), both)).toEqual({
+            "aff.second": "Fay Wells",
+        });
+        expect(read(team(["", "Wells"], ["Eli", ""]), both)).toEqual({
+            "aff.first": "Fay Wells",
+            "aff.second": "Eli W",
+        });
+        const whole = [
+            { first: "Eli", last: "Wells" },
+            { first: "Fay", last: "Wu" },
+        ];
+        expect(read(lasts, { debaters: whole })).toEqual({
+            "aff.first": "Fay Wu",
+            "aff.second": "Eli Wells",
+        });
+        // Two of one last name are the same two either way, unless one may be a nickname.
+        expect(read(team(["", "Wu"], ["", "Wu"]), both)).toEqual({
+            "aff.first": "Eli Wu",
+            "aff.second": "Fay Wu",
+        });
+        expect(read(team(["", "Wu"], ["Mo", "Wu"]), both)).toEqual({
+            "aff.first": "Eli Wu (guess)",
+            "aff.second": "Fay Wu (name)",
+        });
+    });
+
     it("gives a debater with no last name the initial that is not their partner's", () => {
         for (const code of ["NW", "WN"]) {
             expect(over(team(["Ana", ""], ["Bo", "Ng"]), { code }), code).toEqual({

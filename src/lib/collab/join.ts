@@ -204,6 +204,14 @@ export async function joinRound(deps: JoinDeps): Promise<JoinResult | null> {
             if (!granted) return null;
         }
 
+        // The host's cells and this file's may go by different names, or the two
+        // may have been flowed apart under the same ones, and then they do not
+        // merge into one flow. The host's round is filed on its own instead, as
+        // it would be for a guest who never had it, and nothing here is touched.
+        // Asked before the host is written down as one of this round's partners.
+        const doubles =
+            existing && wouldDouble(await replicaOnDisk(existing.round, existing.path), doc);
+
         // The file about to be opened has no sidecar yet, so this is the only
         // record of who to re-dial once it is.
         rememberRoundPeers(doc.roundId, [host.endpointId]);
@@ -214,13 +222,6 @@ export async function joinRound(deps: JoinDeps): Promise<JoinResult | null> {
         // The debater asked for this round, so its session is owed whatever
         // Listen for invites says.
         markJoined(doc.roundId);
-
-        // The host's cells and this file's may go by different names, and then
-        // the two do not merge into one flow but into both, one under the
-        // other. The host's round is filed on its own instead, as it would be
-        // for a guest who never had it, and nothing here is touched.
-        const doubles =
-            existing && wouldDouble(await replicaOnDisk(existing.round, existing.path), doc);
 
         if (existing && !doubles) {
             noteJoinedIn(doc.roundId, existing.path);

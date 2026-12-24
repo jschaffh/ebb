@@ -123,3 +123,45 @@ describe("a cell moved while the partner is in the column", () => {
         }),
     );
 });
+
+describe("a flow that was sent over and flowed on before it was shared", () => {
+    it.each(["plus", "ebb"] as const)("is the host's round on both screens, hosted on %s", (one) =>
+        seated(async (seat) => {
+            const net = createNet();
+            const a = await seat(one, HOST, net);
+            const b = await seat("plus", GUEST, net);
+            for (const app of [a, b]) app.sharing(false);
+            const path = await a.create();
+            for (const [row, line] of LINES.entries()) await a.type(row, 0, line);
+            await a.type(0, 1, "answer to one");
+            await a.close();
+            b.files.set(path, a.files.get(path)!);
+            await b.open(path);
+            await b.type(4, 0, "only in B's copy");
+            await b.close();
+
+            await a.open(path);
+            await a.type(1, 1, "answer to two");
+            await a.run("cell.insert", 1, 0);
+            await a.type(1, 0, "between");
+            await a.close();
+            for (const app of [a, b]) app.sharing(true);
+            await a.open(path);
+            const joined = await b.join(await a.share());
+            await connected(a, b);
+            await settle(net);
+
+            const flowed = ["one", "between", "two", "three", "four"];
+            for (const app of [a, b]) {
+                expect(lines(app)).toEqual(flowed);
+                expect(lines(app, 1)).toEqual(["answer to one", "answer to two"]);
+            }
+            await b.type(3, 0, "three, by B");
+            await settle(net);
+            expect(lines(a)).toEqual(["one", "between", "two", "three, by B", "four"]);
+            // What was only in the copy B had is still in it.
+            expect(joined).not.toBe(path);
+            expect(b.files.get(path)).toContain("only in B's copy");
+        }),
+    );
+});

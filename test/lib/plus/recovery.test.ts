@@ -282,7 +282,7 @@ describe("another file that holds the same round", () => {
         // The partner in the first one loses no line to this.
         const theirs = merge(shared, beyond(shared, doc)).doc;
         expect(column(theirs)).toEqual(expect.arrayContaining(column(shared)));
-        expect(wouldDouble(doc, shared)).toBe(false);
+        expect(wouldDouble({ doc, shared: true }, shared)).toBe(false);
     });
 
     it("has none of its partners", async () => {
@@ -348,22 +348,72 @@ describe("a round nobody has shared", () => {
 });
 
 describe("whether two copies would double", () => {
+    /** This machine's copy, of a round someone else has been in unless said not. */
+    const copy = (doc: CollabDoc, withSomeone = true) => ({ doc, shared: withSomeone });
+    const me = (): OpContext => ({ actor: ME, clock: createClock(ME, () => 7_000) });
+
     it("is said of one that was named afresh from the file", () => {
-        expect(wouldDouble(seedDoc(round), shared)).toBe(true);
-        expect(wouldDouble(shared, seedDoc(round))).toBe(true);
-        expect(wouldDouble(shared, shared)).toBe(false);
+        expect(wouldDouble(copy(seedDoc(round)), shared)).toBe(true);
+        expect(wouldDouble(copy(shared), seedDoc(round))).toBe(true);
+        expect(wouldDouble(copy(shared), shared)).toBe(false);
     });
 
     it("is not said of two people who typed the same words alone", () => {
-        const me: OpContext = { actor: ME, clock: createClock(ME, () => 7_000) };
-        const mine = write(shared, me, text(4, "perm"), text(5, "no link"), text(6, "mine"));
+        const mine = write(shared, me(), text(4, "perm"), text(5, "no link"), text(6, "mine"));
         const theirs = write(shared, alex, text(4, "no link"), text(5, "perm"), text(6, "theirs"));
-        expect(wouldDouble(mine, theirs)).toBe(false);
+        expect(wouldDouble(copy(mine), theirs)).toBe(false);
     });
 
     it("is said of two that share most of what each added", () => {
-        const me: OpContext = { actor: ME, clock: createClock(ME, () => 7_000) };
         const lines = ["one", "two", "three", "four"].map((line, i) => text(4 + i, line));
-        expect(wouldDouble(write(shared, me, ...lines), write(shared, alex, ...lines))).toBe(true);
+        const [mine, theirs] = [me(), alex].map((by) => write(shared, by, ...lines));
+        expect(wouldDouble(copy(mine), theirs)).toBe(true);
+    });
+
+    // Neither had sharing on, so all either has is the file, and both read the
+    // names of the cells off its rows.
+    it.each([
+        ["a row was opened in", [["perm"], ["NEW"], ["no link"], ["turn"], ["kick it"]]],
+        ["a line was reworded in", [["perm"], ["no link, 2AC"], ["turn"], ["kick it"]]],
+        ["a blank was filled in", [["perm", "an answer"], ["no link"], ["turn"], ["kick it"]]],
+    ])("is said of a file that %s after a copy was sent over", (_, data) => {
+        const sent = seedDoc(changed([["perm", null], ["no link"], ["turn"], ["kick it"]]));
+        const since = seedDoc(changed(data));
+        expect(wouldDouble(copy(sent, false), since)).toBe(true);
+        expect(wouldDouble(copy(since, false), sent)).toBe(true);
+        expect(wouldDouble(copy(since, false), since)).toBe(false);
+    });
+
+    describe("in a file two people typed in before they shared it", () => {
+        const file = () => seedDoc(changed([["perm"], ["no link"], [null]]));
+        const nobody = (at: number): OpContext => ({ actor: "", clock: createClock("", () => at) });
+
+        it("is said when both wrote on one row", () => {
+            const mine = write(file(), nobody(1_000), text(2, "mine"));
+            const theirs = write(file(), nobody(2_000), text(2, "theirs"));
+            expect(wouldDouble(copy(mine, false), theirs)).toBe(true);
+            // Emptied again is written on: the blank would win.
+            const undone = write(mine, nobody(3_000), text(2, ""));
+            expect(wouldDouble(copy(undone, false), theirs)).toBe(true);
+            // Read back out of the file since, it has no time to go by.
+            const read = seedDoc(changed([["perm"], ["no link"], ["mine"]]));
+            expect(wouldDouble(copy(read, false), theirs)).toBe(true);
+        });
+
+        it("is not said when each wrote on rows of their own", () => {
+            const mine = write(file(), nobody(1_000), text(2, "mine"));
+            const theirs = write(file(), nobody(2_000), text(4, "theirs"));
+            expect(wouldDouble(copy(mine, false), theirs)).toBe(false);
+            expect(wouldDouble(copy(file(), false), theirs)).toBe(false);
+        });
+
+        // ebb writes in nobody's name whenever it is alone, so in a round that has
+        // been shared this is only a later edit of the same line.
+        it("is not said of an edit in a round the two have shared", () => {
+            const before = write(file(), nobody(1_000), text(2, "together"));
+            const after = write(before, nobody(2_000), text(2, "edited alone, on ebb"));
+            expect(wouldDouble(copy(before), after)).toBe(false);
+            expect(wouldDouble(copy(after), before)).toBe(false);
+        });
     });
 });

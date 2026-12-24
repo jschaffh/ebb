@@ -25,6 +25,7 @@ import { vectorOf } from "@/lib/collab/delta";
 import { liveCells, projectDoc, seedDoc, seedSheet, sheetWidth } from "@/lib/collab/doc";
 import { hashText, sheetDigest } from "@/lib/collab/hash";
 import { getReplica, replicaRoundId } from "@/lib/collab/replica";
+import { knownRoundPeers } from "@/lib/collab/roundPeers";
 import { readSidecar, type Sidecar } from "@/lib/collab/sidecar";
 import { getSidecarFs } from "@/lib/collab/sidecarFs";
 import { compareStamps, createClock, ORIGIN_STAMP, type Stamp } from "@/lib/collab/stamp";
@@ -216,13 +217,24 @@ export function replicaFrom(
     }
 }
 
+/** A round as this machine has it. */
+export interface Copy {
+    doc: CollabDoc;
+    /** Somebody else has been in it. Until then its cells are only alike by chance. */
+    shared: boolean;
+}
+
 /** The replica a flow on this disk has, or would open with. */
-export async function replicaOnDisk(round: FlowRound, path: string): Promise<CollabDoc> {
+export async function replicaOnDisk(round: FlowRound, path: string): Promise<Copy> {
+    const known = knownRoundPeers(round.id).length > 0;
     if (useFlowStore.getState().docPath === path && replicaRoundId() === round.id) {
-        return getReplica()!;
+        return { doc: getReplica()!, shared: known };
     }
     const names = await namesFor(round, serializeFlow(round), path);
-    return (names && replicaFrom(names, round, "")) ?? seedDoc(round);
+    return {
+        doc: (names && replicaFrom(names, round, "")) ?? seedDoc(round),
+        shared: known || (names !== null && names.same && names.sidecar.peers.length > 0),
+    };
 }
 
 /** The lines of one column that only this copy has a cell for. */
@@ -236,22 +248,47 @@ function alone(sheet: CollabSheet, other: CollabSheet, col: number): CollabCell[
 /** This many of the same lines, and most of what is new, is not two people agreeing. */
 const TOO_MANY = 3;
 
+const isRead = (cell: CollabCell) => compareStamps(cell.textStamp, ORIGIN_STAMP) === 0;
+
 /**
- * Whether merging the two would put lines in twice, because one copy has lost
- * the names the other still uses.
+ * Whether one name is on two different lines. It is when each copy read its names
+ * off its own rows and one of the two had been flowed on: neither is then the
+ * later, so each side would keep what it has and never hear of the other's.
+ *
+ * In a copy nobody else has been in, the same goes for two people's typing. They
+ * wrote on one blank row of one file, and the later of them would stand on both
+ * flows with nothing said.
+ */
+function isTwoLines(mine: CollabCell, theirs: CollabCell, shared: boolean): boolean {
+    const [ours, rest] = [mine.text ?? "", theirs.text ?? ""];
+    if (ours.trim() === rest.trim() || mine.deleted !== null || theirs.deleted !== null) {
+        return false;
+    }
+    if (isRead(mine) && isRead(theirs)) return true;
+    const bothTyped = !isRead(mine) && !isRead(theirs);
+    return !shared && (bothTyped || (ours.trim() !== "" && rest.trim() !== ""));
+}
+
+/**
+ * Whether merging the two would leave neither side with the host's round: lines
+ * would be in twice, because one copy has lost the names the other still uses, or
+ * would be missing, because both use one name for different things.
  *
  * The same line under two names is not enough to say so. Two people flowing one
  * speech with no connection write "no link" each, and both are kept. A name
  * read off a row is: those are only ever made where the real one was missing.
  * So is most of what each side has to add being the same.
  */
-export function wouldDouble(mine: CollabDoc, theirs: CollabDoc): boolean {
-    const isRead = (cell: CollabCell) => compareStamps(cell.textStamp, ORIGIN_STAMP) === 0;
+export function wouldDouble({ doc: mine, shared }: Copy, theirs: CollabDoc): boolean {
     let twice = 0;
     let added = [0, 0];
     for (const [id, sheet] of Object.entries(mine.sheets)) {
         const other = Object.hasOwn(theirs.sheets, id) ? theirs.sheets[id] : null;
         if (!other || sheet.deleted !== null || other.deleted !== null) continue;
+        for (const [key, cell] of Object.entries(sheet.cells)) {
+            const same = Object.hasOwn(other.cells, key) ? other.cells[key] : null;
+            if (same && isTwoLines(cell, same, shared)) return true;
+        }
         const width = Math.max(sheetWidth(sheet), sheetWidth(other));
         for (let col = 0; col < width; col++) {
             const ours = alone(sheet, other, col);

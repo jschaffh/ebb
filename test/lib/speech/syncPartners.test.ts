@@ -346,6 +346,25 @@ describe("a line that is there twice", () => {
     });
 });
 
+describe("a cut undone just as the one syncing stops", () => {
+    it("leaves the line in the doc and on the flow", async () => {
+        await open();
+        b.start();
+        await pass();
+        a.start();
+        await pass();
+        expect(a.status()).toBe("standby");
+        a.fake.edit((lines) => lines.filter(({ text }) => text !== "Signal, not intent"));
+        while (column(a).length > 0) await pass(20);
+        a.fake.undo();
+        b.stop();
+        await pass(12_000);
+        expect(a.status()).toBe("synced");
+        expect(a.fake.texts()).toEqual(SPEECH);
+        expect(column(a)).toEqual(["Signal, not intent"]);
+    });
+});
+
 describe("a cell a partner is typing in", () => {
     it("keeps what they type when a line of the doc goes in right over it", async () => {
         await open();

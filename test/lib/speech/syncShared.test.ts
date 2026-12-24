@@ -52,6 +52,16 @@ async function work(seed: number): Promise<void> {
     b.chaos.partner = { ...a.desk, fake: a.fake };
     const trouble = () =>
         dice.chance(0.2) ? dice.pick<Trouble>(["refuse", "timeout", "silent", "busy"]) : null;
+    const apart = new Set<string>();
+    const noteApart = () => {
+        for (const line of a.fake.lines) {
+            const other = b.fake.lines.find(({ text }) =>
+                tokensIn(text).some((token) => tokensIn(line.text).includes(token)),
+            );
+            if (!other || other.key === line.key) continue;
+            for (const token of tokensIn(line.text)) apart.add(token);
+        }
+    };
     const log: string[] = [];
     for (const { fake, chaos, name } of both) {
         fake.trouble = trouble;
@@ -77,6 +87,7 @@ async function work(seed: number): Promise<void> {
         } else if (what < 9) one.chaos.onFlow();
         else one.chaos.inDoc();
         if (dice.chance(0.8)) await pass(dice.upTo(2_500));
+        noteApart();
         for (const { chaos, sync } of both) if (sync) chaos.answer(sync);
     }
     log.push("everything mends");
@@ -111,7 +122,7 @@ async function work(seed: number): Promise<void> {
         log,
         both.map((one) => one.chaos),
     );
-    for (const { fake, desk } of both) expectSame(chaos, fake, why, desk);
+    for (const { fake, desk } of both) expectSame({ ...chaos, apart }, fake, why, desk);
     for (const one of both) one.stop();
     await pass(30_000);
 }

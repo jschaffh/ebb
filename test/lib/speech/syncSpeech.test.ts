@@ -582,6 +582,19 @@ describe("when both sides change", () => {
         expect(column("DA")).toContain("Made there");
     });
 
+    it("keeps the cite on the cell when a card goes back in the doc as its tag", async () => {
+        const { fake, id } = await withCard();
+        fake.edit((lines) => void (lines.at(-1)!.cite = "Lee 25"));
+        await settle();
+        expect(column("DA")).toContain("Made there\nLee 25");
+        const row = rowOf("DA", "Made there");
+        fake.edit((lines) => lines.filter((one) => one.id !== id));
+        write("DA", row, "Made there now\nLee 25", marksAt("DA", row));
+        await settle();
+        expect(fake.at(id)).toMatchObject({ text: "Made there now" });
+        expect(column("DA")).toContain("Made there now\nLee 25");
+    });
+
     it("has a card cut here and pasted beside another argument move with its text", async () => {
         const { fake, id, row, marks } = await withCard();
         write("DA", row, null);

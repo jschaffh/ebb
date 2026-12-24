@@ -111,8 +111,6 @@ export function headingCopies(
 export interface Twin {
     known: DocLine;
     other: DocLine;
-    /** Whether the two say it in other words, as when one was reworded in the meantime. */
-    isReworded: boolean;
 }
 
 /** How many words it takes for a line somebody wrote twice to be unlikely. */
@@ -134,8 +132,10 @@ export interface TwinsOf {
 
 /**
  * The lines that are in one answer of the doc twice, where one could have been put
- * in by ebb. Two docs that were apart can have an answer in two places, so a card
- * is known anywhere, by its cite, when what ebb has there is only its tag.
+ * in by ebb. Two docs that were apart can have an answer in two places, so a card is
+ * known anywhere, by its cite or by coming from a file, when what ebb has there is
+ * only its tag. One in other words is another line, however alike: a second one can
+ * be seen, and one that is kept off the flow cannot.
  */
 export function twinsIn(of: TwinsOf): Twin[] {
     const { doc, unknown, known, put, said, citeOf, copyOf } = of;
@@ -160,25 +160,17 @@ export function twinsIn(of: TwinsOf): Twin[] {
         } else if (news.has(line.id)) others.push({ line, answer });
     }
     return others.flatMap(({ line, answer: at }): Twin[] => {
-        const isItsCard = ({ line: one }: (typeof cells)[number]) =>
-            Boolean(line.cite && !one.cite && citeOf(one.id) === oneLine(line.cite)) &&
-            isSame(one, line);
+        const isItsCard = ({ line: one }: (typeof cells)[number]) => {
+            if (!line.cite || one.cite || !isSame(one, line)) return false;
+            const cite = citeOf(one.id);
+            return cite ? cite === oneLine(line.cite) : known.get(one.id)?.ref !== undefined;
+        };
         const i = [
             cells.findIndex(({ line: { id } }) => id === copyOf.get(line.id)),
             cells.findIndex((one) => one.isLikely && one.answer === at && isSame(one.line, line)),
             cells.findIndex(isItsCard),
         ].find((found) => found !== -1);
-        if (i !== undefined) {
-            return [{ known: cells.splice(i, 1)[0].line, other: line, isReworded: false }];
-        }
-        // A card from a file, put in as its tag by one computer and whole by another.
-        const j = cells.findIndex(
-            ({ line: one, answer: its }) =>
-                its === at &&
-                Boolean(known.get(one.id)?.ref && line.cite && !one.cite) &&
-                reworks(oneLine(line.text), oneLine(one.text)),
-        );
-        if (j === -1) return [];
-        return [{ known: cells.splice(j, 1)[0].line, other: line, isReworded: true }];
+        if (i === undefined) return [];
+        return [{ known: cells.splice(i, 1)[0].line, other: line }];
     });
 }

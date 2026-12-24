@@ -46,6 +46,11 @@ export interface Doings {
     readonly deleted: ReadonlySet<string>;
     /** Words the debater said to add a second line for, when ebb asked. */
     readonly twice: ReadonlySet<string>;
+    /**
+     * Lines that two computers each put in while their docs were apart. Once those come
+     * together, only one that is still in the answer it was in can be known for a copy.
+     */
+    readonly apart?: ReadonlySet<string>;
     /** The cards that have evidence, and the ones whose evidence is only in the doc. */
     readonly cards: ReadonlySet<string>;
     readonly written: ReadonlySet<string>;
@@ -183,8 +188,11 @@ export class Chaos implements Doings {
             const theirs = flowCells(this.partner).find(({ text }) => text.includes(token));
             const same = theirs && theirs.sheetId === sheetId && theirs.row === cell.row;
             if (!same || theirs.text !== cell.text) this.twice.add(token);
-            // And so is one that the doc has in other words, which are yet to come.
+            // And so is one that the doc has in other words, which are yet to come, or
+            // that each computer put in while their docs were apart: moving it moves one.
             const line = this.fake.lines.find(({ text }) => text.includes(token));
+            const other = this.partner.fake.lines.find(({ text }) => text.includes(token));
+            if (line && other && line.key !== other.key) this.twice.add(token);
             if (line && oneLine(line.text) !== oneLine(cell.text.split("\n")[0])) {
                 this.twice.add(token);
             }
@@ -301,6 +309,7 @@ export class Chaos implements Doings {
             if (!kept.has(token) && !this.fake.files.has(`ref-${token}`)) this.cards.delete(token);
         }
         this.clip = null;
+        this.lit.clear();
         this.written.clear();
         for (const { text, highlighted, body } of this.fake.lines) {
             for (const token of tokensIn(text)) {
@@ -372,10 +381,7 @@ export class Chaos implements Doings {
         } else if (what < 6) {
             const text = own ? this.reword(line.text) : line.text.replace("[xxx]", "[start]");
             this.log.push(`doc: "${line.text}" -> "${text}"`);
-            // One of two, or one that ebb put back while what was cut is still to paste.
-            const others = [...fake.lines.filter((one) => one !== line), ...(this.clip ?? [])];
-            const words = new Set(others.flatMap((one) => tokensIn(one.text)));
-            for (const token of tokensIn(line.text)) if (words.has(token)) this.twice.add(token);
+            this.workOn(line);
             // Where the other computer has moved it on the flow, or has another copy.
             if (this.partner) {
                 const { fake: other } = this.partner;
@@ -399,19 +405,35 @@ export class Chaos implements Doings {
             fake.edit((lines) => lines.toSpliced(at, 1));
         } else if (what === 7) {
             this.log.push(`doc: highlight "${line.text}"`);
-            // The one ebb put back is one somebody works on, so it stays beside a paste.
-            const cut = new Set((this.clip ?? []).flatMap(({ text }) => tokensIn(text)));
-            for (const token of tokensIn(line.text)) if (cut.has(token)) this.twice.add(token);
+            this.workOn(line);
             fake.edit((lines) => void (lines[at].highlighted = !lines[at].highlighted));
         } else if (line.kind !== "hat" || chance(0.2)) {
             // Under something always, so there is a page for it to be on.
             const to = 1 + upTo(fake.lines.length - 1);
             this.log.push(`doc: move "${line.text}" to ${to}`);
+            this.workOn(line);
             fake.edit((lines) => {
                 const [moved] = lines.splice(at, 1);
                 lines.splice(lines.length > 0 ? Math.max(to, 1) : 0, 0, moved);
             });
         }
+    }
+
+    /**
+     * Notes that something is done to a line. One of two that say the same, or one ebb
+     * put back while what was cut is still to paste, has something of its own then.
+     */
+    private workOn(line: FakeLine): void {
+        const others = [
+            ...this.fake.lines.filter((one) => one !== line),
+            ...(this.clip ?? []),
+            // Another copy, which each computer had put in while their docs were apart.
+            ...(this.partner?.fake.lines ?? []).filter(
+                ({ id, key }) => id === line.id && key !== line.key,
+            ),
+        ];
+        const words = new Set(others.flatMap((one) => tokensIn(one.text)));
+        for (const token of tokensIn(line.text)) if (words.has(token)) this.twice.add(token);
     }
 
     /** Answers whatever ebb is asking, one way or the other. */
@@ -470,8 +492,17 @@ export function expectSame(
         return seen;
     };
     const [doc, flow] = [count(inDoc.map((l) => l.text)), count(cells.map((c) => c.text))];
+    const isSplit = (token: string) => {
+        const both = cells.filter(({ text }) => tokensIn(text).includes(token));
+        const places = both.map(({ sheetId, num }) => `${sheetId} ${num}`);
+        const texts = both.map(({ text }) => oneLine(text.split("\n")[0]));
+        // Something pasted between the two just then can have parted a card from its tag.
+        const bodies = both.map(({ id }) => fake.lines.find((l) => l.id === id)?.body ?? "");
+        return [places, texts, bodies].some((all) => new Set(all).size > 1);
+    };
     for (const [token, times] of [...doc, ...flow]) {
-        expect(times, `${token} ${say}`).toBeLessThanOrEqual(chaos.twice.has(token) ? 2 : 1);
+        const most = chaos.twice.has(token) || (chaos.apart?.has(token) && isSplit(token)) ? 2 : 1;
+        expect(times, `${token} ${say}`).toBeLessThanOrEqual(most);
     }
     for (const token of chaos.all) {
         if (chaos.deleted.has(token)) continue;

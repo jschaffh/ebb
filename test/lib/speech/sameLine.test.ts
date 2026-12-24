@@ -118,14 +118,14 @@ describe("one line put in by two computers", () => {
             citeOf: () => "",
             copyOf: new Map(),
             ...more,
-        }).map(({ known: one, other, isReworded }) => [one.id, other.id, isReworded]);
+        }).map(({ known: one, other }) => [one.id, other.id]);
     };
     const id = cellId("DA|0");
 
     it("is there twice in one answer", () => {
         const [mine, copy] = [doc("Turn", { id }), doc("Turn")];
         const known = [heading, line(id, "Turn")];
-        expect(twins([over, mine, copy], known)).toEqual([[id, copy.id, false]]);
+        expect(twins([over, mine, copy], known)).toEqual([[id, copy.id]]);
         // One that somebody wrote can well say the same as another of a word or two.
         const [byHand, other] = [doc("Turn", { id: "hand" }), doc("Turn")];
         expect(twins([over, byHand, other], [heading, line("hand", "Turn")])).toEqual([]);
@@ -142,7 +142,7 @@ describe("one line put in by two computers", () => {
         const [mine, copy] = [doc("Turn, reworded", { id }), doc("Turn")];
         const said = () => ["Turn"];
         const known = [heading, line(id, "Turn, reworded")];
-        expect(twins([over, mine, copy], known, { said })).toEqual([[id, copy.id, false]]);
+        expect(twins([over, mine, copy], known, { said })).toEqual([[id, copy.id]]);
     });
 
     it("is known anywhere by its cite, when only its tag is where ebb has it", () => {
@@ -151,15 +151,15 @@ describe("one line put in by two computers", () => {
         const card = doc("Arms sales", { cite: "Smith 24", ...tag });
         const lines = [card, over, mine];
         const known = [heading, line(id, "Arms sales", tag)];
-        expect(twins(lines, known, { citeOf: () => "Smith 24" })).toEqual([[id, card.id, false]]);
+        expect(twins(lines, known, { citeOf: () => "Smith 24" })).toEqual([[id, card.id]]);
         expect(twins(lines, known, { citeOf: () => "Jones 25" })).toEqual([]);
     });
 
-    it("says so when the card from the file has other words than its tag here", () => {
+    it("is not one in other words, however alike", () => {
         const tag = { kind: "tag" } as const;
-        const mine = doc("Arms sales, reworded", { id, ...tag });
-        const card = doc("Arms sales", { cite: "Smith 24", ...tag });
+        const mine = doc("Arms sales", { id, ...tag });
+        const card = doc("Arms sales fail", { cite: "Smith 24", ...tag });
         const known = [heading, line(id, mine.text, { ...tag, ref: "r1" })];
-        expect(twins([over, mine, card], known)).toEqual([[id, card.id, true]]);
+        expect(twins([over, mine, card], known)).toEqual([]);
     });
 });

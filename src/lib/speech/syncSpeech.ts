@@ -205,6 +205,8 @@ export class SpeechSync {
     private seen: ReadonlySet<string> = new Set();
     /** Lines that came into the doc as a copy of one ebb put in, by their ids. */
     private readonly copyOf = new Map<string, string>();
+    /** When lines that had gone from the doc were back in it. */
+    private readonly returned = new Map<string, number>();
     /** Lines known again by a paste and not agreed on since. */
     private readonly pasted = new Map<string, SpeechLine>();
     /** Lines this computer has put in the doc. */
@@ -762,8 +764,9 @@ export class SpeechSync {
         const flow = speechLines(round, memory.speech, settings, memory.lines);
         // What ebb put in right before it was cut off is not remembered, and nor is what
         // a partner's computer did. But those cells have their names, and what became of
-        // the lines since can be a cut.
-        if (this.met && (this.first || shared)) {
+        // the lines since can be a cut. A line that was made in the doc was there.
+        const isUnsure = this.first || shared;
+        if (this.met) {
             const named = new Set(
                 cellsOf(flow).flatMap(({ id, parent }) => (onFlow.has(id) ? [id, parent] : [])),
             );
@@ -772,6 +775,7 @@ export class SpeechSync {
                 const was = vanished[id];
                 if (was && was.line.text !== line.text) was.or ??= line.text;
                 if (here.has(id) || vanished[id] || role === "hat") continue;
+                if (!isUnsure && madeFor(id) !== null) continue;
                 if (!named.has(role ? parent : id)) continue;
                 vanished[id] = { line, at: Date.now() };
             }
@@ -779,11 +783,13 @@ export class SpeechSync {
         if (JSON.stringify(vanished) !== had) rememberVanished(this.roundId, memory);
         const left = new Set(memory.left);
         const { former } = memory;
+        // Two computers can have come to different names for one cell.
+        const isOverlap = Date.now() - this.overlapped <= OVERLAP_MS;
         const isUnknown = ({ id }: DocLine) =>
             !known.has(id) &&
             !onFlow.has(id) &&
             !left.has(id) &&
-            (madeFor(id) === null || id in former);
+            (madeFor(id) === null || id in former || (isOverlap && madeFor(id) === "cell"));
         let unknown = doc.filter(isUnknown);
         if (unknown.length === 0) return [];
 
@@ -807,10 +813,17 @@ export class SpeechSync {
         // The one that went back in goes first, so that whatever happens in between,
         // what was pasted is still known for it.
         const again = doc.filter(({ id }) => pasted.has(id));
-        for (const { id } of again) vanished[id].back = "";
         if (again.length > 0) {
             const at = new Map(doc.map((line) => [line.id, line]));
-            return again.map((copy) => ({ copy, of: at.get(pasted.get(copy.id)!) }));
+            return again.map((back) => {
+                const paste = at.get(pasted.get(back.id)!)!;
+                // Nothing tells them apart, so it is the one every computer would take.
+                if (shared && paste.stamp === back.stamp && back.id < paste.id) {
+                    return { copy: paste, of: back };
+                }
+                vanished[back.id].back = "";
+                return { copy: back, of: paste };
+            });
         }
         for (const [from, to] of pasted) {
             const { line } = vanished[from];
@@ -837,7 +850,7 @@ export class SpeechSync {
             const of = doc.find(({ id }) => id === former[copy.id]);
             return of && !headings.includes(copy) && of.stamp === copy.stamp ? [{ copy, of }] : [];
         });
-        if (Date.now() - this.overlapped > OVERLAP_MS) {
+        if (!isOverlap) {
             // Copied along with an answer. It says nothing that has to be on the flow.
             memory.left = [...memory.left, ...headings.map(({ id }) => id)];
             return old;
@@ -859,15 +872,19 @@ export class SpeechSync {
         // One that only a partner's computer had synced is known by its cell.
         for (const line of flow) if (!known.has(line.id)) known.set(line.id, line);
         const twins = twinsIn({ doc, unknown: rest, known, put, said, citeOf, copyOf });
-        for (const { known: mine, other, isReworded } of twins) {
+        for (const { known: mine, other } of twins) {
             const plain = memory.bare[mine.id];
-            // Without the cite it has on the flow, one is only the words of its card.
+            const isFiled =
+                known.get(mine.id)?.ref !== undefined && Boolean(mine.cite ?? other.cite);
+            // Without the cite it has on the flow or in its file, it is only a card's tag.
             const isPlain = ({ stamp, cite }: DocLine) =>
-                stamp === plain || (!cite && citeOf(mine.id) !== "");
-            if (isReworded) this.leaveTwin(memory, other);
-            else if (other.stamp === mine.stamp || isPlain(other)) {
+                stamp === plain || (!cite && (citeOf(mine.id) !== "" || isFiled));
+            // Two computers can both be at it for a moment, and must not each take out
+            // the one that the other keeps.
+            const isAlike = other.stamp === mine.stamp;
+            if (isAlike ? mine.id < other.id : isPlain(other)) {
                 copies.push({ copy: other, of: mine });
-            } else if (isPlain(mine)) {
+            } else if (isAlike || isPlain(mine)) {
                 // The other has the card, so it is the line from here on.
                 rename(known.get(mine.id)!, other.id);
                 copies.push({ copy: mine, of: other });
@@ -896,6 +913,7 @@ export class SpeechSync {
             if (now && was.back === "" && (!now.cite || was.line.ref)) was.back = now.stamp;
             // With no stamp, ebb has just reworded it and CardMirror has yet to say.
             const isBack = now?.stamp && now.stamp !== was.back && now.stamp !== memory.bare[id];
+            if (isBack) this.returned.set(id, Date.now());
             if (isBack || was.at < since) delete vanished[id];
         }
         // One that was pasted can be cut again before both sides have agreed on it.
@@ -903,6 +921,12 @@ export class SpeechSync {
         for (const line of [...memory.lines, ...this.pasted.values()]) {
             const was = vanished[line.id];
             if (raw.has(line.id) || (was && !was.back)) continue;
+            if (was) {
+                // Only what ebb had put back went, and what was cut can be pasted yet.
+                const { back: _back, ...cut } = was;
+                vanished[line.id] = { ...cut, cite: undefined, or: line.text, at: Date.now() };
+                continue;
+            }
             // What was written down last can be from before the cite was changed.
             const cite = this.first ? undefined : (memory.cites[line.id] ?? "");
             vanished[line.id] = { line, cite, at: Date.now() };
@@ -955,7 +979,14 @@ export class SpeechSync {
         const settings = this.settingsFor(round, memory);
         const flow = speechLines(round, memory.speech, settings, memory.lines);
         this.knowHeadings(round, memory, flow, lines);
-        const base = first ? trusted(memory.lines, flow, seen) : memory.lines;
+        const onFlow = new Set(flow.map(({ id }) => id));
+        // Off the flow because it went from the doc, where an undo has brought it back.
+        const isEcho = (id: string) =>
+            !onFlow.has(id) &&
+            seen.has(id) &&
+            Date.now() - (this.returned.get(id) ?? 0) < SETTLED_MS;
+        const trustedLines = first ? trusted(memory.lines, flow, seen) : memory.lines;
+        const base = trustedLines.filter(({ id }) => !isEcho(id));
         const reading = this.read(memory, lines, base, flow);
         const before = memory.lines;
         memory.lines = agreedOn(base, flow, reading.lines);
@@ -1635,6 +1666,8 @@ export class SpeechSync {
             for (const { id, stamp } of made[i] ?? []) {
                 memory.stamps[id] = stamp;
                 memory.worked = memory.worked.filter((one) => one !== id);
+                // It has what cite it went in with, so the cell's is not taken for deleted.
+                delete memory.cites[id];
                 this.put.add(id);
                 if (memory.vanished[id]) memory.vanished[id].back = stamp;
                 if (!("lines" in change)) continue;

@@ -4,6 +4,7 @@
 //! frontend (the same `src/` that powers the web build). Rust owns only window
 //! creation, the native menu, lifecycle guards, and (later) the updater.
 
+mod ai;
 mod brand;
 mod bridge;
 mod collab;
@@ -135,6 +136,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            ai::ai_ask,
+            ai::ai_keys,
+            ai::ai_models,
+            ai::ai_remove_key,
+            ai::ai_save_key,
             bridge::bridge_reply,
             bridge::cardmirror_insert,
             bridge::cardmirror_insert_after,

@@ -5,8 +5,9 @@ description = "ebb - keyboard-first debate flow"
 authors = ["Shreeram Modi <smodi@smodi.net>"]
 license = "MPL-2.0"
 edition = "2021"
-# iroh 1.0 sets this floor; nothing else in the tree needs more than 1.77.
-rust-version = "1.91"
+# The Anthropic SDK sets this floor. iroh asks for 1.91, and nothing else in the
+# tree needs more than 1.77.
+rust-version = "1.94.1"
 
 # The library is what Tauri runs; main.rs is a thin entrypoint that calls into
 # it. This split keeps a single `run()` shared between desktop and (future)
@@ -76,6 +77,13 @@ sha2 = "0.11"
 # bounds a wait on a peer: an unadmitted dial and an unreachable dial are both
 # deadlined rather than held forever.
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "sync", "time"] }
+# AI requests, sent only when a debater asks for one (see ai.rs). Anthropic goes
+# through its own SDK and OpenRouter through the reqwest that iroh and the
+# updater already bring. All three are named without a crypto provider and share
+# the ring that rustls has here; the SDK's defaults would add aws-lc beside it.
+anthropic = { version = "0.5", default-features = false, features = ["rustls-no-provider"] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 # Signed auto-updates. The updater verifies the Ed25519 signature internally and
 # discards anything it can't verify; `process` provides the relaunch used to

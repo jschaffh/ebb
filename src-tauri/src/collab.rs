@@ -386,7 +386,7 @@ fn secret_key_at(path: &Path) -> Option<SecretKey> {
 /// it already holds the key. The rename is what makes the replacement atomic:
 /// a truncating write interrupted halfway leaves a file that reads back as
 /// junk, which costs the install the identity its peers have saved.
-fn write_identity(path: &Path, hex: &str) -> std::io::Result<()> {
+pub(crate) fn write_identity(path: &Path, hex: &str) -> std::io::Result<()> {
     let dir = path.parent().ok_or_else(|| {
         std::io::Error::new(std::io::ErrorKind::InvalidInput, "the key has no directory")
     })?;

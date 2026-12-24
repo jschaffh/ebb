@@ -22,6 +22,16 @@ export function parseHexColor(text: string): string | null {
     return null;
 }
 
+/**
+ * The color at the front of what a debater is typing, once typing more cannot
+ * change it. Three digits may be the start of six, so they are only settled by
+ * something after them that is not a digit.
+ */
+export function settledHexColor(text: string): string | null {
+    const settled = /^\s*#?([0-9a-f]{6}|[0-9a-f]{3}(?![0-9a-f]|$))/i.exec(text);
+    return settled && parseHexColor(settled[1]);
+}
+
 /** `amount` of the way from one color to the other. */
 export function mix(from: string, to: string, amount: number): string {
     const b = channels(to);

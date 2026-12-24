@@ -5,11 +5,12 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { parseHexColor } from "@/lib/plus/color";
+import { parseHexColor, settledHexColor } from "@/lib/plus/color";
 import { baseOf, isNameTaken, MAX_THEME_NAME, type ThemeColors } from "@/lib/plus/themes";
 import { HIGHLIGHT, themeWarnings } from "@/lib/plus/themeTokens";
 import { useThemePreview } from "@/lib/plus/usePlusTheme";
 import { useFlowStore } from "@/lib/store/useFlowStore";
+import { cn } from "@/lib/utils";
 
 /** The app's own colors down the first column, and the sheet's down the second. */
 const FIELDS: { key: keyof ThemeColors; label: string }[] = [
@@ -50,8 +51,8 @@ export default function ThemeEditor({
 }) {
     const [name, setName] = useState(start.name);
     const [colors, setColors] = useState(start.colors);
-    /** Enter was pressed in a color that was still being typed. */
-    const [unfinished, setUnfinished] = useState(false);
+    /** Enter was pressed in a color that was still being typed, and has it been left since. */
+    const [unfinished, setUnfinished] = useState<"here" | "left" | null>(null);
     const taken = useFlowStore((s) => isNameTaken(name, s.plus.themes, id));
     const aff = useFlowStore((s) => s.affColor);
     const neg = useFlowStore((s) => s.negColor);
@@ -90,11 +91,13 @@ export default function ThemeEditor({
                 e.preventDefault();
                 if (problem) return;
                 // The color saved would be the one from before, not the one in the field.
-                if (e.currentTarget.querySelector("[aria-invalid='true']")) setUnfinished(true);
+                if (e.currentTarget.querySelector("[aria-invalid='true']")) setUnfinished("here");
                 else onSave({ name, colors });
             }}
-            onChange={() => setUnfinished(false)}
-            onBlur={() => setUnfinished(false)}
+            onChange={() => setUnfinished(null)}
+            // Only unseen: a button being pressed is what took the focus, and it
+            // would slide out from under the pointer before the release.
+            onBlur={() => setUnfinished((where) => where && "left")}
         >
             <label className="flex items-center gap-3 text-[13px]">
                 <span className="text-muted-foreground w-20 shrink-0">Name</span>
@@ -126,7 +129,13 @@ export default function ThemeEditor({
                 ))}
             </div>
             {unfinished && (
-                <p className="text-destructive text-[12px]" role="alert">
+                <p
+                    className={cn(
+                        "text-destructive text-[12px]",
+                        unfinished === "left" && "invisible",
+                    )}
+                    role="alert"
+                >
                     That is not a color yet. It takes 3 or 6 digits, like #1d4ed8.
                 </p>
             )}
@@ -197,8 +206,8 @@ export default function ThemeEditor({
 
 /**
  * A color, picked or typed. A value that is not a color yet is held but not
- * used, and the color from before the typing stands: on the way to six digits it
- * passes through three, which are a color of their own that nobody chose.
+ * used, and the last one that was typed in full stands: on the way to six digits
+ * it passes through three, which are a color of their own that nobody chose.
  */
 function ColorField({
     id,
@@ -211,7 +220,7 @@ function ColorField({
     value: string;
     onChange: (value: string) => void;
 }) {
-    const [typed, setTyped] = useState<{ text: string; before: string } | null>(null);
+    const [typed, setTyped] = useState<{ text: string; last: string } | null>(null);
     const problem = typed !== null && parseHexColor(typed.text) === null;
     return (
         <div className="flex items-center gap-3 text-[13px]">
@@ -231,9 +240,9 @@ function ColorField({
                 value={typed?.text ?? value}
                 onChange={(e) => {
                     const text = e.target.value;
-                    const before = typed?.before ?? value;
-                    setTyped({ text, before });
-                    onChange(parseHexColor(text) ?? before);
+                    const last = settledHexColor(text) ?? typed?.last ?? value;
+                    setTyped({ text, last });
+                    onChange(parseHexColor(text) ?? last);
                 }}
                 onBlur={() => setTyped(null)}
                 spellCheck={false}

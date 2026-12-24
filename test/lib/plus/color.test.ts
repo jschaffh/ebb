@@ -8,6 +8,7 @@ import {
     parseHexColor,
     quieter,
     readable,
+    settledHexColor,
     worstContrast,
 } from "@/lib/plus/color";
 
@@ -71,5 +72,21 @@ describe("theme color math", () => {
         expect(parseHexColor("#1d4ed80")).toBeNull();
         expect(parseHexColor("blue")).toBeNull();
         expect(parseHexColor("")).toBeNull();
+    });
+
+    it.each([
+        ["#0a7d3c", "#0a7d3c"],
+        ["#0a7d3c0", "#0a7d3c"],
+        ["0A7D3C;", "#0a7d3c"],
+        [" #0a7d3cff", "#0a7d3c"],
+        ["#0fa;", "#00ffaa"],
+        // Each of these could still become another color.
+        ["#0fa", null],
+        ["#0fa1", null],
+        ["#0fa1b", null],
+        ["#12;", null],
+        ["", null],
+    ])("knows whether typing more can change %j", (text, color) => {
+        expect(settledHexColor(text)).toBe(color);
     });
 });

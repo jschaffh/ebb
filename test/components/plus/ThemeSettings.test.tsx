@@ -165,6 +165,45 @@ describe("theme editor", () => {
         expect(store().plus.themes["my-theme"].colors.aff).toBe("#1d4ed8");
     });
 
+    it("keeps a whole color when a stray key follows it", async () => {
+        const user = open();
+        await user.click(field("new"));
+        await user.clear(field("hex-aff"));
+        await user.type(field("hex-aff"), "#0a7d3c0");
+        expect(field("hex-aff")).toHaveAttribute("aria-invalid", "true");
+        expect(preview()?.colors.aff).toBe("#0a7d3c");
+        await user.clear(field("hex-neg"));
+        expect(field("hex-aff")).toHaveValue("#0a7d3c");
+        await user.type(field("hex-neg"), "#b45309;");
+        await user.click(field("save"));
+        expect(store().plus.themes["my-theme"].colors).toMatchObject({
+            aff: "#0a7d3c",
+            neg: "#b45309",
+        });
+    });
+
+    it.each(["save", "cancel", "duplicate", "delete"])(
+        "keeps %s where it is while it is being pressed",
+        async (button) => {
+            store().setPlus({ theme: "night-owl", themes: { "night-owl": own } });
+            const user = open();
+            await user.click(field("edit"));
+            await user.clear(field("hex-aff"));
+            await user.type(field("hex-aff"), "#1d4e{Enter}");
+            const said = screen.getByRole("alert");
+            // Nothing here has a height, so what is counted is what takes up any.
+            const drawn = () => field("editor").querySelectorAll("*").length;
+            const before = drawn();
+
+            await user.pointer({ target: field(button), keys: "[MouseLeft>]" });
+            expect(field("hex-aff")).not.toHaveFocus();
+            expect(drawn()).toBe(before);
+            expect(said).toHaveClass("invisible");
+            await user.pointer("[/MouseLeft]");
+            expect(said).not.toBeInTheDocument();
+        },
+    );
+
     it("still takes the short form when that is all there is", async () => {
         const user = open();
         await user.click(field("new"));

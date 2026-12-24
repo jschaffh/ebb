@@ -187,31 +187,46 @@ const DAY_MONTH = new RegExp(
     `\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(${MONTHS})[a-z]*\\.?(?:,?\\s+(\\d{4}))?`,
     "i",
 );
+// One separator throughout, or the end of "12/18-20" would be a year.
+const NUMBERED = /\b(\d{1,2})([/.-])(\d{1,2})(?:\2(\d{4}|\d{2}))?\b/;
 
 /**
- * A date the way the file keeps one, or "" for one that is not a date. A date
- * with no year is the nearest one, since a pairing is for a round that is about
- * to happen or just did.
+ * A date the way the file keeps one, or "" for one that is not a date. A range
+ * of days is its first. A date with no year is the nearest one, since a pairing
+ * is for a round that is about to happen or just did.
  */
 export function toIsoDate(text: string, today: Date): string {
     const month = (name: string) => MONTHS.split("|").indexOf(name.slice(0, 3).toLowerCase()) + 1;
     const iso = text.match(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/);
     if (iso) return isoDay(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+
+    const day = (found: RegExpMatchArray, m: number, d: number, year: string | undefined) => {
+        const rest = text.slice(found.index! + found[0].length);
+        return dated(m, d, yearOf(year) ?? rangeYear(rest, m, d, today), today);
+    };
     const named = text.match(MONTH_DAY);
-    if (named) return dated(month(named[1]), Number(named[2]), yearOf(named[3]), today);
+    if (named) return day(named, month(named[1]), Number(named[2]), named[3]);
     const turned = text.match(DAY_MONTH);
-    if (turned) return dated(month(turned[2]), Number(turned[1]), yearOf(turned[3]), today);
-    const slashed = text.match(/\b(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}|\d{2}))?\b/);
-    if (slashed) {
-        const [a, b] = [Number(slashed[1]), Number(slashed[2])];
-        const year = slashed[3] ? Number(slashed[3].padStart(4, "20")) : undefined;
+    if (turned) return day(turned, month(turned[2]), Number(turned[1]), turned[3]);
+    const numbered = text.match(NUMBERED);
+    if (numbered) {
+        const [a, b] = [Number(numbered[1]), Number(numbered[3])];
         // A first number past twelve is a day.
-        return a > 12 ? dated(b, a, year, today) : dated(a, b, year, today);
+        return a > 12 ? day(numbered, b, a, numbered[4]) : day(numbered, a, b, numbered[4]);
     }
     return "";
 }
 
-const yearOf = (text: string | undefined) => (text ? Number(text) : undefined);
+const yearOf = (text: string | undefined) => (text ? Number(text.padStart(4, "20")) : undefined);
+
+/** The year a range says at its end, as in "Dec 18-20, 2025", for the day it starts on. */
+function rangeYear(rest: string, month: number, day: number, today: Date): number | undefined {
+    const year = yearOf(rest.match(/\b20\d{2}\b/)?.[0] ?? rest.match(NUMBERED)?.[4]);
+    if (year === undefined) return undefined;
+    // "Dec 30 - Jan 2, 2027" starts in the year before.
+    const end = toIsoDate(rest, today);
+    return end && isoDay(year, month, day) > end ? year - 1 : year;
+}
 
 function dated(month: number, day: number, year: number | undefined, today: Date): string {
     if (year !== undefined) return isoDay(year, month, day);

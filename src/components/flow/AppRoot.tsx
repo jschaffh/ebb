@@ -105,7 +105,7 @@ export default function AppRoot() {
                 // while Listen for invites is on - the rule the runtime holds,
                 // and why this call is made for every flow regardless: it is
                 // also where the session for the round being left ends.
-                void recoverReplica(r, serializeFlow(r))
+                void recoverReplica(r, serializeFlow(r), opened.text)
                     .then(() => (collabLive() ? resumeSession(r) : null))
                     .catch((err: unknown) => {
                         // A round nobody can be reached about is still a round

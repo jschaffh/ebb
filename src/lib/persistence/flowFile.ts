@@ -26,6 +26,7 @@ import { normalizeFlow, type CellMeta, type FlowRound } from "@/lib/model/flow";
 import { uid } from "@/lib/model/ids";
 import { APP_NAME } from "@/lib/plus/brand";
 import { readableByEbb } from "@/lib/plus/ebbCompat";
+import { marksApart, marksTogether } from "@/lib/plus/fileMarks";
 
 export const FLOW_FILE_VERSION = 3;
 
@@ -45,7 +46,11 @@ export const FLOW_FILE_VERSION = 3;
 export function serializeFlow(round: FlowRound): string {
     const kept = readableByEbb(withoutBadMarks(round));
     checkRound(kept, "round");
-    const text = JSON.stringify({ version: FLOW_FILE_VERSION, round: kept }, null, 2) + "\n";
+    const write = (r: FlowRound) =>
+        JSON.stringify({ version: FLOW_FILE_VERSION, round: r }, null, 2) + "\n";
+    let text = write(marksApart(kept));
+    // Written apart, some marks take more room than the projection budgeted.
+    if (utf8Bytes(text) > MAX_FLOW_BYTES) text = write(kept);
     // Bytes and not characters, the way `MAX_ROUND_BYTES` counts and for the
     // same reason: the shell refuses the file by the bytes on disk and one
     // character is up to three of them, so a round of Chinese inside the
@@ -437,7 +442,8 @@ export function parseFlowFile(text: string): FlowRound {
     if (envelope.kind === "backup") {
         throw new Error("That is a multi-flow backup, not a single flow.");
     }
-    return normalizeFlow(readableByEbb(checkRound(envelope.round, "round")));
+    const round = marksTogether(checkRound(envelope.round, "round"));
+    return normalizeFlow(readableByEbb(withoutBadMarks(round)));
 }
 
 /**
@@ -454,7 +460,9 @@ export function parseLegacyExport(text: string): FlowRound[] {
 
     const now = Date.now();
     return raw.map((r, i) => ({
-        ...normalizeFlow(checkRound(r, backup ? `rounds[${i}]` : "round")),
+        ...normalizeFlow(
+            withoutBadMarks(marksTogether(checkRound(r, backup ? `rounds[${i}]` : "round"))),
+        ),
         id: uid("round"),
         createdAt: now,
         updatedAt: now,

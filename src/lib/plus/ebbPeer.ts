@@ -35,7 +35,7 @@ import { formatOf } from "@/lib/grid/cellFormat";
 import { rebaseRuns } from "@/lib/grid/textRuns";
 import type { CellMeta } from "@/lib/model/flow";
 
-import { mapValues, PLUS_MARKS, withSourceKey } from "./ebbCompat";
+import { mapValues, PLUS_MARKS, split, withSourceKey } from "./ebbCompat";
 
 /**
  * How ebb+ says what it is, in the list ebb leaves empty and reads nothing from.
@@ -49,18 +49,6 @@ export function saysEbb({ capabilities }: { capabilities?: unknown }): boolean {
 }
 
 type Bag = Record<string, Json>;
-
-/** The bag split into what ebb knows and what it does not. */
-function split(bag: Bag): { shared: Bag; own: Bag } {
-    const own: Bag = {};
-    const shared = { ...bag };
-    for (const mark of PLUS_MARKS) {
-        if (!Object.hasOwn(shared, mark)) continue;
-        own[mark] = shared[mark];
-        delete shared[mark];
-    }
-    return { shared, own };
-}
 
 const hasMarks = (bag: Bag) => PLUS_MARKS.some((mark) => Object.hasOwn(bag, mark));
 

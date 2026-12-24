@@ -88,6 +88,8 @@ export async function noteOpened(path: string, fs?: FlowFs): Promise<void> {
 
 export interface OpenedFlow {
     round: FlowRound;
+    /** What it was read out of, which is not always what it would be written as. */
+    text: string;
     /**
      * The round came from the recovery copy because the file never received
      * it. The caller leaves autosave unprimed so the round is written back.
@@ -118,12 +120,15 @@ export async function readFlowAt(path: string, fs?: FlowFs): Promise<OpenedFlow 
     if (snapshot === null) return null;
     remember(path, snapshot.mtimeMs);
     if (abandoned === path) abandoned = null;
-    const copy = swap !== null && swap !== snapshot.text ? parsed(swap) : null;
-    if (!copy) return { round: parseFlowFile(snapshot.text), recovered: false };
-    const file = parsed(snapshot.text);
-    if (!file || copy.updatedAt >= file.updatedAt) return { round: copy, recovered: true };
+    const { text } = snapshot;
+    const copy = swap !== null && swap !== text ? parsed(swap) : null;
+    if (!copy) return { round: parseFlowFile(text), text, recovered: false };
+    const file = parsed(text);
+    if (!file || copy.updatedAt >= file.updatedAt) {
+        return { round: copy, text: swap!, recovered: true };
+    }
     const older = await fileOlderCopy(io, path, copy, file).catch(() => null);
-    return { round: file, recovered: false, ...(older ? { older } : {}) };
+    return { round: file, text, recovered: false, ...(older ? { older } : {}) };
 }
 
 function parsed(text: string): FlowRound | null {

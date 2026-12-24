@@ -238,6 +238,7 @@ describe("the recovery copy", () => {
 
         const opened = await readFlowAt("/flows/r3.ebb", fs);
         expect(opened).toEqual({
+            text: serializeFlow(file),
             round: file,
             recovered: false,
             older: "/flows/r3 (recovered).ebb",
@@ -256,7 +257,7 @@ describe("the recovery copy", () => {
         fs.files.set("/a.ebb", serializeFlow(file));
         fs.swaps.set("/a.ebb", serializeFlow(flowed(round, 2_000, ["1AC line"])));
 
-        expect(await readFlowAt("/a.ebb", fs)).toEqual({ round: file, recovered: false });
+        expect(await readFlowAt("/a.ebb", fs)).toMatchObject({ round: file, recovered: false });
         expect(fs.files.size).toBe(1);
         expect(fs.swaps.size).toBe(0);
     });
@@ -265,7 +266,7 @@ describe("the recovery copy", () => {
         const copy = flowed(makeFlowRound({}), 2_000, ["1AC line"]);
         fs.files.set("/a.ebb", "{ truncated");
         fs.swaps.set("/a.ebb", serializeFlow(copy));
-        expect(await readFlowAt("/a.ebb", fs)).toEqual({ round: copy, recovered: true });
+        expect(await readFlowAt("/a.ebb", fs)).toMatchObject({ round: copy, recovered: true });
     });
 
     it("is kept with the other flows where its own folder takes no more", async () => {
@@ -285,7 +286,7 @@ describe("the recovery copy", () => {
         fs.files.set("/a.ebb", serializeFlow(file));
         fs.swaps.set("/a.ebb", serializeFlow(flowed(round, 2_000, ["only here"])));
         fs.failWrites = "access denied";
-        expect(await readFlowAt("/a.ebb", fs)).toEqual({ round: file, recovered: false });
+        expect(await readFlowAt("/a.ebb", fs)).toMatchObject({ round: file, recovered: false });
         expect(fs.swaps.size).toBe(1);
     });
 

@@ -79,11 +79,18 @@ function openPath(roundId: string): string | null {
  * no name on them those cells are one cell to the next merge, which keeps one
  * line. A round nobody has been in stays nameless: two people who open one file
  * and type the same are then in step without a word.
+ *
+ * `flowText` is the round as it would be written, which is what a sidecar is
+ * stamped with, and `asRead` the file as it was found.
  */
-export async function recoverReplica(round: FlowRound, flowText: string): Promise<string[]> {
+export async function recoverReplica(
+    round: FlowRound,
+    flowText: string,
+    asRead = flowText,
+): Promise<string[]> {
     const loaded = replicaRoundId() === round.id;
     const path = openPath(round.id);
-    const names = await namesFor(round, flowText, path);
+    const names = await namesFor(round, flowText, path, asRead);
     const shared = names !== null || knownRoundPeers(round.id).length > 0;
     const actor = shared ? await myEndpointId() : "";
     // Another flow was opened over this one while the disk was answering.

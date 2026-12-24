@@ -501,6 +501,57 @@ describe("a flow file", () => {
     });
 });
 
+// The two debaters here never installed ebb+, and were only sent a file.
+describe("a flow marked in ebb+ and sent to two people on ebb", () => {
+    it("is not doubled when they share it, work alone, and share it again", () =>
+        seated(async (seat) => {
+            const net = createNet();
+            const coach = await seat("plus", THIRD, net);
+            const path = await coach.create();
+            for (const [row, line] of ["one", "two", "three"].entries()) {
+                await coach.type(row, 0, line);
+            }
+            const marks = { starred: true, num: "4", highlight: true };
+            await mark(coach, 1, 0, marks);
+            await coach.close();
+
+            const host = await seat("ebb", HOST, net);
+            const guest = await seat("ebb", GUEST, net);
+            for (const debater of [host, guest]) {
+                debater.files.set(path, coach.files.get(path)!);
+                // Read before anyone thought of sharing it.
+                debater.sharing(false);
+                await debater.open(path);
+                expect(debater.sheet().meta["1,0"]).toEqual({ highlight: true });
+                await debater.close();
+                debater.sharing(true);
+            }
+            await host.open(path);
+            expect(await guest.join(await host.share())).toBe(path);
+            await connected(host, guest);
+            await settle(net);
+            await guest.type(3, 0, "together");
+            await settle(net);
+
+            await guest.close();
+            await guest.openAlone(path);
+            await guest.type(4, 0, "alone");
+            await guest.run("cell.insert", 0, 0);
+            await guest.type(0, 0, "above it all");
+            await guest.close();
+            await guest.open(path);
+            await connected(host, guest);
+            await settle(net);
+            const all = ["above it all", "one", "two", "three", "together", "alone"];
+            expect(guest.column(0)).toEqual(all);
+            expect(host.column(0)).toEqual(all);
+
+            // And back to the coach, with the marks on the line they were on.
+            const { sheets } = coach.at.file.parseFlowFile(await host.save());
+            expect(sheets[1].meta).toEqual({ "2,0": marks });
+        }));
+});
+
 /**
  * The one way ebb comes to hold marks it does not know. It drops them from a
  * sheet as soon as it draws one, and keeps them in its replica, which is the
@@ -618,6 +669,9 @@ describe.each(["ebb", "plus"] as const)(
                     sam.sharing(on);
                     await sam.openAlone(mine);
                     expect(sam.column(0)).toEqual(SHARED);
+                    // ebb's word for it, taken whole: the names, and who else has them.
+                    const [kept] = [...sam.sidecars.values()].map((text) => JSON.parse(text));
+                    expect(kept).toMatchObject({ peers: [GUEST], file: mine });
                     if (alone) {
                         await sam.type(4, 0, "typed alone");
                         await sam.type(1, 0, "no link, extended");

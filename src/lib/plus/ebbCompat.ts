@@ -43,6 +43,18 @@ export const PLUS_MARKS: readonly string[] = Object.keys(KNOWN_TO).filter(
     (mark) => KNOWN_TO[mark as keyof CellMeta] === "plus",
 );
 
+/** A cell's marks split into what ebb knows and what it does not. */
+export function split<T extends Record<string, unknown>>(marks: T): { shared: T; own: T } {
+    const own: Record<string, unknown> = {};
+    const shared: Record<string, unknown> = { ...marks };
+    for (const mark of PLUS_MARKS) {
+        if (!Object.hasOwn(shared, mark)) continue;
+        own[mark] = shared[mark];
+        delete shared[mark];
+    }
+    return { shared: shared as T, own: own as T };
+}
+
 /** The record with each value changed, or the same one when none was. */
 export function mapValues<T>(from: Record<string, T>, change: (value: T, key: string) => T) {
     let changed = false;

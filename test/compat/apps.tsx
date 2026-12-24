@@ -228,7 +228,7 @@ export async function start(app: AppName, id: string, net: Net, beside?: App): P
             const r = opened!.round;
             act(() => store().loadRound(r, { docPath: path }));
             await at.session.noteOpened(path, fs);
-            await at.persist.recoverReplica(r, at.file.serializeFlow(r));
+            await at.persist.recoverReplica(r, at.file.serializeFlow(r), opened!.text);
             await act(async () => void (await at.runtime.resumeSession(r)));
             shown = render(<at.HotGrid sheetId={store().activeSheetId!} pane={1} />);
             await waitFor(() => {

@@ -92,12 +92,14 @@ function pick(own: Names | null, ebbs: Names | null): Names | null {
 
 /**
  * What this round's cells were last called, or null when neither app says.
- * `text` is the file at `path`, and `round` what was read out of it.
+ * `text` is the round as it would be written to `path`. `asRead` is what was
+ * there, which is not the same where ebb wrote it with this app's marks in it.
  */
 export async function namesFor(
     round: FlowRound,
     text: string,
     path: string | null,
+    asRead = text,
 ): Promise<Names | null> {
     const read = async (stored: Promise<string | null> | undefined) => {
         try {
@@ -106,7 +108,8 @@ export async function namesFor(
             const doc = readableDoc(sidecar.doc);
             const exact = sidecar.flowHash === hashText(text);
             const here = path !== null && sidecar.file === path;
-            const same = exact || (here && goesOn(doc, round));
+            const same =
+                exact || sidecar.flowHash === hashText(asRead) || (here && goesOn(doc, round));
             return { sidecar: { ...sidecar, doc }, exact, same };
         } catch {
             // A folder that cannot be read, or a file that holds something else,

@@ -92,6 +92,54 @@ describe("leaving an ebb+ theme", () => {
     });
 });
 
+describe("another browser tab", () => {
+    /** The settings as a tab that last changed one of its own would store them. */
+    function fromAnotherTab(change: Record<string, unknown>) {
+        const stored = JSON.parse(localStorage.getItem("ebb-display-settings")!);
+        const newValue = JSON.stringify({ ...stored, plus: { ...stored.plus, ...change } });
+        localStorage.setItem("ebb-display-settings", newValue);
+        act(() => {
+            window.dispatchEvent(
+                new StorageEvent("storage", { key: "ebb-display-settings", newValue }),
+            );
+        });
+    }
+    const stored = () => JSON.parse(localStorage.getItem("ebb-display-settings")!).plus;
+
+    it("does not lose a theme or a trigger to a setting changed in this one", () => {
+        fromAnotherTab({
+            theme: "night-owl",
+            themes: { "night-owl": own },
+            abbreviations: { "x/": "Extra" },
+        });
+        expect(wearing()).toBe("night-owl");
+        act(() => store().setSidebarPosition("top"));
+        expect(stored()).toMatchObject({
+            theme: "night-owl",
+            themes: { "night-owl": own },
+            abbreviations: { "x/": "Extra" },
+        });
+        // Nor to one in this tab that is in the same group.
+        act(() => store().setPlus({ abbreviationsEnabled: false }));
+        expect(stored().themes).toEqual({ "night-owl": own });
+    });
+
+    it("ignores storage that holds no ebb+ settings", () => {
+        act(() => store().setPlus({ theme: "cream" }));
+        for (const [key, newValue] of [
+            ["ebb-display-settings", null],
+            ["ebb-display-settings", "{ truncated"],
+            ["ebb-display-settings", '{"theme":"dark"}'],
+            ["something-else", '{"plus":{"theme":"slate"}}'],
+        ]) {
+            act(() => {
+                window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+            });
+        }
+        expect(store().plus.theme).toBe("cream");
+    });
+});
+
 describe("the side color swatches", () => {
     it("start from the theme on screen, or ebb's own colors", () => {
         const { result } = renderHook(() => useDefaultSideColors());

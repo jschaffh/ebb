@@ -7,6 +7,7 @@ import { useFlowStore } from "@/lib/store/useFlowStore";
 import { DEFAULT_SIDE_COLORS } from "@/lib/theme/applySideColors";
 
 import { applyTheme } from "./applyTheme";
+import { followOtherTabs } from "./followTabs";
 import { type CustomTheme, findTheme, type ThemeBase } from "./themes";
 
 /**
@@ -36,6 +37,8 @@ export function usePlusTheme(): ThemeBase | null {
     useEffect(() => {
         applyTheme(theme && { id: previewing ? null : id, theme }, { aff, neg });
     }, [theme, previewing, id, aff, neg]);
+    // Here because this is mounted once, on every page.
+    useEffect(followOtherTabs, []);
 
     return theme?.base ?? null;
 }

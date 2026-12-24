@@ -730,6 +730,48 @@ describe("teams that trade sides", () => {
         });
     });
 
+    it("stay when the only team in the paste is an opponent with an initial of theirs", () => {
+        const cases: ["policy" | "ld", string, string[], Scouting["neg"]][] = [
+            ["policy", "WK", [], team(["", "W"], ["", "K"])],
+            ["policy", "WK", ["Cy", "Di"], team(["Cy", "W"], ["Di", "K"])],
+            ["ld", "BW", ["Bo"], team(["Bo", "W"])],
+            ["ld", "", ["Bo Wang"], team(["Bo", "Wang"])],
+        ];
+        for (const affSchool of ["", "Stuyvesant"]) {
+            const alone = named({ affSchool, aff: team(["Ana", "Wang"]) });
+            for (const [event, code, names, neg] of cases) {
+                const debaters = names.map((name) => {
+                    const [first, last = null] = name.split(" ");
+                    return { first, last };
+                });
+                const pasted = `You're AFF vs Emory ${code} (${names.join(", ")})`;
+                const answer = answered({ neg: { school: "Emory", code, debaters } });
+                const changes = changesFor(answer, pasted, event, alone);
+                expect(changes.every(isTrusted), pasted).toBe(true);
+                expect(applyPairing(alone, changes), pasted).toEqual({ negSchool: "Emory", neg });
+            }
+        }
+    });
+
+    it("wait for a person when only some of a name says that they moved", () => {
+        const alone = named({ aff: team(["Ana", "Wang"]) });
+        const lone = (school: string, first: string | null, last: string) =>
+            entered(
+                alone,
+                { neg: { school, debaters: [{ first, last }] } },
+                `NEG ${school} ${first} ${last}`,
+            );
+        for (const { changes, now } of [lone("Emory", null, "Wang"), lone("Emory", "A", "W")]) {
+            expect(changes.some(isTrusted)).toBe(false);
+            expect(now.aff).toEqual(alone.aff);
+        }
+        expect(lone("Stuyvesant", "Ana", "W.").now).toEqual({
+            aff: team(["", ""]),
+            negSchool: "Stuyvesant",
+            neg: alone.aff,
+        });
+    });
+
     it("bring a nickname along as it was typed", () => {
         const mike = named({
             affSchool: "Stuyvesant",

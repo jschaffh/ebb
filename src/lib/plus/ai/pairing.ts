@@ -463,8 +463,8 @@ const lineUp = (team: TeamRead, pair: Pair, size: 1 | 2) =>
 
 /** Whether a paste's debaters are the ones a team has. */
 interface Fit {
-    /** One of them is, by a last name or an initial. */
-    some: boolean;
+    /** The letters behind each half of a name that says one of them is: 1 for an initial. */
+    shared: number[];
     /**
      * One of them cannot be. A first name beside a last name says nothing either
      * way, and nor does a nickname, unless the schools are two as well.
@@ -474,14 +474,20 @@ interface Fit {
     maybe: boolean;
 }
 
-function fitOf(pair: Pair, next: (Slot | undefined)[], school: SchoolMatch): Fit {
-    const each = pair.flatMap((old, i) =>
-        next[i] && !isEmpty(old) ? [likeness(old, next[i])] : [],
+/** The letters that two names for one debater have in common, for each half that both have. */
+const sharedBy = (old: Debater, next: Debater): number[] =>
+    (["first", "last"] as const)
+        .map((half) => Math.min(lettersOf(old[half]).length, lettersOf(next[half]).length))
+        .filter(Boolean);
+
+function fitOf(pair: Pair, next: Seats, school: SchoolMatch): Fit {
+    const met = pair.flatMap((old, i) =>
+        next[i] && !isEmpty(old) ? [{ old, next: next[i], fit: likeness(old, next[i]) }] : [],
     );
-    const maybe = each.includes(NICKNAME);
+    const maybe = met.some(({ fit }) => fit === NICKNAME);
     return {
-        some: each.some((fit) => fit > 1),
-        other: each.includes(0) || (maybe && school === 0),
+        shared: met.flatMap((m) => (m.fit > 1 ? sharedBy(m.old, m.next) : [])),
+        other: met.some(({ fit }) => fit === 0) || (maybe && school === 0),
         maybe,
     };
 }
@@ -497,15 +503,29 @@ const ONLY_NAMES = 1;
  */
 function sameness(team: TeamRead, had: Team, size: 1 | 2): number {
     const school = schoolMatch(team.school, had.school);
-    const { some, other, maybe } = fitOf(had.pair, lineUp(team, had.pair, size), school);
-    if (other && !some) return 0;
-    const names = some && !other ? 1 : 0;
+    const { shared, other, maybe } = fitOf(had.pair, lineUp(team, had.pair, size), school);
+    if (other && shared.length === 0) return 0;
+    const names = shared.length > 0 && !other ? 1 : 0;
     if (school === 0) return names * ONLY_NAMES;
     const sure = (school ? 3 + school : 0) + 2 * names;
     return sure || (maybe && !other ? ONLY_NAMES : 0);
 }
 
 const across = (side: Side): Side => (side === "aff" ? "neg" : "aff");
+
+const isBlank = (team: TeamRead) => !team.school && !team.code && team.debaters.length === 0;
+
+/**
+ * How sure it is that the only team in a paste is the one Round Info has on the
+ * other side, by the names alone. Such a paste is mostly about the opponent, so
+ * one initial is chance, and a person has to say it of one name or of initials.
+ */
+function loneSameness(team: TeamRead, had: Team, size: 1 | 2): number {
+    const { shared } = fitOf(had.pair, lineUp(team, had.pair, size), null);
+    const inFull = shared.some((letters) => letters > 1);
+    if (shared.length > 1 && inFull) return sameness(team, had, size);
+    return shared.length > 1 || inFull ? ONLY_NAMES : 0;
+}
 
 /**
  * How sure it is that the paste has Round Info's teams on each other's sides, and
@@ -518,7 +538,12 @@ function crossing(read: PairingRead, scouting: Scouting, size: 1 | 2): number {
             .map((side) => sameness(read[side], teamOn(scouting, seat(side)), size))
             .reduce((a, b) => a + b);
     const moved = sum(across);
-    return moved > sum((side) => side) ? moved : 0;
+    if (moved <= sum((side) => side)) return 0;
+    const lone = (["aff", "neg"] as const).find((side) => isBlank(read[across(side)]));
+    const from = lone && teamOn(scouting, across(lone));
+    return from && !schoolMatch(read[lone].school, from.school)
+        ? loneSameness(read[lone], from, size)
+        : moved;
 }
 
 /**
@@ -558,8 +583,8 @@ function placed(
 ): Placed {
     const there = lineUp(team, old.pair, size);
     const match = schoolMatch(team.school, old.school);
-    const { some, other } = fitOf(old.pair, there, match);
-    const strangers = other && !some;
+    const { shared, other } = fitOf(old.pair, there, match);
+    const strangers = other && shared.length === 0;
     // A school the model spells out is not made up when Round Info has it too.
     const typed = said(team.school)
         ? undefined

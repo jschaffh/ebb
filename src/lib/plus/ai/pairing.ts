@@ -314,6 +314,10 @@ function agrees(a: string, b: string): boolean {
     return x.startsWith(y) || y.startsWith(x);
 }
 
+/** Whether one first name is short for the other, as Sam is. Bo and Bob are two. */
+const isCutShort = (a: string, b: string) =>
+    agrees(a, b) && Math.min(lettersOf(a).length, lettersOf(b).length) > 2;
+
 /** A debater out of a paste, and whether their initial could be their partner's. */
 type Slot = Debater & { guess?: boolean };
 
@@ -338,11 +342,13 @@ function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
     const named = debaters.slice(0, size).map((d) => {
         if (d.last || size === 1) return d;
         // Whose initial is whose may be settled already, and then it is no guess.
-        const known = old.find(
-            (o) => lettersOf(o.last) && lettersOf(o.first) === lettersOf(d.first),
-        );
-        const theirs = known && coded.some((c) => agrees(c.last, known.last));
-        return theirs ? { first: d.first, last: known.last } : d;
+        const whole = old.filter(isWhole);
+        const near = whole.filter((o) => isCutShort(o.first, d.first));
+        const known =
+            whole.find((o) => lettersOf(o.first) === lettersOf(d.first)) ??
+            (near.length === 1 ? near[0] : undefined);
+        const theirs = known && coded.find((c) => agrees(c.last, known.last));
+        return theirs ? { first: d.first, last: theirs.last } : d;
     });
     if (size === 1) {
         const [name, code] = [named[0], coded[0]];
@@ -360,9 +366,14 @@ function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
     const open = left.filter((initial) => !isTaken(initial));
     const initials = [...open, ...left.filter(isTaken)];
     // Read once, since the second of a pair is as much a guess as the first.
-    const guess = new Set((open.length > 0 ? open : left).map(lettersOf)).size > 1;
+    const several = (some: string[]) => new Set(some.map(lettersOf)).size > 1;
+    const guess = several(open.length > 0 ? open : left);
+    // A first name that Round Info does not have may be a nickname for one that it does.
+    const either = several(left) || left.some(isTaken);
     const slots: Slot[] = named.map((d) =>
-        d.last || initials.length === 0 ? d : { first: d.first, last: initials.shift()!, guess },
+        d.last || initials.length === 0
+            ? d
+            : { first: d.first, last: initials.shift()!, guess: either },
     );
     while (slots.length < 2 && initials.length > 0) {
         slots.push({ first: "", last: initials.shift()!, guess });
@@ -737,18 +748,27 @@ function teamChanges(
 
         const code = seen.words(team.code) ? plain(team.code) : "";
         const isSaid = (part: string) => seen.words(part) || code.includes(plain(part));
+        const nicknamed = now.pair.map((had, i) => {
+            const found = now.next[i];
+            return found !== undefined && isPartial(had, found);
+        });
         ([0, 1] as const).forEach((i) => {
             const seat = i === 0 ? "first" : "second";
             const [had, found] = [now.pair[i], now.next[i]];
-            const partial = found !== undefined && isPartial(had, found);
-            const value = found && !(partial && crossed) ? merged(had, found) : had;
-            const [was, after] = [fullName(scouting[side][seat]), fullName(value)];
+            const current = scouting[side][seat];
+            // The one a nickname leaves over may be the debater typed beside it.
+            const either = nicknamed[1 - i] && isEmpty(had);
+            const partial = nicknamed[i] || either;
+            // A team that moves takes no name but its own over one that was there.
+            const brings = crossed && partial && !(either && isEmpty(current));
+            const value = found && !brings ? merged(had, found) : had;
+            const [was, after] = [fullName(current), fullName(value)];
             if (after === was) return;
             // What Round Info has already is nothing the model made up.
             const own = !found || after === fullName(had);
             const written = own || (isSaid(found.first) && isSaid(found.last));
             const guessed = isGuess(now.pair, now.next, i, size);
-            const named = partial ? (crossed ? "kept" : "name") : undefined;
+            const named = partial ? (brings ? "kept" : "name") : undefined;
             const doubt = !written ? "unseen" : (named ?? (guessed ? "guess" : undefined));
             rows.push({
                 field: `${side}.${seat}`,

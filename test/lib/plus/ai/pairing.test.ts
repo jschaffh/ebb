@@ -307,12 +307,18 @@ describe("what Round Info already says", () => {
             "aff.first": "Ana W (guess)",
             "aff.second": "Bo N (guess)",
         });
-        // An initial with a whole name of its own leaves one for Henry.
+        // An initial with a whole name of its own leaves one for Henry, who may
+        // still be the one that has it, by another first name.
         for (const names of [team(["", "K"], ["Sam", "L"]), team(["", ""], ["Sam", "Lee"])]) {
             expect(over(names, { code: "LK", debaters: henry })).toEqual({
-                "aff.first": "Henry K",
+                "aff.first": "Henry K (guess)",
             });
         }
+        const hen = team(["", ""], ["Hen", "Lee"]);
+        expect(over(hen, { code: "LK", debaters: henry })).toEqual({
+            "aff.first": "K",
+            "aff.second": "Henry Lee",
+        });
     });
 
     it("marks a last name that could be either partner's", () => {
@@ -505,6 +511,48 @@ describe("what Round Info already says", () => {
             ["Elizabeth", "Wang"],
         ]);
         expect(full.kept).toEqual(team(["Michael", "Ng"], ["Elizabeth", "Wang"]));
+    });
+
+    it("does not put one debater in both seats by a nickname", () => {
+        const read = (names: Scouting["aff"], code: string, ...firsts: string[]) => {
+            const scouting = named({ affSchool: "Lynbrook", aff: names });
+            const debaters = firsts.map((first) => ({ first, last: null }));
+            const answer = answered({ aff: { school: "Lynbrook", code, debaters } });
+            const pasted = `AFF Lynbrook ${code} ${firsts.join(" ")}`;
+            const changes = changesFor(answer, pasted, "policy", scouting);
+            const kept = applyPairing(scouting, changes.filter(isTrusted)).aff ?? names;
+            return { told: told(changes), kept };
+        };
+        const wu = team(["Mike", "Wu"]);
+        expect(read(wu, "WW", "Elizabeth", "Michael")).toEqual({
+            told: { "aff.first": "Elizabeth Wu (name)", "aff.second": "Michael W (name)" },
+            kept: wu,
+        });
+        const second = team(["", ""], ["Mike", "Ng"]);
+        expect(read(second, "WN", "Michael", "Elizabeth")).toEqual({
+            told: { "aff.first": "Michael W (name)", "aff.second": "Elizabeth Ng (name)" },
+            kept: second,
+        });
+        // The one that a card names may be either of them.
+        for (const [names, code] of [
+            [team(["Mike", "Ng"]), "WN"],
+            [wu, "WW"],
+        ] as const) {
+            expect(read(names, code, "Michael").told, code).toEqual({
+                "aff.second": "Michael W (guess)",
+            });
+        }
+        // Bo is no Bob, whose name may still be Robert.
+        const bob = team(["Bob", "McDonald"]);
+        expect(read(bob, "MP", "Robert", "Bo")).toEqual({
+            told: { "aff.first": "Robert McDonald (name)", "aff.second": "Bo P (name)" },
+            kept: bob,
+        });
+        // The same first name says which one is the partner.
+        expect(read(wu, "WW", "Elizabeth", "Mike")).toEqual({
+            told: { "aff.second": "Elizabeth W" },
+            kept: team(["Mike", "Wu"], ["Elizabeth", "W"]),
+        });
     });
 
     it("replaces another team's name whole", () => {
@@ -835,6 +883,16 @@ describe("teams that trade sides", () => {
             "neg.first": "Mike Ng (kept)",
             "neg.second": "Liz Wang (kept)",
         });
+
+        // A partner who is not known yet may be the nickname, so there is none to
+        // bring, and the other team's name does not stay in the way.
+        const single = { ...mike, aff: team(["Mike", "Ng"]) };
+        const half = entered(single, found, pasted);
+        expect(half.now).toEqual(turned(single));
+        expect(told(half.changes)["neg.second"]).toBe(" (kept)");
+        const open = entered(named({ affSchool: "Stuyvesant", aff: single.aff }), found, pasted);
+        expect(open.now.neg).toEqual(single.aff);
+        expect(told(open.changes)["neg.second"]).toBe("Elizabeth W (name)");
 
         // Without a school it takes a person to say that this is the same team.
         const alone = named({ aff: mike.aff });

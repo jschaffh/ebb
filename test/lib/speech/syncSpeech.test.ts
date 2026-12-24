@@ -1437,6 +1437,40 @@ describe("words that only one side has the newer of", () => {
         expect(fake.texts()).toContain(`analytic: ${NEW}`);
     });
 
+    it("are the flow's when CardMirror opens a line as it was in the middle of typing it", async () => {
+        const { fake } = await synced(PAIR);
+        const said = "Not unique at all, and the link turns it";
+        fake.edit((lines) =>
+            lines.map((line) =>
+                line.text === "Not unique at all" ? { ...line, text: said } : line,
+            ),
+        );
+        await settle();
+        expect(column("DA")[1]).toBe(said);
+        const saved = fake.lines.map((line) =>
+            line.text === said ? { ...line, text: "Not unique at all, and the li" } : line,
+        );
+        fake.quit();
+        await settle(1_000);
+        fake.restart(saved);
+        await settle();
+        expect(column("DA")[1]).toBe(said);
+        expect(fake.texts()).toContain(`analytic: ${said}`);
+    });
+
+    it("are the doc's when it was cut short there while ebb was not looking", async () => {
+        const { fake, sync } = await synced(PAIR);
+        sync.stop();
+        fake.edit((lines) =>
+            lines.map((line) =>
+                line.text === "Not unique at all" ? { ...line, text: "Not unique" } : line,
+            ),
+        );
+        start(fake);
+        await settle();
+        expect(column("DA")[1]).toBe("Not unique");
+    });
+
     it("are the flow's when it was reworded while a question was open", async () => {
         loadPages(PAIR);
         const fake = new FakeCardMirror();

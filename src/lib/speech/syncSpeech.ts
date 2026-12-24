@@ -221,6 +221,8 @@ export class SpeechSync {
     private memory: DocMemory | null = null;
     /** Whether the doc and the flow have not been put side by side since a start. */
     private first = true;
+    /** What is known of the doc that they were last put side by side in, since a start. */
+    private settledWith: DocMemory | null = null;
     /** Whether they ever were, in this run or one before it. */
     private met = false;
     /** Lines whose words ebb has just changed, so their next stamp is of its making. */
@@ -1659,6 +1661,9 @@ export class SpeechSync {
         const said = new Map<string, string>();
         // CardMirror can have opened the doc as it was saved some time before.
         const isReopened = this.first && memory.run !== undefined && memory.run !== this.run;
+        // ebb was there until it closed, so what was cut short in it is from before that,
+        // from the middle of typing it. Someone else's doc can have been worked on since.
+        const isSaved = isReopened && this.settledWith === memory && !this.coEditing;
         const alike = new Map(
             cellsOf(flow).flatMap(({ id, text }) =>
                 inDoc.get(id) === text ? [[id, text] as const] : [],
@@ -1685,7 +1690,9 @@ export class SpeechSync {
             // Nobody has touched one that is just as ebb put it in, so the flow has been
             // changed since, whoever's ebb that was.
             const isPlain = was === undefined && !this.first && memory.bare[id] === stamps.get(id);
-            const last = (isSent || isPlain) && !isOld ? there : lastAlike(text, there, since);
+            const isCutShort = isSaved && !role && was === text && text.startsWith(there);
+            const isTheirs = isCutShort || ((isSent || isPlain) && !isOld);
+            const last = isTheirs ? there : lastAlike(text, there, since);
             if (last !== null && (!role || was !== undefined)) said.set(id, last);
             if (role || was !== undefined) continue;
             if (said.has(id) || id in memory.retired || this.saidAs.has(id)) back.add(id);
@@ -2331,6 +2338,7 @@ export class SpeechSync {
         }
         this.first = false;
         this.met = true;
+        this.settledWith = memory;
         if (this.run !== null) memory.run = this.run;
         this.isSwitched = false;
         this.isUndone = false;

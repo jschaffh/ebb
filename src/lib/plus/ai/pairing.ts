@@ -244,7 +244,9 @@ function isoDay(year: number, month: number, day: number): string {
 
 // --- Debaters ------------------------------------------------------------------
 
-const APOSTROPHE_OR_HYPHEN = /['\u2019-]/;
+/** One last name, or its initial: "Ng", "N", "O'Brien", "McDonald". */
+const ONE_NAME = "\\p{Lu}(?:\\p{Ll}*|['\\u2019]\\p{Lu}\\p{Ll}+|\\p{Ll}+\\p{Lu}\\p{Ll}+)";
+const HYPHENATED = new RegExp(`^(${ONE_NAME})-(${ONE_NAME})$`, "u");
 /** Two capitals with what follows each: "WN", "AnS", and "WiNe" for a school that has two of one code. */
 const TWO_CAPITALS = /^(\p{Lu}\p{Ll}*)(\p{Lu}\p{Ll}*)$/u;
 
@@ -259,7 +261,19 @@ function isLastName(code: string, letters: string, size: 1 | 2): boolean {
     if (/^\p{Lu}\p{Ll}+$/u.test(letters)) return true;
     const long = letters.length >= 5 && /^\p{Lu}/u.test(letters);
     if (!long || /\s/.test(code) || (letters.match(/\p{Ll}/gu) ?? []).length < 2) return false;
-    return size === 1 || APOSTROPHE_OR_HYPHEN.test(code) || /^Ma?c\p{Lu}\p{Ll}{2}/u.test(letters);
+    return size === 1 || /['\u2019]/.test(code) || /^Ma?c\p{Lu}\p{Ll}{2}/u.test(letters);
+}
+
+const isLastNameOf = (name: string, old: Pair) =>
+    old.some((o) => o.last.trim() !== "" && plain(o.last.trim()) === plain(name.trim()));
+
+/**
+ * The two partners in "Wang-Ng". One debater can have that last name too, so it
+ * is one when Round Info says so.
+ */
+function partners(name: string, old: Pair): string[] {
+    const [, one, two] = name.trim().match(HYPHENATED) ?? [];
+    return one && !isLastNameOf(name, old) ? [one, two] : [];
 }
 
 /**
@@ -267,13 +281,17 @@ function isLastName(code: string, letters: string, size: 1 | 2): boolean {
  * names or two last initials. One debater is a first initial and a last one,
  * which is how `teamCode` writes them back.
  */
-function fromCode(code: string, size: 1 | 2): Debater[] {
-    const joined = code.split(/\s*[&/+]\s*|\s+and\s+/i).filter(Boolean);
+function fromCode(code: string, size: 1 | 2, old: Pair): Debater[] {
+    const pair = size === 2 ? partners(code, old) : [];
+    const joined = pair.length > 0 ? pair : code.split(/\s*[&/+]\s*|\s+and\s+/i).filter(Boolean);
     const typed = code.replace(/[^\p{L}]/gu, "");
     // A chat message may not bother with capitals.
     const letters =
         typed.length === 2 && typed === typed.toLowerCase() ? typed.toUpperCase() : typed;
-    if (joined.length === 1 && isLastName(code.trim(), letters, size)) {
+    if (
+        joined.length === 1 &&
+        (isLastNameOf(code, old) || isLastName(code.trim(), letters, size))
+    ) {
         return [{ first: "", last: code.replace(/[^\p{L}'\u2019-]/gu, "") }];
     }
     const [, one, two] = letters.match(TWO_CAPITALS) ?? [];
@@ -305,8 +323,16 @@ const isSame = (a: Debater, b: Debater) => agrees(a.first, b.first) && agrees(a.
 
 /** The team's debaters. A name wins over a code, and a code fills what no name does. */
 function debatersOf(team: TeamRead, size: 1 | 2, old: Pair): Slot[] {
-    const coded = fromCode(team.code, size);
-    const named = team.debaters.slice(0, size).map((d) => {
+    const coded = fromCode(team.code, size, old);
+    const [only] = team.debaters;
+    const pair = size === 2 && team.debaters.length === 1 && !only.first ? only.last : "";
+    // A code for other initials says that the two halves are one debater.
+    const halves = partners(pair, old).filter(
+        (half) => coded.length < 2 || coded.some((c) => agrees(c.last, half)),
+    );
+    const debaters =
+        halves.length === 2 ? halves.map((last) => ({ first: "", last })) : team.debaters;
+    const named = debaters.slice(0, size).map((d) => {
         if (d.last || size === 1) return d;
         // Whose initial is whose may be settled already, and then it is no guess.
         const known = old.find((o) => o.last.trim() && plain(o.first.trim()) === plain(d.first));

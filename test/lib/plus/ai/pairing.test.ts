@@ -123,11 +123,28 @@ describe("names and codes", () => {
         ["policy", "O'Brien", ["O'Brien"]],
         ["policy", "McDonald", ["McDonald"]],
         ["policy", "MacLeod", ["MacLeod"]],
-        ["policy", "Taylor-Ward", ["Taylor-Ward"]],
+        ["policy", "Wang-Ng", ["Wang", "Ng"]],
+        ["policy", "McDonald-O'Brien", ["McDonald", "O'Brien"]],
+        ["policy", "Wang-Ng-Wu", []],
         ["policy", "McDonald & O'Brien", ["McDonald", "O'Brien"]],
     ] as const)("reads the %s code %s as %j", (event, code, names) => {
         const found = told(changesFor(answered({ aff: { code } }), `Harker ${code}`, event));
         expect(Object.values(found)).toEqual(names);
+    });
+
+    it("reads a hyphen between two names as two partners, unless one is known to have it", () => {
+        const pasted = "Stuyvesant Wang-Ng TS";
+        const read = (aff: object, names: Scouting["aff"] = emptyScouting().aff) =>
+            told(changesFor(answered({ aff }), pasted, "pf", named({ aff: names })));
+        const two = { "aff.first": "Wang", "aff.second": "Ng" };
+        const one = [{ first: null, last: "Wang-Ng" }];
+        expect(read({ debaters: one })).toEqual(two);
+        for (const aff of [{ code: "Wang-Ng" }, { debaters: one }]) {
+            expect(read(aff, team(["Ana", "Wang"], ["Bo", "Ng"]))).toEqual({});
+            expect(read(aff, team(["", ""], ["Jo", "Wang-Ng"]))).toEqual({});
+        }
+        // T and S are the partners here, so this is only one of them.
+        expect(read({ code: "TS", debaters: one })["aff.first"]).toBe("Wang-Ng");
     });
 
     it("lets a name win over a code, and a code fill what no name does", () => {

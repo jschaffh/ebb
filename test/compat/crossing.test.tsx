@@ -5,10 +5,20 @@
  * on what is on each screen.
  */
 
+import { act } from "@testing-library/react";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { connected, seated, settle, type App, type AppName, type start } from "./apps";
+import {
+    connected,
+    pause,
+    seated,
+    settle,
+    until,
+    type App,
+    type AppName,
+    type start,
+} from "./apps";
 import { createNet } from "./net";
 
 const HOST = "a".repeat(64);
@@ -238,5 +248,141 @@ describe("two rounds started from one flow", () => {
             await a.toStart();
             await a.openAlone(mine);
             expect(lines(a)).toEqual(LINES);
+        }));
+});
+
+describe("two people who write in one blank cell while they are not connected", () => {
+    it.each(PAIRS)("keep both lines, %s hosting %s", (hosting, joining) =>
+        seated(async (seat) => {
+            const { net, a, b, mine, theirs } = await together(seat, hosting, joining);
+            // The rows over it are blank cells that both of them have.
+            await a.type(2, 1, "answer to three");
+            await settle(net);
+            await b.close();
+            await a.close();
+            await a.openAlone(mine);
+            await a.type(0, 1, "no link, says A");
+            await a.close();
+            await b.openAlone(theirs);
+            await b.type(0, 1, "turn the impact");
+            await b.type(3, 0, "four, reworded");
+            await b.close();
+
+            said = [];
+            await a.open(mine);
+            await b.open(theirs);
+            await connected(a, b);
+            await settle(net);
+            for (const app of [a, b]) {
+                expect(lines(app, 1).toSorted()).toEqual(
+                    ["answer to three", "no link, says A", "turn the impact", null].toSorted(),
+                );
+                expect(lines(app)).toEqual(["one", "two", "three", "four, reworded"]);
+            }
+            expect(lines(a, 1)).toEqual(lines(b, 1));
+            expect(said.join()).toContain("both wrote in one cell");
+
+            // It is settled, and coming back again adds nothing.
+            net.cut(HOST, GUEST);
+            await connected(a, b);
+            await settle(net);
+            for (const app of [a, b]) expect(lines(app, 1)).toHaveLength(4);
+        }),
+    );
+});
+
+describe("two versions of one file, with a partner on ebb", () => {
+    /** One flow on both machines, before anybody has shared it. */
+    async function sentOver(seat: typeof start) {
+        const net = createNet();
+        const a = await seat("plus", HOST, net);
+        const b = await seat("ebb", GUEST, net);
+        for (const app of [a, b]) app.sharing(false);
+        const path = await a.create();
+        for (const [row, line] of LINES.entries()) await a.type(row, 0, line);
+        await a.type(1, 1, "answer to two");
+        await a.save();
+        await a.toStart();
+        b.files.set(path, a.files.get(path)!);
+        const share = async () => {
+            for (const app of [a, b]) app.sharing(true);
+            // ebb connects only where the round was on screen when the code was typed.
+            await b.openAlone(path);
+            await a.openAlone(path);
+            await b.join(await a.share());
+            await settle(net);
+        };
+        return { net, a, b, path, share };
+    }
+
+    it.each(["a", "b"] as const)("are one again where only one was flowed on: %s", (who) =>
+        seated(async (seat) => {
+            const { net, a, b, path, share } = await sentOver(seat);
+            const on = who === "a" ? a : b;
+            await on.open(path);
+            await on.type(4, 0, "flowed on");
+            await on.type(0, 1, "answer to one");
+            await on.save();
+            await on.close();
+            await share();
+            await connected(a, b);
+            await settle(net);
+            for (const app of [a, b]) {
+                expect(lines(app)).toEqual([...LINES, "flowed on"]);
+                expect(lines(app, 1)).toEqual(["answer to one", "answer to two"]);
+            }
+            await b.type(5, 0, "together");
+            await settle(net);
+            expect(lines(a)).toEqual([...LINES, "flowed on", "together"]);
+        }),
+    );
+
+    it("are not shared where a line is different, and the host is told", () =>
+        seated(async (seat) => {
+            const { a, b, path, share } = await sentOver(seat);
+            await b.open(path);
+            await b.run("cell.insert", 1, 0);
+            await b.type(1, 0, "between, by B");
+            await b.save();
+            await b.close();
+            await share();
+            await pause(300);
+            expect(said.join()).toContain("has another version of this flow");
+            expect(a.peers()).toHaveLength(0);
+            expect(b.peers()).toHaveLength(0);
+            expect(lines(a)).toEqual(LINES);
+            expect(lines(b)).toEqual(["one", "between, by B", "two", "three", "four"]);
+
+            // With their own copy out of the way they get the round.
+            await b.close();
+            const own = b.files.get(path)!;
+            b.files.delete(path);
+            const joined = await b.join(await a.share());
+            await b.openAlone(joined);
+            await b.join(await a.share());
+            await connected(a, b);
+            await settle(createNet());
+            expect(lines(b)).toEqual(LINES);
+            expect(own).toContain("between, by B");
+        }));
+});
+
+describe("a round taken from ebb to ebb+ while a partner on ebb still has it open", () => {
+    it("says what they have to do, and connects them once they have", () =>
+        seated(async (seat) => {
+            const { net, a, b, mine } = await together(seat, "ebb", "ebb");
+            await a.close();
+            await settle(net);
+            const me = await seat("plus", "c".repeat(64), net, a);
+            await me.openAlone(mine);
+            await b.join(await me.share());
+            await until(() => said.length > 0);
+            expect(said.join()).toContain("press End session in ebb");
+            await act(() => b.at.runtime.endSession());
+            await b.join(await me.share());
+            await connected(me, b);
+            await b.type(4, 0, "and on");
+            await settle(net);
+            expect(lines(me)).toEqual([...LINES, "and on"]);
         }));
 });

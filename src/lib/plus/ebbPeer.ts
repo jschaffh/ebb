@@ -36,6 +36,8 @@ import { rebaseRuns } from "@/lib/grid/textRuns";
 import type { CellMeta } from "@/lib/model/flow";
 
 import { mapValues, PLUS_MARKS, split, withSourceKey } from "./ebbCompat";
+import { keptApart } from "./sameCell";
+import { compareVersions, isWhole } from "./twoVersions";
 
 /**
  * How ebb+ says what it is, in the list ebb leaves empty and reads nothing from.
@@ -220,23 +222,91 @@ export function withoutStrays(doc: CollabDoc): CollabDoc | null {
 
 const holdsDoc = (msg: WireMessage) => msg.type === "state" || msg.type === "delta";
 
-/** A connection to a peer on ebb, for the sync to run over. `mine` is the live replica. */
-export function linkToEbb(conn: PeerConn, mine: () => CollabDoc): PeerConn {
+/** What a link to a partner can come to that a debater has to be told. */
+export type LinkNews =
+    /** They have another version of the file, so nothing is shared with them. */
+    | "apart"
+    /** Both wrote in one cell while apart, and both lines were kept. */
+    | "both";
+
+/** What a link goes by, besides the connection. */
+export interface LinkDeps {
+    /** The live replica. */
+    mine: () => CollabDoc;
+    /** This side, as the writer of what it says of its own accord. */
+    me: string;
+    tell: (news: LinkNews) => void;
+    schedule: (fn: () => void, ms: number) => () => void;
+}
+
+/** What the two wrote in one cell while apart, as this side says it now. */
+const keptNow = (theirs: CollabDoc, { mine, me }: LinkDeps) =>
+    keptApart(theirs, mine(), { ms: Date.now(), counter: 0, actor: me });
+
+/** How long someone on ebb has to say what is in their copy before they get this one. */
+const ASK_MS = 3_000;
+
+/**
+ * A connection to a peer on ebb, for the sync to run over. `asks` is whether they have
+ * the round already, and so are asked for all of it before they are sent this side's.
+ */
+export function linkToEbb(conn: PeerConn, deps: LinkDeps, asks = false): PeerConn {
+    const { mine, tell, schedule } = deps;
     const emptied: Emptied = new Map();
+    /** This side's copy, for as long as it waits for theirs. */
+    let waiting: { msg: WireMessage; stop: () => void } | null = null;
+    let isCompared = false;
+
+    const sendState = (msg: WireMessage) => {
+        conn.send(holdsDoc(msg) ? { ...msg, doc: forEbb(msg.doc) } : msg);
+        // ebb answers the whole document with what is later than anything in
+        // it, person by person, and lines typed with no session up are
+        // nobody's: the later of two people's hides the other's. Asked by
+        // someone who has seen only the file, it sends every line it has.
+        conn.send({ type: "vector", seen: emptyVector() });
+    };
+    const letGo = () => {
+        const held = waiting;
+        waiting = null;
+        held?.stop();
+        if (held) sendState(held.msg);
+    };
+
     return {
         ...conn,
         send(msg) {
-            conn.send(holdsDoc(msg) ? { ...msg, doc: forEbb(msg.doc) } : msg);
-            // ebb answers the whole document with what is later than anything in
-            // it, person by person, and lines typed with no session up are
-            // nobody's: the later of two people's hides the other's. Asked by
-            // someone who has seen only the file, it sends every line it has.
-            if (msg.type === "state") conn.send({ type: "vector", seen: emptyVector() });
+            if (msg.type !== "state") {
+                conn.send(holdsDoc(msg) ? { ...msg, doc: forEbb(msg.doc) } : msg);
+            } else if (asks && !isCompared) {
+                waiting = { msg, stop: schedule(letGo, ASK_MS) };
+                conn.send({ type: "vector", seen: {} });
+            } else sendState(msg);
         },
         onMessage: (cb) =>
             conn.onMessage((msg) => {
                 if (!holdsDoc(msg)) return cb(msg);
-                cb({ ...msg, doc: fromEbb(msg.doc, mine(), emptied) });
+                const isAll = msg.type === "state" || (waiting !== null && isWhole(msg.doc));
+                const { isApart, fills } =
+                    isAll && !isCompared
+                        ? compareVersions(mine(), msg.doc)
+                        : { isApart: false, fills: null };
+                if (isApart) {
+                    waiting?.stop();
+                    waiting = null;
+                    return tell("apart");
+                }
+                isCompared ||= isAll;
+                const doc = fromEbb(msg.doc, mine(), emptied);
+                const both = isAll ? keptNow(doc, deps) : null;
+                cb({ ...msg, doc });
+                letGo();
+                for (const more of [fills, both]) {
+                    if (!more) continue;
+                    // Heard here as if they had sent it, and sent to them.
+                    cb({ type: "delta", doc: more });
+                    conn.send({ type: "delta", doc: forEbb(more) });
+                }
+                if (both) tell("both");
                 const strays = withoutStrays(msg.doc);
                 if (strays) conn.send({ type: "delta", doc: strays });
             }),
@@ -281,17 +351,22 @@ export function bothMarks(theirs: CollabDoc, mine: CollabDoc): CollabDoc | null 
 }
 
 /** A connection to a peer on ebb+, for the sync to run over. */
-export function linkToPlus(conn: PeerConn, mine: () => CollabDoc): PeerConn {
+export function linkToPlus(conn: PeerConn, deps: LinkDeps): PeerConn {
     return {
         ...conn,
         onMessage: (cb) =>
             conn.onMessage((msg) => {
-                const both = msg.type === "state" ? bothMarks(msg.doc, mine()) : null;
+                if (msg.type !== "state") return cb(msg);
+                const marks = bothMarks(msg.doc, deps.mine());
+                const lines = keptNow(msg.doc, deps);
                 cb(msg);
-                if (!both) return;
-                // Heard here as if they had sent it, and sent to them.
-                cb({ type: "delta", doc: both });
-                conn.send({ type: "delta", doc: both });
+                for (const more of [marks, lines]) {
+                    if (!more) continue;
+                    // Heard here as if they had sent it, and sent to them.
+                    cb({ type: "delta", doc: more });
+                    conn.send({ type: "delta", doc: more });
+                }
+                if (lines) deps.tell("both");
             }),
     };
 }

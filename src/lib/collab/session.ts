@@ -14,7 +14,14 @@
  */
 
 import { setPresences } from "@/lib/grid/presenceBridge";
-import { CAPABILITIES, linkToEbb, linkToPlus, saysEbb } from "@/lib/plus/ebbPeer";
+import {
+    CAPABILITIES,
+    linkToEbb,
+    linkToPlus,
+    saysEbb,
+    type LinkDeps,
+    type LinkNews,
+} from "@/lib/plus/ebbPeer";
 
 import type { Contacts } from "./contacts";
 import { collabSettings, type CollabSettings } from "./enabled";
@@ -221,7 +228,18 @@ export interface CollabSessionDeps {
     onMet?: (endpointId: string) => void;
     /** Fires when a peer says where it stands on a speech doc. */
     onSync?: (endpointId: string, word: SyncWord) => void;
+    /** Fires for what a debater has to be told of a partner. */
+    onNews?: (peer: CollabPeer, news: PeerNews) => void;
 }
+
+/** `stuck` is someone on ebb who has the round and is not connected. */
+export type PeerNews = LinkNews | "stuck";
+
+/**
+ * How long someone on ebb who has just taken the round has to open it and connect. A
+ * session says something every five seconds.
+ */
+const STUCK_MS = 12_000;
 
 interface Live {
     conn: PeerConn;
@@ -307,6 +325,8 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
     const live = new Map<string, Live>();
     /** Peers this side reached out to, and so is the one to reach out again. */
     const dialled = new Set<string>();
+    /** Peers who were found to have another version of the file since they joined. */
+    const apart = new Set<string>();
     /** Peers the debater cut loose, which stay cut however they come back. */
     const gone = new Set<string>();
     /**
@@ -458,11 +478,19 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
         conn.close();
     }
 
+    /** Lets go of a peer whose copy is another version of the file, for good. */
+    function cutOff(peerId: string, conn: PeerConn): void {
+        conn.send({ type: "bye" });
+        farewell(peerId, conn);
+    }
+
+    /** `asks` is whether the peer has the round already, with no word on which it is. */
     function track(
         conn: PeerConn,
         peer: CollabPeer,
         readOnly: boolean,
         outbound: boolean,
+        asks = false,
     ): PeerSync | null {
         // Nothing is climbing a backoff for a peer that is here, and nothing
         // is out of reach that just answered.
@@ -535,8 +563,19 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
             // another name and outside what this side granted.
             onPosition(peer.endpointId, msg.cell, msg.type === "presence" && !readOnly, readOnly);
         });
+        const linkDeps: LinkDeps = {
+            mine: deps.doc,
+            me: endpointId,
+            schedule,
+            tell: (news) => {
+                deps.onNews?.(peer, news);
+                if (news !== "apart") return;
+                apart.add(peer.endpointId);
+                cutOff(peer.endpointId, conn);
+            },
+        };
         const sync = attachSync({
-            conn: (peer.onEbb ? linkToEbb : linkToPlus)(conn, deps.doc),
+            conn: peer.onEbb ? linkToEbb(conn, linkDeps, asks) : linkToPlus(conn, linkDeps),
             doc: deps.doc,
             apply: (incoming) => {
                 const dropped = deps.apply(incoming);
@@ -582,6 +621,26 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
         announce();
         deps.onMet?.(peer.endpointId);
         return sync;
+    }
+
+    /**
+     * Says so when someone on ebb took the round with a code and then does not
+     * connect. ebb goes on in the session it had for a round, though nobody is in it
+     * any more, and tells them that they have joined. The connection they took it on
+     * can stay up for as long as that session does, and nothing ever comes over it.
+     */
+    function watchForSession(conn: PeerConn, peer: CollabPeer): void {
+        apart.delete(conn.id);
+        let isSpeaking = false;
+        // The greeting this was called for can still be on its way round the listeners.
+        conn.onMessage(({ type }) => void (isSpeaking ||= type !== "hello"));
+        schedule(() => {
+            const held = live.get(conn.id);
+            const isHere = held && (held.conn !== conn || isSpeaking);
+            if (stopped || isHere || gone.has(conn.id) || apart.has(conn.id)) return;
+            farewell(conn.id, conn);
+            deps.onNews?.(peer, "stuck");
+        }, STUCK_MS);
     }
 
     // --- Host side ---------------------------------------------------------
@@ -674,7 +733,11 @@ export async function startCollabSession(deps: CollabSessionDeps): Promise<Colla
                 },
                 verdict.role === "viewer",
                 false,
+                // A ticket is what someone joins with, before they have the round.
+                !msg.ticket,
             );
+            const joined = live.get(remoteId);
+            if (joined && msg.ticket && saysEbb(msg)) watchForSession(conn, joined.peer);
             // A guest may hold no file at all, so the host opens with the
             // whole document rather than a delta against a seed it cannot
             // assume.

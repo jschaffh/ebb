@@ -314,7 +314,7 @@ export async function pause(ms: number): Promise<void> {
 
 /** Waits for something the two sides reach in their own time, such as a redial. */
 export async function until(ready: () => boolean): Promise<void> {
-    const late = Date.now() + 10_000;
+    const late = Date.now() + 15_000;
     while (!ready()) {
         if (Date.now() > late) throw new Error(`still waiting for ${ready}`);
         await pause(20);

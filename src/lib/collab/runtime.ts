@@ -19,6 +19,7 @@ import { rebaseHiddenSteps } from "@/lib/grid/undoHome";
 import type { FlowRound } from "@/lib/model/flow";
 import { serializeFlow } from "@/lib/persistence/flowFile";
 import { basename } from "@/lib/persistence/flowPaths";
+import { peerNews } from "@/lib/plus/joinedMessage";
 import { roundToShare } from "@/lib/plus/ownRound";
 import { writtenBy } from "@/lib/speech/flowPort";
 import { sharing } from "@/lib/speech/sharing";
@@ -64,6 +65,7 @@ import {
 import {
     startCollabSession,
     type CollabPeer,
+    type PeerNews,
     type CollabSession,
     type PendingPeer,
     type SavedByPeer,
@@ -230,6 +232,12 @@ function publish(peers: CollabPeer[]): void {
     offerToSave(peers);
 }
 
+/** Says in the corner what has come of sharing with a partner. */
+function tellNews({ endpointId, name }: CollabPeer, news: PeerNews): void {
+    const who = contactName(useFlowStore.getState().contacts, endpointId, name);
+    toast.warning(peerNews(who, news), { duration: 20_000 });
+}
+
 /**
  * Puts the round's cell names on disk the moment someone else has a copy of
  * them. A round typed with sharing off has no sidecar yet, and one nobody types
@@ -329,6 +337,7 @@ export async function startForRound(
             onContact: saveBack,
             onMet: (id) => sharing.met(id),
             onSync: (id, word) => sharing.heard(id, word),
+            onNews: tellNews,
             editing: editingHere,
         });
     } catch (err) {

@@ -712,7 +712,7 @@ describe("a round shared from ebb+ and shared again from ebb on the same compute
             await partner.save();
             await plus.save();
             await plus.toStart();
-            await partner.toStart();
+            await partner.close();
 
             await ebb.openAlone(mine);
             // ebb forgets who it has just joined when that opens a file, and connects

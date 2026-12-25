@@ -325,7 +325,11 @@ ebb+ has version numbers of its own, in `src-tauri/tauri.plus.conf.json`, and ta
 of its own, `plus-v1.0.0`. ebb's version stays in `package.json`, and the start
 screen shows both.
 
-**Once, before the first release**, make the key that signs updates:
+Without a signing key a release is one people download, and no copy of the app looks for
+a newer one. 1.0.0 went out that way.
+
+**Once, to have copies update themselves from the next release on**, make the key that
+signs updates:
 
 ```bash
 npm run tauri signer generate -- -w ~/.tauri/ebb-plus.key
@@ -351,7 +355,8 @@ git tag -s plus-v1.0.0 -m plus-v1.0.0 && git push origin plus-v1.0.0
 ```
 
 `release.yml` builds every platform into a draft and publishes it once all of them
-finish. Installed copies of ebb+ take their updates from there and nowhere else.
+finish. With a key in place, installed copies of ebb+ take their updates from there and
+nowhere else.
 
 `docs/RELEASE.md` is ebb's, and following it does not release ebb+. **Never push a
 `v*` tag here**, which `git push --tags` and `--follow-tags` would do if ebb's tags are

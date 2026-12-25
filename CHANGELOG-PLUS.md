@@ -9,6 +9,8 @@ format, and ebb+ has version numbers of its own.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-24
+
 Based on ebb 1.9.2, with the changes ebb made after it.
 
 ### Added
@@ -202,7 +204,9 @@ Based on ebb 1.9.2, with the changes ebb made after it.
 
 - **ebb+ is an app of its own.** It has its own name, icon and settings, and installs
   beside ebb. The first launch copies your ebb settings and recent flows, but not the
-  switches for shared editing and update checks. Partners save it as a new contact.
+  switches for shared editing and update checks. Partners save it as a new contact. It
+  does not look for updates yet: new versions are on
+  [its releases page](https://github.com/jschaffh/ebb/releases).
 - **Undo leaves a partner's changes alone in a column you shifted.** Undoing an
   inserted or moved cell used to put the whole column back as it was, and with it
   took back anything a partner had written there since. It now takes back only what

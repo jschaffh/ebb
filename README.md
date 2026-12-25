@@ -1,152 +1,139 @@
 <div align="center">
 
+<img src="public/icons/icon-512.png" alt="The ebb+ icon" width="112" />
+
+<br />
+
 <img src="public/logo.svg" alt="ebb+" width="200" />
 
-# ebb+
+**Keyboard-first flowing for competitive debate.**
 
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL_2.0-7c3aed.svg)](https://www.mozilla.org/MPL/2.0/)
+[![Latest release](https://img.shields.io/github/v/release/jschaffh/ebb?label=Download&color=7c3aed)](https://github.com/jschaffh/ebb/releases/latest)
 
 </div>
 
-**ebb+** is [ebb](https://github.com/shreerammodi/ebb) by Shreeram Modi with more
-features: shorthand that expands as you type, themes for the whole sheet, search
-across your flows, round reports, automatic argument numbers, and more. It takes
-ebb's updates as they come, and shares rounds and files with people who use ebb.
-See [what it adds](docs/EBB-PLUS.md) and [what changed](CHANGELOG-PLUS.md).
+**ebb+** is a desktop app for flowing debate rounds. It is
+[ebb](https://github.com/shreerammodi/ebb) by Shreeram Modi with more features. It
+shares rounds and files with people who use ebb, installs beside it, and keeps taking
+its updates. Every flow is a file on your own computer: there is no account, no server,
+and it works with no internet.
 
-ebb+ builds are on [this repository's releases
-page](https://github.com/jschaffh/ebb/releases) once one is published. The files are
-named `ebb+` on Mac and Windows, and `ebb-plus` on Linux and for the portable Windows
-app. There is no AUR package: `ebb-bin` is the original ebb, so on Arch use the
-AppImage. Otherwise ebb's own README, below, holds for ebb+ too.
+## What it adds to ebb
 
----
+- **Speech docs that follow the flow.** Meta+L keeps your speech on the flow and the
+  speech doc in CardMirror the same, both ways: each page is a hat, each answer gets its
+  heading and number, and cards bring their whole text.
+- **Argument numbers that count themselves.** Answers are numbered by the argument they
+  are beside. Meta+Enter adds another line to the same answer, and Alt+/ makes a subpoint.
+- **Your files beside the flow.** Meta+F opens your CardMirror files in a panel, ready to
+  put blocks and cards on the flow.
+- **Block headers, labels and dragging.** Alt+B makes a header, and Alt+S, Alt+I and Alt+D
+  mark an argument as starred, an impact or dropped. Pick up a block, a card or an answer
+  by its tag and move it.
+- **Shorthand.** Type `t/` and get `Turn:`. Change the list or add your own.
+- **Themes for the whole sheet**, and an editor to make your own.
+- **Find a flow.** Press `/` on the start screen and type anything you remember of a round.
+- **Round reports**, one line per speech, in the format the wiki uses.
+- **AI, only if you want it.** Off until you turn it on, with an API key of your own. It
+  fills in Round Info from a pasted pairing or drafts a round report when you press the
+  button, and at no other time. Many tournaments restrict AI during rounds.
 
-**ebb** is a modern, keyboard-first editor for flowing competitive debate
-rounds. ebb is open source under the [Mozilla Public License
-2.0](https://www.mozilla.org/MPL/2.0/).
+[CHANGELOG-PLUS.md](CHANGELOG-PLUS.md) has every change. Meta is Command on a Mac and
+Ctrl everywhere else, and Alt is Option on a Mac.
+
+The CardMirror features need a CardMirror that has them. ebb+ says so if yours does not.
 
 ## Installing
 
-Desktop builds are found on the [releases page](https://github.com/shreerammodi/ebb/releases).
+Get the newest version from the [releases
+page](https://github.com/jschaffh/ebb/releases/latest). The first launch copies your
+settings and recent flows from ebb if you have it, and changes nothing there.
 
-### MacOS
+ebb+ is not signed with a paid certificate, so your computer asks before it opens it the
+first time.
 
-Requires macOS 11 (Big Sur) or later.
+### Mac
 
-1. Download `ebb_<version>_universal.dmg`. One build covers both Apple Silicon
-   and Intel Macs.
+Needs macOS 11 (Big Sur) or later, on Apple Silicon or Intel.
 
-2. Open the `*.dmg` file, and drag ebb to your Applications folder.
+1. Download the file that ends in `universal.dmg`.
+2. Open it and drag ebb+ to your Applications folder.
+3. Open ebb+. If macOS says it cannot check it for malicious software, go to System
+   Settings > Privacy & Security, scroll down, and click Open Anyway.
 
-On first launch, you will need to authorize the app to open since it's unsigned.
-
-If you see:
-
-> Can’t be opened because Apple cannot check it for malicious software
-
-go to System Settings > Privacy & Security > scroll down > click "Open Anyway".
-
-If instead you see:
-
-> "ebb.app" is damaged and can't be opened. You should move it to the Trash
-
-this is macOS Gatekeeper quarantining the download, not actual damage. Remove
-the quarantine flag in Terminal, then open the app normally:
+If macOS says ebb+ "is damaged and can't be opened", it is only quarantining the
+download. Run this in Terminal and open it again:
 
 ```bash
-xattr -dr com.apple.quarantine /Applications/ebb.app
+xattr -dr com.apple.quarantine "/Applications/ebb+.app"
 ```
-
-If you would like a standalone copy instead of an installer, download
-`ebb_<version>_universal.app.tar.gz` and unarchive it. Unarchive it on the Mac
-you will run it on: sending the unarchived `ebb.app` through a Windows machine,
-a cloud-drive "download as zip", or a FAT-formatted drive breaks the app's code
-signature, and macOS then refuses to launch it with no error message.
 
 ### Windows
 
-Installer:
+- **Installer:** download the file that ends in `-setup.exe` and run it.
+- **Portable:** download the file that ends in `-portable.exe` and run it. It installs
+  nothing, and does not open `.ebb` files by a double-click.
 
-1. Download `*-setup.exe`
-2. Run the installer
-
-Portable:
-
-1. Download `*-portable.exe`
-2. Run it directly. It does not need installation.
-
-The portable app does not register `.ebb` file associations. On first launch of
-either build, you may see "Windows protected your PC." Click More info > Run
-anyway.
+If Windows says it protected your PC, click More info > Run anyway.
 
 ### Linux
 
-Arch Linux:
-
-1. Install [`ebb-bin`](https://aur.archlinux.org/packages/ebb-bin) from the AUR:
-
-```bash
-yay -S ebb-bin        # or paru -S ebb-bin
-```
-
-Updates arrive through `pacman`. Update checks in the app are off by default;
-leave them off so `pacman` owns the binary.
-
-Other distributions:
-
-1. Download the `*.AppImage` file.
-2. Make it executable and run it:
+Download the file that ends in `.AppImage`, make it executable and run it. There are
+`.deb` and `.rpm` packages too.
 
 ```bash
-chmod +x ebb_*.AppImage
-./ebb_*.AppImage
+chmod +x ebb*.AppImage && ./ebb*.AppImage
 ```
 
-## Building From Source
+The `ebb-bin` package on the AUR is ebb and not ebb+.
 
-Requires [Node.js](https://nodejs.org/) and npm.
+## Using it with ebb
+
+- **One round, both apps.** A partner on ebb can join your round and you can join theirs.
+  They do not see the marks only ebb+ has, such as stars and argument numbers, and you
+  keep yours.
+- **One file, both apps.** Either opens the other's `.ebb` files.
+- **What to look out for** is under [Known problems](docs/EBB-PLUS.md#known-problems).
+
+## Building from source
+
+Needs [Node.js](https://nodejs.org/) and npm. The desktop app also needs
+[Rust](https://rustup.rs/) and what [Tauri](https://tauri.app/) asks for on your system.
 
 ```bash
 npm install
-npm run dev        # start the local web app at http://localhost:3000
+npm run dev              # the web version, at http://localhost:3000
+npm run desktop:dev      # the desktop app
+npm run desktop:build    # an installer, in src-tauri/target
 ```
 
-### Desktop app
-
-The desktop build (via [Tauri](https://tauri.app/)) is the preferred way to run
-ebb.
+These build the app without an installer, into `src-tauri/target/release`:
 
 ```bash
-npm run desktop:dev      # run the desktop app against a live dev server
-npm run desktop:build    # produce a native installer in src-tauri/target
+npm run desktop:build:bin              # the bare program, on any system
+npm run desktop:build:macos            # ebb+.app for this Mac
+npm run desktop:build:macos-universal  # ebb+.app for Apple Silicon and Intel
+npm run desktop:build:linux            # an AppImage
 ```
 
-#### Standalone binaries
-
-`desktop:build` bundles every installer the host platform can make, which on
-macOS means a `.dmg` you have to open before you can run anything. These build
-the runnable artifact on its own instead, into `src-tauri/target/release`, and
-skip the updater artifacts (no signing key needed):
+## Developing
 
 ```bash
-npm run desktop:build:bin              # bare executable, any platform
-npm run desktop:build:macos            # ebb.app for the host arch, no dmg
-npm run desktop:build:macos-universal  # ebb.app for both Apple arches, no dmg
-npm run desktop:build:linux            # single-file AppImage
+npm test             # the tests
+npm run test:compat  # one round shared with the real ebb
+npm run lint
+npm run format
+npm run build        # the web version, to ./out
 ```
 
-On Windows, `desktop:build:bin` is the portable route: `ebb.exe` lands in
-`src-tauri/target/release` with no NSIS installer beside it. The macOS
-universal build needs both `aarch64-apple-darwin` and `x86_64-apple-darwin`
-installed via `rustup target add`. Windows releases also include this binary as
-`ebb_<version>_x64-portable.exe` (or `ebb_x64-portable.exe` for a nightly).
+[AGENTS.md](AGENTS.md) has the rules the code keeps to, and
+[docs/EBB-PLUS.md](docs/EBB-PLUS.md) maps what ebb+ adds, how it takes a release of ebb,
+and how it is released.
 
-## Development
+## Credit
 
-```bash
-npm test           # run the test suite (Vitest)
-npm run lint       # lint (ESLint)
-npm run format     # format (oxfmt)
-npm run build      # static production build to ./out
-```
+ebb is by [Shreeram Modi](https://smodi.net), under the [Mozilla Public License
+2.0](https://www.mozilla.org/MPL/2.0/), and so is ebb+. The license covers the code and
+not the name ebb. [ebb's documentation](https://ebb.smodi.net/docs) covers what the two
+have in common.

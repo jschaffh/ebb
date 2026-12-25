@@ -143,6 +143,9 @@ jobs:
         permissions:
             contents: write
         steps:
+            - name: Checkout
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
             # A draft's assets have no public download URL, so tauri-action
             # writes api.github.com asset URLs into latest.json. The updater
             # fetches those unauthenticated, at 60 an hour per IP, and a
@@ -154,6 +157,12 @@ jobs:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   TAG: ${{ github.ref_name }}
               run: |
+                  # Without a signing key there is no manifest, and no copy of the app
+                  # asks for one. With a key, a release that lacks it is a broken one.
+                  if [ -z "$(jq -r .plugins.updater.pubkey src-tauri/tauri.plus.conf.json)" ]; then
+                      echo "Built without a signing key, so there are no updates to point at."
+                      exit 0
+                  fi
                   gh release download "$TAG" --pattern latest.json --repo "$GITHUB_REPOSITORY" --dir orig
                   gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets \
                       --jq '[.assets[] | {key: .apiUrl, value: "https://github.com/\(env.GITHUB_REPOSITORY)/releases/download/\(env.TAG)/\(.name)"}] | from_entries' > urls.json
@@ -178,8 +187,5 @@ jobs:
             # and the version number means the same thing on both surfaces.
             # Moving it last means a release nobody could download never became
             # the live site.
-            - name: Checkout
-              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
             - name: Point the release branch at this tag
               run: git push origin "+${{ github.sha }}:refs/heads/release"

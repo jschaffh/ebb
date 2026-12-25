@@ -253,7 +253,19 @@ Based on ebb 1.9.2, with the changes ebb made after it.
   line you move past keeps what they changed on it.
 - **Two versions of one flow no longer mix.** If you and the host each worked on your own
   copy before sharing, the host's round now opens as a flow of its own and yours stays as
-  it was. A partner on ebb still gets the two mixed.
+  it was. With a partner on ebb, both get what they lack if one of you only flowed on. If
+  a line differs, ebb+ does not share the round with them and tells you what they can do.
+- **Two rounds started from one flow stay two.** Save As kept the round's identity, so two
+  rounds started that way ran together when both were shared with the same partner.
+- **A round can go back to ebb.** Sharing a round from ebb+ and then from ebb on the same
+  computer put every line in twice. ebb+ now leaves ebb what it needs to know them by.
+- **You are told when a partner on ebb is not really connected.** Someone still in the
+  session you had on ebb sees "Joined" when they type your new code, and nothing crosses.
+  ebb+ now says to have them press End session and type it again.
+- **Two people can fill the same blank cell while disconnected.** The later line used to
+  replace the other without a word. Both are kept now, one under the other.
+- **Undo of a long move keeps what your partner wrote.** After moving a cell two rows or
+  more, undo took back what they had written since on a line it passed.
 - **Closing a shared flow leaves the round.** It used to stay connected with nowhere to put
   what your partner typed, and opening the flow again did not bring it back.
 - **Unsaved work survives a file from a computer whose clock is ahead.** So does work in a

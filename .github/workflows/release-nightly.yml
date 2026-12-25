@@ -193,7 +193,9 @@ jobs:
                         "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$name" \
                         -o /dev/null
                       found=$((found + 1))
+                  # The AppImage bundler leaves its own tool beside what it made.
                   done < <(find src-tauri/target -path '*/release/bundle/*' -type f \
+                             ! -name 'linuxdeploy*' \
                              \( -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \
                                 -o -name '*.rpm' -o -name '*.exe' -o -name '*.msi' \) | sort)
 

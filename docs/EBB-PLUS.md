@@ -36,7 +36,9 @@ A round has to work between the two, whichever side hosts it.
 - A line in a shared round is known by the name its cell was made with, and only the
   sidecar says what that is. Losing it doubles every line the next time the round is
   shared. So a sidecar is read on every open, sharing on or off, and ebb's own is read
-  for a round that was shared from ebb. Nothing is ever written in ebb's folder.
+  for a round that was shared from ebb. For a round shared from ebb+ one is left in ebb's
+  folder, where there is an ebb. That is the only thing ever written there, and never over
+  one that knows something this side does not.
 - `npm run test:compat` runs the real ebb release and ebb+ in one round.
 
 ## What it adds
@@ -99,8 +101,11 @@ whose value it cannot use is replaced by the one in use, as ebb does with its ow
 `recovery.ts` and `healSheet.ts` keep a round's cell names, `cellNames.ts` makes new
 ones that fit between any two, `docDiff.ts` and `moveOps.ts` say what a partner is
 missing, `pauseMove.ts` lets a partner's change in under a move, `fileMarks.ts` puts ebb+'s marks beside
-ebb's in the file, `olderCopy.ts` files a recovery copy that is behind its flow, and
-`joinedMessage.ts` and `OnEbbLine.tsx` are what a debater reads about it. Held by the
+ebb's in the file, `olderCopy.ts` files a recovery copy that is behind its flow,
+`sameCell.ts` keeps both lines where two people wrote in one cell apart, `twoVersions.ts`
+compares the copies of a partner on ebb and this one, `ownRound.ts` makes a round of its
+own of a copy, `ebbSidecar.ts` is what ebb is left, and `joinedMessage.ts` and
+`OnEbbLine.tsx` are what a debater reads about it. Held by the
 tests of those names, `HotGridMove.test.tsx`, `ebbSession.test.ts`, `protocol.test.ts`,
 and `npm run test:compat`.
 
@@ -108,29 +113,29 @@ Most of these hooks repair something ebb does too: two partners who type while
 disconnected lose one of the two lines, and Move cells takes the marks off a whole
 column. If ebb fixes one of them, take ebb's version and drop the hook.
 
-| File                                                                      | Hook                                                                                                                                       |
-| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `session.ts`                                                              | A peer is synced through `linkToEbb` or `linkToPlus`; `reach` dials a host met since the session started                                   |
-| `handshake.ts`, `peerLink.ts`                                             | ebb+ says so in `capabilities`, which ebb ignores                                                                                          |
-| `runtime.ts`, `useCollabStore.ts`                                         | Which peers are on ebb                                                                                                                     |
-| `runtime.ts`                                                              | A round is recovered and not seeded; the names are saved once a peer has them; a session ends when another file with the round is opened   |
-| `join.ts`                                                                 | A round whose cells would double is filed as a flow of its own                                                                             |
-| `inbox.ts`, `collabCommands.ts`                                           | What a join says, and the host it hands on                                                                                                 |
-| `joined.ts`                                                               | `forgetJoinedRound`, for another file with the same round                                                                                  |
-| `sidecar.ts`, `sidecarFs.ts`, `sidecarFsTauri.ts`, `sidecar.rs`, `lib.rs` | Which file a sidecar is for; `read_ebb_sidecar`                                                                                            |
-| `sync.ts`                                                                 | The answer to a whole document is what that document lacks, line by line                                                                   |
-| `ops.ts`                                                                  | `freshRank` is shared with `healSheet`, and ends in `ownRank`; `nameBetween` for a cell opened between two of one rank; the `moveCells` op |
-| `HotGrid.tsx`, `moveSession.ts`                                           | `moveOps` on Enter in Move cells, from `moveOrigin`; `pauseMove` around a partner's change                                                 |
-| `fileCommands.ts`                                                         | Close flow ends the session, which would go on taking a partner's lines with nowhere to put them                                           |
-| `useFlowStore.ts`                                                         | An edit is always later than the round it was made on, whatever clock that came from                                                       |
-| `SessionChip.tsx`                                                         | The line under a peer on ebb                                                                                                               |
-| `replica.ts`                                                              | A sheet that drifted is repaired in place by `healSheet`; the clock starts past what the round holds                                       |
-| `persist.ts`                                                              | `namesFor` and `replicaFrom` when a round is opened, and whose sidecar it is when one is saved                                             |
-| `flowFile.ts`                                                             | `marksApart` and `marksTogether`; a CardMirror link without a key is repaired on the way in and out                                        |
-| `flowSession.ts`, `AppRoot.tsx`, `swap.rs`                                | An older recovery copy never replaces a newer file, and one is dropped before the next save makes another                                  |
-| `commands.ts`, `pushEdits.ts`                                             | A link is written with an empty key, which ebb needs to be there                                                                           |
-| `sourceSearch.ts`                                                         | An empty key matches nothing                                                                                                               |
-| `ci.yml`, `package.json`, `vitest.config.ts`                              | `npm run test:compat`, its job, and its place outside the default run                                                                      |
+| File                                                                      | Hook                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `session.ts`                                                              | A peer is synced through `linkToEbb` or `linkToPlus`; `reach` dials a host met since the session started; `asks`, `watchForSession` and `onNews`, for a partner on ebb who has another version or does not connect |
+| `handshake.ts`, `peerLink.ts`                                             | ebb+ says so in `capabilities`, which ebb ignores                                                                                                                                                                  |
+| `runtime.ts`, `useCollabStore.ts`                                         | Which peers are on ebb                                                                                                                                                                                             |
+| `runtime.ts`                                                              | A round is recovered and not seeded; the names are saved once a peer has them; a session ends when another file with the round is opened                                                                           |
+| `join.ts`                                                                 | A round whose cells would double is filed as a flow of its own                                                                                                                                                     |
+| `inbox.ts`, `collabCommands.ts`                                           | What a join says, and the host it hands on                                                                                                                                                                         |
+| `joined.ts`                                                               | `forgetJoinedRound`, for another file with the same round                                                                                                                                                          |
+| `sidecar.ts`, `sidecarFs.ts`, `sidecarFsTauri.ts`, `sidecar.rs`, `lib.rs` | Which file a sidecar is for; `read_ebb_sidecar` and `write_ebb_sidecar`                                                                                                                                            |
+| `sync.ts`                                                                 | The answer to a whole document is what that document lacks, line by line                                                                                                                                           |
+| `ops.ts`                                                                  | `freshRank` is shared with `healSheet`, and ends in `ownRank`; `nameBetween` for a cell opened between two of one rank; the `moveCells` op                                                                         |
+| `HotGrid.tsx`, `moveSession.ts`                                           | `moveOps` on Enter in Move cells, from `moveOrigin`; `pauseMove` around a partner's change                                                                                                                         |
+| `fileCommands.ts`                                                         | Close flow ends the session, which would go on taking a partner's lines with nowhere to put them; `goBy` after Save As                                                                                             |
+| `useFlowStore.ts`                                                         | An edit is always later than the round it was made on, whatever clock that came from                                                                                                                               |
+| `SessionChip.tsx`                                                         | The line under a peer on ebb                                                                                                                                                                                       |
+| `replica.ts`                                                              | A sheet that drifted is repaired in place by `healSheet`; the clock starts past what the round holds                                                                                                               |
+| `persist.ts`                                                              | `namesFor` and `replicaFrom` when a round is opened, and whose sidecar it is when one is saved; `leaveForEbb` after a save                                                                                         |
+| `flowFile.ts`                                                             | `marksApart` and `marksTogether`; a CardMirror link without a key is repaired on the way in and out                                                                                                                |
+| `flowSession.ts`, `AppRoot.tsx`, `swap.rs`                                | An older recovery copy never replaces a newer file, and one is dropped before the next save makes another; `savedAs`, for the id Save As gives a copy                                                              |
+| `commands.ts`, `pushEdits.ts`                                             | A link is written with an empty key, which ebb needs to be there                                                                                                                                                   |
+| `sourceSearch.ts`                                                         | An empty key matches nothing                                                                                                                                                                                       |
+| `ci.yml`, `package.json`, `vitest.config.ts`                              | `npm run test:compat`, its job, and its place outside the default run                                                                                                                                              |
 
 A mark ebb does not know (a star, a type tag, a set number, bold on part of a cell)
 is never sent to a peer on ebb, and ebb+ puts its own back when that peer restyles
@@ -146,25 +151,23 @@ What follows from that:
 
 #### Known problems
 
-Found by review and not fixed. ebb does the same unless it says otherwise.
+What is left where ebb itself would have to change. ebb+ says so in the corner of the
+screen when one of them happens.
 
-- **Two versions of one file.** You and a partner on ebb have the same `.ebb` and it was
-  changed on one side before anyone shared it. The two flows then differ, and typing on
-  one can go over a line on the other. A partner on ebb+ gets the round as a flow of its
-  own. With a partner on ebb, have them move or rename their copy before they join.
-- **Two rounds from one flow.** Save As keeps the round's id, so two rounds started that
-  way run together when both are shared with the same partner. Start a round with New flow.
-- **Back to ebb.** A round shared from ebb+ and then opened and shared from ebb on the same
-  computer doubles, and a partner can lose a line. ebb+ reads ebb's record of the names and
-  ebb cannot read ebb+'s, so this one is ebb+'s own. Stay in ebb+ for that round.
-- **From ebb to ebb+ in the middle of a round.** A partner on ebb who still has the flow
-  open looks connected, and nothing crosses. They press End session and type the code
-  again, or they share and you join.
-- **One blank cell, two people, no connection.** When both write in it while apart, the
-  later line stays and the other goes without a word.
-- **Undo after moving a cell two rows or more.** It takes back what a partner has written
-  since on a line the cell passed. The text of the step is all `slideOf` in `metaUndo.ts`
-  has to go by, and it reads a long move as something else.
+- **A different version of the file, on ebb.** You and a partner on ebb have the same
+  `.ebb` and a line of it was changed or moved on one side before anyone shared it. Where
+  one side only flowed on, both get what they lack. Otherwise nothing says which row is
+  which, so ebb+ does not share the round with them and names what to do: they move or
+  rename their copy, then type the code again.
+- **From ebb to ebb+ in the middle of a round.** ebb stays in the session it had for a
+  round, and to a partner ebb+ is somebody new. They press End session and type the code
+  again.
+- **A round shared from ebb+ and then from ebb, with sharing off when ebb opened it.** ebb
+  only reads what ebb+ left for it while its shared editing is on. Turned on later, it
+  names the cells afresh, and the round doubles for the partner.
+- **A copy made in Finder or Explorer.** Two files that are the same to the letter are one
+  round to ebb+. One that was changed since gets a round of its own when it is shared, as
+  one made with Save As always does.
 
 ### Abbreviations
 

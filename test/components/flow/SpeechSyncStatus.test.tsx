@@ -62,6 +62,12 @@ afterEach(() => {
 
 const sync = () => act(() => executeCommand("speech.sync"));
 const status = () => screen.queryByTestId("speech-sync-status");
+/** By key, since a mouse button held for as long as a slow machine takes closes it again. */
+async function openMenu(user: ReturnType<typeof userEvent.setup>) {
+    act(() => status()!.focus());
+    await user.keyboard("{Enter}");
+    await screen.findByRole("menu");
+}
 const says = (text: string) => waitFor(() => expect(status()).toHaveTextContent(text));
 
 async function start() {
@@ -99,7 +105,7 @@ describe("the menu", () => {
     it("changes the speech the doc goes with", async () => {
         const user = userEvent.setup();
         await start();
-        await user.click(status()!);
+        await openMenu(user);
         expect(screen.getByTestId("speech-sync-to-block")).toHaveAttribute("aria-current", "true");
         await user.click(screen.getByTestId("speech-sync-to-1ar"));
         await waitFor(() => expect(fake.texts()).toEqual([]));
@@ -109,7 +115,7 @@ describe("the menu", () => {
     it("brings the doc to the front", async () => {
         const user = userEvent.setup();
         await start();
-        await user.click(status()!);
+        await openMenu(user);
         await user.click(screen.getByTestId("speech-sync-show"));
         await waitFor(() =>
             expect(invoke).toHaveBeenCalledWith("cardmirror_jump", {
@@ -139,7 +145,7 @@ describe("a doc shared with a partner", () => {
                 status: { state: "paused", title: "Speech 2NC", why: "partner" },
             }),
         );
-        await user.click(status()!);
+        await openMenu(user);
         expect(await screen.findByTestId("speech-sync-menu")).toHaveTextContent(
             "Waiting for the computer that hosts the flow.",
         );
@@ -155,7 +161,7 @@ describe("a doc shared with a partner", () => {
                 status: { state: "paused", title: "Speech 2NC", why: "behind" },
             }),
         );
-        await user.click(status()!);
+        await openMenu(user);
         expect(await screen.findByTestId("speech-sync-menu")).toHaveTextContent(
             "Lines put in on your partner's computer have not reached this doc yet.",
         );
